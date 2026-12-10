@@ -1,5 +1,7 @@
 import {reconcilePendingOsmTagChanges,applySavedOsmTagChangesToMap} from './osm-pending-changes.js?v=osm-base-changes-20261206';
 // Two independent 2km Matsudo snapshots. No 500m or live Overpass fetch.
+// Code is pinned by consumers; map data follows World main independently.
+const MAP_DATA_ROOT='https://raw.githubusercontent.com/shuma-fujita/komorebi-world/main/komorebi3d/maps/';
 const TILE_ROOTS=Object.freeze({
  old:'./maps/data/tiles-2km-geofabrik-previous/',
  new:'./maps/data/tiles-2km-geofabrik/'
@@ -19,7 +21,7 @@ export async function loadMap({onLog=()=>{},signal,source='old',tileId=TEST_TILE
  if(!/^-?\d+_-?\d+$/.test(tileId))throw Error('不明なタイルID: '+tileId);
  if(!Object.prototype.hasOwnProperty.call(TILE_ROOTS,source))throw Error('不明な地図ソース: '+source);
  const start=performance.now();
- const root=new URL(TILE_ROOTS[source].replace('./maps/','./'),import.meta.url).href;
+ const root=new URL(TILE_ROOTS[source].replace('./maps/','./'),MAP_DATA_ROOT).href;
  const label=source==='old'?'旧2km (Geofabrik前回世代)':'新2km (Geofabrik)';
  onLog('JSON: '+label+' 索引読み込み開始');
  const indexResponse=await fetch(root+'index.json',{cache:'no-cache',signal});
