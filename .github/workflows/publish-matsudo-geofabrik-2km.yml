@@ -1,0 +1,113 @@
+name: Publish Matsudo Geofabrik 2km comparison JSON
+
+# Publish the validated 2km artifact independently of the costly PBF conversion.
+# World owns both generations; publish only validated advances.
+on:
+  workflow_dispatch:
+    inputs:
+      b_run_id:
+        description: 'Successful Matsudo B JSON workflow run ID'
+        required: true
+        type: string
+  workflow_run:
+    workflows:
+      - Generate Matsudo 2km JSON from saved Geofabrik PBF
+    types:
+      - completed
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: matsudo-geofabrik-comparison-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout current main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Download already-generated Matsudo 2km artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_B_RUN_ID: ${{ inputs.b_run_id }}
+          TRIGGERED_B_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          run_id="${TRIGGERED_B_RUN_ID:-${REQUESTED_B_RUN_ID:-}}"
+          test -n "$run_id"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" > "$RUNNER_TEMP/b-run.json"
+          jq -e '.conclusion == "success" and .path == ".github/workflows/geofabrik-matsudo-2km-manual.yml" and .head_branch == "main"' "$RUNNER_TEMP/b-run.json" >/dev/null
+          mkdir -p "$RUNNER_TEMP/matsudo-new"
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
+            --name matsudo-2km-geofabrik-json --dir "$RUNNER_TEMP/matsudo-new"
+
+      - name: Verify artifact and copy into separate comparison directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+          source=Path(os.environ["RUNNER_TEMP"])/"matsudo-new"
+          target=Path("komorebi3d/maps/data/tiles-2km-geofabrik")
+          idx=json.loads((source/"index.json").read_text())
+          assert set(idx["tiles"]) == {"0_0","-6_-4"}, idx
+          import re
+          for tile_id,tile_name in idx["tiles"].items():
+              assert re.fullmatch(r"tile_"+re.escape(tile_id)+r"_[0-9]{14}\.json",tile_name)
+              doc=json.loads((source/tile_name).read_text())
+              assert doc["source"]=="OpenStreetMap contributors"
+              assert doc["tile"]["id"]==tile_id
+              assert (doc["tile"]["gridX"],doc["tile"]["gridY"])==tuple(map(int,tile_id.split("_")))
+              assert doc["tile"]["sizeM"]==2000
+              assert len(doc["elements"])>=1000
+              buildings=sum(bool(e.get("tags",{}).get("building")) and e.get("type")=="way" for e in doc["elements"])
+              roads=sum(bool(e.get("tags",{}).get("highway")) and e.get("type")=="way" for e in doc["elements"])
+              assert buildings>=10 and roads>=10,(buildings,roads)
+          assert idx.get("pbfDownloadedAt") and idx.get("pbfSha256"), "Missing PBF provenance"
+          run=json.loads((Path(os.environ["RUNNER_TEMP"])/"b-run.json").read_text())
+          idx["bRunId"]=run["id"]
+          idx["bRunCreatedAt"]=run["created_at"]
+          (source/"index.json").write_text(json.dumps(idx)+"\n")
+          print("Verified both tiles",idx["tiles"])
+          PY
+
+      - name: Publish only Geofabrik comparison map (preserve legacy map)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main
+            git reset --hard origin/main
+            python3 komorebi3d/maps/rotate-geofabrik-generations.py "$RUNNER_TEMP/matsudo-new" komorebi3d/maps/data
+            git add -A -- komorebi3d/maps/data/tiles-2km-geofabrik
+            if [ -d komorebi3d/maps/data/tiles-2km-geofabrik-previous ]; then
+              git add -A -- komorebi3d/maps/data/tiles-2km-geofabrik-previous
+            fi
+            if git diff --cached --quiet; then
+              echo "Geofabrik comparison JSON already published."
+              exit 0
+            fi
+            git commit -m "Publish validated Matsudo Geofabrik 2km comparison map"
+            if git push origin HEAD:main; then
+              echo "Published new Matsudo 2km JSON to comparison directory."
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Failed to push Geofabrik comparison map" >&2
+          exit 1

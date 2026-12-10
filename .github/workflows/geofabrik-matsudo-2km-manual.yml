@@ -1,0 +1,141 @@
+name: Generate Matsudo 2km JSON from saved Geofabrik PBF
+
+# A successful Geofabrik download starts this automatically; manual runs reuse a saved artifact.
+# Does not call Geofabrik, overwrite the deployed map, or trigger workflow A.
+on:
+  workflow_dispatch:
+    inputs:
+      a_run_id:
+        description: 'Optional successful workflow A run ID (blank = latest available artifact)'
+        type: string
+        required: false
+  workflow_run:
+    workflows:
+      - Download Geofabrik Kanto OSM PBF
+    types:
+      - completed
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: geofabrik-matsudo-2km-manual
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    name: Generate and validate Matsudo and Ueno tiles
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout World
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PBF and tile projection dependencies
+        run: python -m pip install --disable-pip-version-check osmium pyproj shapely ijson
+
+      - name: Verify fixed origin, tile, and local helicopter spawn
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m py_compile komorebi3d/maps/export-geofabrik-matsudo-2km.py
+          python komorebi3d/maps/tests/test_export_geofabrik_terrain.py
+          python komorebi3d/maps/tests/test_split_map_tiles.py
+          python - <<'PY'
+          import importlib.util
+          from pathlib import Path
+          path = Path("komorebi3d/maps/split-map-tiles.py")
+          spec = importlib.util.spec_from_file_location("tile", path)
+          grid = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(grid)
+          assert (grid.LAT, grid.LON, grid.TILE_M) == (35.78444, 139.90061, 2000)
+          origin = {"type": "node", "lat": grid.LAT, "lon": grid.LON}
+          assert grid.assigned_tiles(origin) == [(0, 0)]
+          print("PASS: tile 0_0 is exactly centered on the existing Matsudo origin")
+          PY
+
+      - name: Restore saved Kanto PBF from workflow A artifact (no Geofabrik network)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIGGERED_A_RUN_ID: ${{ github.event.workflow_run.id }}
+          REQUESTED_A_RUN_ID: ${{ inputs.a_run_id }}
+        run: |
+          set -euo pipefail
+          artifact="geofabrik-kanto-osm-pbf"
+          selected="${TRIGGERED_A_RUN_ID:-${REQUESTED_A_RUN_ID:-}}"
+          if [ -z "$selected" ]; then
+            echo "Manual run: looking for the newest successful workflow A artifact."
+            while IFS= read -r candidate; do
+              [ -n "$candidate" ] || continue
+              count="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$candidate/artifacts" \
+                --jq "[.artifacts[] | select(.name == \"$artifact\" and .expired == false)] | length")"
+              if [ "$count" -gt 0 ]; then
+                selected="$candidate"
+                break
+              fi
+            done < <(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/geofabrik-kanto-pbf-manual.yml/runs?status=success&per_page=50" \
+              --jq '.workflow_runs[].id')
+          fi
+          if [ -z "$selected" ]; then
+            echo "::error::No retained workflow A artifact available. Run A once or provide a successful A run ID."
+            exit 1
+          fi
+          echo "Reusing workflow A run: $selected"
+          mkdir -p "$RUNNER_TEMP/geofabrik"
+          gh run download "$selected" --repo "$GITHUB_REPOSITORY" \
+            --name "$artifact" --dir "$RUNNER_TEMP/geofabrik"
+          (
+            cd "$RUNNER_TEMP/geofabrik"
+            sha256sum --check SHA256SUMS
+          )
+          test -s "$RUNNER_TEMP/geofabrik/kanto-latest.osm.pbf"
+          ls -lh "$RUNNER_TEMP/geofabrik/kanto-latest.osm.pbf"
+      - name: Export Matsudo and Ueno 2km JSON
+        shell: bash
+        run: |
+          set -euo pipefail
+          python komorebi3d/maps/export-geofabrik-matsudo-2km.py \
+            --pbf "${RUNNER_TEMP}/geofabrik/kanto-latest.osm.pbf" \
+            --output-dir "${RUNNER_TEMP}/matsudo-2km"
+          python komorebi3d/maps/export-geofabrik-matsudo-2km.py \
+            --pbf "${RUNNER_TEMP}/geofabrik/kanto-latest.osm.pbf" \
+            --tile=-6_-4 --output-dir "${RUNNER_TEMP}/ueno-2km"
+          python - <<'PY'
+          import json, os, shutil
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])
+          dest=root/"matsudo-2km"
+          ueno=root/"ueno-2km"
+          idx=json.loads((dest/"index.json").read_text())
+          other=json.loads((ueno/"index.json").read_text())
+          assert set(idx["tiles"])=={"0_0"} and set(other["tiles"])=={"-6_-4"}
+          for name in other["tiles"].values():
+              shutil.copy2(ueno/name,dest/name)
+          idx["tiles"].update(other["tiles"])
+          import hashlib
+          pbf=root/"geofabrik"
+          idx["pbfSha256"]=(pbf/"SHA256SUMS").read_text().split()[0]
+          idx["pbfDownloadedAt"]=next(line.split(": ",1)[1] for line in (pbf/"SOURCE.txt").read_text().splitlines() if line.startswith("Downloaded at (UTC): "))
+          (dest/"index.json").write_text(json.dumps(idx)+"\n")
+          report=json.loads((dest/"validation-report.json").read_text())
+          report["additional_tiles"]={"-6_-4":json.loads((ueno/"validation-report.json").read_text())}
+          (dest/"validation-report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n")
+          PY
+
+      - name: Upload verified Matsudo JSON and index (no commit)
+        uses: actions/upload-artifact@v4
+        with:
+          name: matsudo-2km-geofabrik-json
+          path: ${{ runner.temp }}/matsudo-2km/
+          if-no-files-found: error
+          retention-days: 7
