@@ -45,13 +45,13 @@ function enqueue(candidate,registryOnly=false){
  if(!world)return;
  for(const id of enqueueRemoteLogoCandidate(world,candidate,{registryOnly,isFailed:failed}))requestWiki(id);
 }
-const unsubscribe=subscribeLogoRegistryEntries(()=>{registryDirty=true;});
+const unsubscribe=subscribeLogoRegistryEntries(domain=>{registryDirty=true;status('Registry メタデータ取得: '+domain);});
 function refreshLogos(){
  if(!world)return;
- if(registryDirty&&world.ready){
+ if(registryDirty){
   registryDirty=false;
-  const index=createLateLogoCandidateIndex(world.sourceMap,1000);
-  for(const candidate of index?.candidates(world.mapFeatures)||[])enqueue(candidate,true);
+  world.registryLogoIndex=createLateLogoCandidateIndex(world.sourceMap,1000);
+  for(const candidate of world.registryLogoIndex?.candidates(world.mapFeatures)||[])enqueue(candidate,true);
  }
  const priority=world.genericLogoPriority;
  if(!priority.order||priority.dirty||shouldReprioritize(priority.focusX,priority.focusZ,poseState.x,poseState.z)){
@@ -71,7 +71,7 @@ function refreshLogos(){
   const {ready,waiting}=partitionRemoteLogoCandidates(ids,id=>facades.preloadGeneric(id));
   if(waiting.length)world.genericPending.set(key,waiting);else world.genericPending.delete(key);
   if(ready.length){
-   try{refreshRemoteLogoBuilding(world,key,ready,createMeshGeometry);}
+   try{const swapped=refreshRemoteLogoBuilding(world,key,ready,createMeshGeometry);if(ready.some(id=>id.startsWith('registry:')))status('Registry '+(swapped?'描画反映':'看板生成対象なし')+': '+key+' '+ready.join(', '));}
    catch(error){console.warn('Remote logo swap failed',key,error);}
    break;
   }
@@ -95,7 +95,7 @@ function refreshLogos(){
    await prepareFacadeImageMetadata();check();
    const map=await loadMap({source,tileId,signal:controller.signal,onLog:status});check();
    world={sourceMap:map,ready:false,meshes:[],texturedFaces:[],buildingSlices:new Map(),liveMeshes:new Map(),genericReady:new Map(),genericPending:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},mapFeatures:[],labels:[]};
-   void loadLogoRegistryCatalog().then(()=>{registryDirty=true;}).catch(error=>console.warn('Registry unavailable',error));
+   void loadLogoRegistryCatalog().then(catalog=>{if(disposed)return;registryDirty=true;status(catalog?'Registry 紐付け取得: '+Object.keys(catalog.mappings.logos).length+' / 店舗 '+Object.keys(catalog.mappings.stores).length:'Registry 取得失敗（公開JSON・索引を確認）');}).catch(error=>status('Registry 取得失敗: '+error.message));
    const steps=createMapBuildSteps(map,{halfSize:1000,timeBatched:true,splitPreparation:true});
    let control,index=0,started=performance.now();
    for(;;){
@@ -110,6 +110,7 @@ function refreshLogos(){
      // Publish minimap features as each geometry batch arrives, as upstream does.
      world.mapFeatures.push(...(step.batch.mapFeatures||[]));
      for(const candidate of step.batch.genericLogoCandidates||[])enqueue(candidate);
+     for(const candidate of world.registryLogoIndex?.candidates(step.batch.mapFeatures)||[])enqueue(candidate,true);
      status('地図生成 '+step.processed+' / '+step.total);
     }
     if(step.type==='feature'&&performance.now()-started>=6)control={flush:true,playerX:poseState.x,playerZ:poseState.z};
