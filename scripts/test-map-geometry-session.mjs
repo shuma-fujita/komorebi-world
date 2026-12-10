@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createMapGeometrySession,publishSharedBatch,reusableBuilding,shareLiveBuilding} from '../komorebi3d/maps/map-geometry-session.js';
-import {createMeshGeometry} from '../.engine-ci/engine/3d/renderer/MeshRenderSnapshot.js';
+import {createMeshGeometry} from '../.engine-ci/engine/graphics/renderer/MeshRenderSnapshot.js';
 const session=createMapGeometrySession();
 const world=tileId=>({tileId,meshes:[],buildingSlices:new Map(),liveMeshes:new Map(),transportIndices:new Map()});
 const a=world('0_0'),b=world('0_0'),c=world('-6_-4');

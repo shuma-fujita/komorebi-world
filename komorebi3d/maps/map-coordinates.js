@@ -1,4 +1,7 @@
-import {createLocalFrame,geodeticToLocal,localToGeodetic,localToEcef,WGS84} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@26f9df25a92c9e6c59b041d637bdb7b0045df5a4/engine/universe/coordinates/wgs84.js';
+import {createGeodeticBasis,geodeticToEcef,ecefToGeodetic,WGS84} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@7e89a18d7fe96211f599e5a7cf3e1f25d3f43bf1/engine/universe/coordinates/earth-wgs84.js';
+import {createLocalFrame,worldToLocal,localToWorld as localToEcef} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@7e89a18d7fe96211f599e5a7cf3e1f25d3f43bf1/engine/world/coordinates/local-frame.js';
+const geodeticToLocal=(point,frame)=>worldToLocal(geodeticToEcef(point),frame);
+const localToGeodetic=(point,frame)=>ecefToGeodetic(localToEcef(point,frame));
 import {createTileGrid} from './tile-grid.js?v=wgs84-grid-20261210';
 
 // OSM coordinates and all non-surface geometry share the tile's east/up/south
@@ -10,7 +13,7 @@ export function createMapCoordinates(tile,center={latitude:35.78444,longitude:13
   const xy=p=>[(p.lon-center.longitude)*scale,-(p.lat-center.latitude)*111320];
   return {xy,gridXY:xy,osmAt:(x,z)=>({lon:center.longitude+x/scale,lat:center.latitude-z/111320}),curved:false};
  }
- const grid=createTileGrid(tile),frame=createLocalFrame(grid.center);
+ const grid=createTileGrid(tile),frame=createLocalFrame(createGeodeticBasis(grid.center));
  const {semiMajorAxis:a,semiMinorAxis:b}=WGS84;
  const a2=a*a,b2=b*b,up=frame.up;
  const metric=(v,w)=>(v.x*w.x+v.y*w.y)/a2+v.z*w.z/b2;

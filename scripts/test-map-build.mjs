@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url';
 
 // Use the exact independent Engine revision in CI, without fetching runtime
 // CDN URLs or rewriting production source. Unexpected remote imports fail.
-const prefix='https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@26f9df25a92c9e6c59b041d637bdb7b0045df5a4/';
+const prefix='https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@7e89a18d7fe96211f599e5a7cf3e1f25d3f43bf1/';
 registerHooks({resolve(specifier,context,next){
  if(specifier.startsWith(prefix)){
   return next(pathToFileURL(join(process.cwd(),'.engine-ci',specifier.slice(prefix.length))).href,context);
@@ -15,7 +15,7 @@ registerHooks({resolve(specifier,context,next){
 }});
 const {createMapBuildSteps}=await import('../komorebi3d/maps/map-builder.js');
 const {createMapCoordinates}=await import('../komorebi3d/maps/map-coordinates.js');
-const {createMeshGeometry}=await import('../.engine-ci/engine/3d/renderer/MeshRenderSnapshot.js');
+const {createMeshGeometry}=await import('../.engine-ci/engine/graphics/renderer/MeshRenderSnapshot.js');
 const read=p=>JSON.parse(readFileSync(p,'utf8'));
 for(const generation of ['tiles-2km-geofabrik-previous','tiles-2km-geofabrik']){
  const root=join('komorebi3d/maps/data',generation),index=read(join(root,'index.json'));

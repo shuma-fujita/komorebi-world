@@ -1,5 +1,7 @@
 // Rigid placement in the tile tangent frame, preserving building dimensions.
-import {createLocalFrame,ecefVectorToLocal} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@aeb84fc88f3e60c9c5a0717815ab2dd5e3a3551e/engine/universe/coordinates/wgs84.js';
+import {createGeodeticBasis} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@7e89a18d7fe96211f599e5a7cf3e1f25d3f43bf1/engine/universe/coordinates/earth-wgs84.js';
+import {worldVectorToLocal as ecefVectorToLocal} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@7e89a18d7fe96211f599e5a7cf3e1f25d3f43bf1/engine/world/coordinates/local-frame.js';
+const createLocalFrame=createGeodeticBasis;
 export function buildingPose(coordinates,x,z){
  if(!coordinates.curved)return null;
  const {lat,lon}=coordinates.osmAt(x,z);

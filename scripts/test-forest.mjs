@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createForestScene,FOREST_TREE_POSITIONS} from '../komorebi3d/forest-scene.js';
-import {createMeshGeometry} from '../.engine-ci/engine/3d/renderer/MeshRenderSnapshot.js';
+import {createMeshGeometry} from '../.engine-ci/engine/graphics/renderer/MeshRenderSnapshot.js';
 const objects=createForestScene(createMeshGeometry);
 assert.equal(FOREST_TREE_POSITIONS.length,46);
 const tree=objects.find(o=>o.name==='tree-v2');
