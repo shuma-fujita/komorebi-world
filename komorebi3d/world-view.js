@@ -1,0 +1,131 @@
+import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@aeb84fc88f3e60c9c5a0717815ab2dd5e3a3551e/engine/3d/renderer/RendererFactory.js';
+import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@aeb84fc88f3e60c9c5a0717815ab2dd5e3a3551e/engine/3d/renderer/MeshRenderSnapshot.js';
+import {loadMap} from './maps/map-loader.js';
+import {createMapBuildSteps,createLateLogoCandidateIndex} from './maps/map-builder.js';
+import {createMapFacadeTextureLayer,prepareFacadeImageMetadata} from './maps/map-facade-textures.js';
+import {createLogoWorkQueue} from './maps/logo-work-queue.js';
+import {refreshRemoteLogoBuilding} from './maps/remote-logo-geometry.js';
+import {enqueueRemoteLogoCandidate,advanceRemoteLogoCandidates,partitionRemoteLogoCandidates} from './maps/remote-logo-queue.js';
+import {loadLogoRegistryCatalog,subscribeLogoRegistryEntries,registryImageError} from './maps/logo-registry-source.js';
+import {loadWikidataLogo} from './maps/wikidata-logo.js';
+import {priorityDistanceSq,comparePriority,shouldReprioritize} from './maps/map-priority.js';
+import {InvisibleTouchAdapter} from './builder-touch.js';
+import {InputManager} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@aeb84fc88f3e60c9c5a0717815ab2dd5e3a3551e/engine/3d/input/InputManager.js';
+import {mountTestControlsPanel,createGameView,mountRuntimeStatusPanel} from './dev-panel-components.js';
+import {mountDefaultPanelLayoutEditor} from './dev-panel-layout.js';
+import {mountLocalStorageManager} from './local-storage-panel.js';
+import {createWorldEnvironment} from './world-environment.js';
+import {matsudoCameraNear,MATSUDO_FAR_M} from './maps/matsudo-camera-depth.js';
+const defaultYield=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+// Play owns the canvas, camera, actor state and frame loop. World owns map and render resources.
+export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},yieldFrame=defaultYield}={}){
+ if(!canvas)throw new TypeError('World requires a canvas');
+ let world=null,renderer=null,facades=null,detach=null,frame=0,registryDirty=true,disposed=false,busy=false,ready=false,controller=null;
+ const poseState={x:0,z:0};
+ const workQueue=createLogoWorkQueue(work=>requestAnimationFrame(()=>setTimeout(work,0)));
+ const status=onStatus;
+ const boundsCache=new WeakMap();
+let uploadedCandidates=new Set();
+function visibleGeometry(pose,aspect){
+ const [ex,ey,ez]=pose.eye,dx=pose.target[0]-ex,dy=pose.target[1]-ey,dz=pose.target[2]-ez;
+ const len=Math.hypot(dx,dy,dz);if(!(len>0&&aspect>0))return ()=>true;
+ const fx=dx/len,fy=dy/len,fz=dz/len,tangent=Math.tan(pose.fovDegrees*Math.PI/360)*Math.hypot(1,aspect),cos=1/Math.hypot(1,tangent),sin=tangent*cos;
+ return geometry=>{
+  let b=boundsCache.get(geometry);
+  if(!b){const p=geometry.positions,lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(let i=0;i<p.length;i++){const j=i%3;lo[j]=Math.min(lo[j],p[i]);hi[j]=Math.max(hi[j],p[i]);}b={center:lo.map((v,i)=>(v+hi[i])/2),r:Math.hypot(...hi.map((v,i)=>v-lo[i]))/2};boundsCache.set(geometry,b);}
+  const px=b.center[0]-ex,py=b.center[1]-ey,pz=b.center[2]-ez,depth=px*fx+py*fy+pz*fz,margin=b.r+20;
+  return depth>=-margin&&depth<=pose.far+margin&&Math.sqrt(Math.max(0,px*px+py*py+pz*pz-depth*depth))*cos-depth*sin<=margin;
+ };
+}
+function releaseRemovedGeometry(){
+ const retained=new Set(world?[...world.meshes,...world.liveMeshes.values()].filter(Boolean):[]);
+ for(const g of uploadedCandidates)if(!retained.has(g))renderer.releaseGeometry(g);
+ uploadedCandidates=retained;
+}
+const wikiFailed=new Set();
+const failed=id=>id.startsWith('registry:')?Boolean(registryImageError(id)):wikiFailed.has(id);
+function requestWiki(id){if(!id.startsWith('registry:')&&!wikiFailed.has(id))void loadWikidataLogo(id).catch(()=>wikiFailed.add(id));}
+function enqueue(candidate,registryOnly=false){
+ if(!world)return;
+ for(const id of enqueueRemoteLogoCandidate(world,candidate,{registryOnly,isFailed:failed}))requestWiki(id);
+}
+const unsubscribe=subscribeLogoRegistryEntries(()=>{registryDirty=true;});
+function refreshLogos(){
+ if(!world)return;
+ if(registryDirty&&world.ready){
+  registryDirty=false;
+  const index=createLateLogoCandidateIndex(world.sourceMap,1000);
+  for(const candidate of index?.candidates(world.mapFeatures)||[])enqueue(candidate,true);
+ }
+ const priority=world.genericLogoPriority;
+ if(!priority.order||priority.dirty||shouldReprioritize(priority.focusX,priority.focusZ,poseState.x,poseState.z)){
+ priority.focusX=poseState.x;priority.focusZ=poseState.z;priority.dirty=false;
+ priority.order=[...world.genericPending.keys()].map((key,index)=>{
+  const c=priority.centers.get(key);
+  return {key,index,distanceSq:c?priorityDistanceSq(c.x,c.z,poseState.x,poseState.z):Infinity};
+ }).sort(comparePriority);
+ }
+ for(const {key} of priority.order){
+  let ids=world.genericPending.get(key);if(!ids)continue;
+  const rejected=ids.filter(id=>failed(id)||facades.genericFailure(id));
+  if(rejected.length){
+   ids=advanceRemoteLogoCandidates(ids,rejected,world.genericFallbacks.get(key)||{}).filter(id=>!failed(id)&&!facades.genericFailure(id));
+   for(const id of ids)requestWiki(id);
+  }
+  const {ready,waiting}=partitionRemoteLogoCandidates(ids,id=>facades.preloadGeneric(id));
+  if(waiting.length)world.genericPending.set(key,waiting);else world.genericPending.delete(key);
+  if(ready.length){
+   try{refreshRemoteLogoBuilding(world,key,ready,createMeshGeometry);}
+   catch(error){console.warn('Remote logo swap failed',key,error);}
+   break;
+  }
+ }
+}
+
+
+ function release(){
+  detach?.();detach=null;facades?.dispose();facades=null;renderer?.dispose();renderer=null;uploadedCandidates.clear();world=null;ready=false;
+ }
+ async function load({source='new',tileId='0_0',backend='A'}={}){
+  if(disposed||busy||renderer)throw Error('Create a new World view for another map or backend');
+  busy=true;controller=new AbortController();
+  const check=()=>{if(disposed||controller.signal.aborted)throw new Error('World load cancelled');};
+  try{
+   const instance=await createRenderer(backend,{profile:'mesh',settings:{background:{color:'#c0d6c5'},fog:{enabled:true,mode:'linear',color:'#c0d6c5',start:1000,end:2200}}});
+   if(disposed){instance.dispose();check();}
+   renderer=instance;await renderer.initialize({canvas});check();detach=environment.attach(renderer);
+   facades=createMapFacadeTextureLayer(renderer,{workQueue});ready=true;
+   await prepareFacadeImageMetadata();check();
+   const map=await loadMap({source,tileId,signal:controller.signal,onLog:status});check();
+   world={sourceMap:map,ready:false,meshes:[],texturedFaces:[],buildingSlices:new Map(),liveMeshes:new Map(),genericReady:new Map(),genericPending:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},mapFeatures:[],labels:[]};
+   void loadLogoRegistryCatalog().then(()=>{registryDirty=true;}).catch(error=>console.warn('Registry unavailable',error));
+   const steps=createMapBuildSteps(map,{halfSize:1000,timeBatched:true,splitPreparation:true});
+   let control,index=0,started=performance.now();
+   for(;;){
+    check();const result=steps.next(control);control=undefined;
+    if(result.done){world.ready=true;world.mapFeatures=result.value.mapFeatures;world.labels=result.value.labels;status('地図生成完了: '+result.value.counts.buildings+' 建物');return result.value.counts;}
+    const step=result.value;
+    if(step.type==='batch'){
+     const offset=world.meshes.length;
+     for(const mesh of step.batch.meshes){const id='world:'+index++;world.meshes.push(mesh.positions.length?createMeshGeometry({id,positions:mesh.positions,normals:mesh.normals,colors:mesh.colors}):null);}
+     for(const slice of step.batch.buildingSlices||[])world.buildingSlices.set(slice.osmKey,{...slice,meshIndex:offset+slice.meshIndex});
+     world.texturedFaces.push(...(step.batch.texturedFaces||[]));
+     for(const candidate of step.batch.genericLogoCandidates||[])enqueue(candidate);
+     status('地図生成 '+step.processed+' / '+step.total);
+    }
+    if(step.type==='feature'&&performance.now()-started>=6)control={flush:true,playerX:poseState.x,playerZ:poseState.z};
+    if(step.type==='batch'||step.type==='preparation'||performance.now()-started>=6){await yieldFrame();started=performance.now();}
+   }
+  }catch(error){release();throw error;}finally{busy=false;}
+ }
+ function render(camera,{focus={x:0,z:0},objects=[]}={}){
+  if(disposed||!ready||!renderer)return false;
+  poseState.x=focus.x;poseState.z=focus.z;
+  const pose={...camera,far:camera.far??MATSUDO_FAR_M,near:camera.near??matsudoCameraNear(camera,camera.target[1])};
+  try{refreshLogos();}catch(error){console.warn('Optional logo update failed',error);}
+  const visible=visibleGeometry(pose,canvas.clientWidth/Math.max(1,canvas.clientHeight));
+  const meshes=world?[...world.meshes,...world.liveMeshes.values()].filter(g=>g&&visible(g)).map(g=>({id:g.id,geometry:g,position:[0,0,0],yaw:0,opacity:1,visible:true})):[];
+  renderer.resize();renderer.render(createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...objects]}),facades.prepare(world?.texturedFaces||[]));facades.releaseRetired();releaseRemovedGeometry();return true;
+ }
+ return {load,render,environment,get ready(){return Boolean(world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();unsubscribe?.();if(!busy)release();}};
+}

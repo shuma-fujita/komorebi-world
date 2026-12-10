@@ -14,3 +14,5 @@ Komorebiの世界・自然環境・地図描画を担当するプロジェクト
 現状: 移行準備中。起動画面・地図・統合動作・Pagesは未検証。
 
 地図資材移行Actions 48508355136成功。公開地図ローダーと遠隔ロゴの描画更新をOSM編集から分離。共通時刻・照明・月・大気・軌道のRenderer接続モジュールを追加。画面・森林生成・実機は未接続。
+
+基盤検証 Actions 48509157579 PASS。World View APIを追加: `createWorldView({canvas,environment,onStatus})` → `load({source,tileId,backend})` → `render(camera,{focus,objects})` → `dispose()`。Playがフレーム・カメラ・キャラクターを所有し、Worldが地図・照明・描画資材を所有する。森林接続・ブラウザ統合は未完了。専用Labなし。
