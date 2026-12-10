@@ -68,6 +68,7 @@ export const hasLocalFacadePng=brandId=>Boolean(TEXTURE_URLS[brandId]);
   const pending=Object.entries(TEXTURE_URLS).filter(([name,url])=>url&&!imageAspectRatios.has(name));
   metadataPending=Promise.all(pending.map(([name,url])=>new Promise(resolve=>{
    const image=new Image();
+    image.crossOrigin='anonymous';
    const timer=setTimeout(()=>{image.onload=null;image.onerror=null;resolve();},8000);
    image.onload=()=>{
     clearTimeout(timer);
@@ -195,6 +196,9 @@ export function createMapFacadeTextureLayer(renderer,{workQueue=null}={}){
   const resource={name,url,ready:false,failed:false,image:new Image(),texture:null,material:null,colors:new Map()};
   resource.texture=renderer.createSurfaceTexture();
   const image=resource.image;
+  // World modules and local PNG assets may be served from a different origin.
+  // Request a CORS-enabled image before assigning src for GPU texture upload.
+  if(url)image.crossOrigin='anonymous';
   image.decoding='async';
   const upload=source=>{
    if(disposed)return false;
