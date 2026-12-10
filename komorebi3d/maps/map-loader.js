@@ -1,3 +1,4 @@
+import {reconcilePendingOsmTagChanges,applySavedOsmTagChangesToMap} from './osm-pending-changes.js?v=osm-base-changes-20261206';
 // Two independent 2km Matsudo snapshots. No 500m or live Overpass fetch.
 const TILE_ROOTS=Object.freeze({
  old:'./maps/data/tiles-2km-geofabrik-previous/',
@@ -37,6 +38,14 @@ export async function loadMap({onLog=()=>{},signal,source='old',tileId=TEST_TILE
   throw Error(label+' タイルID/サイズ/原点が不正: '+tileId);
  // Retain the exact filename chosen by this map's index.json, not a guessed timestamp.
  map.tileFilename=filename;
+ // Preserve the existing Builder contract: only the validated new Matsudo tile
+ // may reconcile or apply saved edits. Never modify the previous generation.
+ if(source==='new'&&tileId===TEST_TILE_ID){
+  const options={source,onWarning:msg=>onLog('OSM差分: '+msg)};
+  reconcilePendingOsmTagChanges(map,options);
+  const applied=applySavedOsmTagChangesToMap(map,options);
+  if(applied)onLog('OSMタグ変更: '+applied+'件を新2km表示に反映');
+ }
  onLog('JSON: '+label+' 検証PASS / 要素 '+map.elements.length+'件 / '+Math.round(performance.now()-start)+'ms');
  return map;
 }
