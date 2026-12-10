@@ -234,7 +234,7 @@ function building(m,p,h,t,spans,front,tags,pinkSpans=[],foodSpans=[],blockedWall
  if(roofTint!==null)top(m,p,h,roofTint);
  return front;
 }
-function strip(m,points,width,t,y=.045){
+function strip(m,points,width,t,y=.265){
  for(let i=1;i<points.length;i++){
   const a=points[i-1],b=points[i],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
   if(len<.01)continue;
@@ -526,13 +526,13 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
    const {pedestrian,width}=roadStyle(tags.highway);
    const kind=pedestrian?'walk':'road';
    const mesh=independentTransport?builder():pedestrian?walks:roads;
-   strip(mesh,p,width,pedestrian?0xc7c6b4:0x596570,pedestrian?.052:.047);
+   strip(mesh,p,width,pedestrian?0xc7c6b4:0x596570,pedestrian?.272:.267);
    if(independentTransport&&mesh.positions.length)transportMeshes.push({mesh,key:kind+':'+e.type+'/'+e.id});
    {const feature={type:'road',points:p};mapFeatures.push(feature);originalOrder.set(feature,index);}
    roadCount++;
   }else if(tags.railway&&['rail','light_rail','tram'].includes(tags.railway)){
    const mesh=independentTransport?builder():rails;
-   strip(mesh,p,3.1,0x806e65,.075);
+   strip(mesh,p,3.1,0x806e65,.295);
    if(independentTransport&&mesh.positions.length)transportMeshes.push({mesh,key:'rail:'+e.type+'/'+e.id});
    {const feature={type:'rail',points:p};mapFeatures.push(feature);originalOrder.set(feature,index);}railCount++;
   }

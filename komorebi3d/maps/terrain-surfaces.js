@@ -1,14 +1,16 @@
 // OSM surface shapes and simplified water excavation. Keep source geometry intact; clipping is
 // rendering-only. No engine dependencies, water-width inference or tree meshes.
-export const LAND_Y=-.22;
+// Physical ground coincides with the object placement datum. Overlay heights
+// below are rendering offsets, not terrain elevation or collision heights.
+export const LAND_Y=0;
 export const WATER_DEPTH_M=1;
 export const WATER_Y=LAND_Y-WATER_DEPTH_M;
 export const BANK_COLOR=0x9b886e;
 export const TERRAIN_STYLES=Object.freeze({
- grass:Object.freeze({color:0xa4bd80,y:-.18}),
- farmland:Object.freeze({color:0xb5b27c,y:-.14}),
- forest:Object.freeze({color:0x63865c,y:-.10}),
- sand:Object.freeze({color:0xd9c7a0,y:-.06}),
+ grass:Object.freeze({color:0xa4bd80,y:LAND_Y+.04}),
+ farmland:Object.freeze({color:0xb5b27c,y:LAND_Y+.08}),
+ forest:Object.freeze({color:0x63865c,y:LAND_Y+.12}),
+ sand:Object.freeze({color:0xd9c7a0,y:LAND_Y+.16}),
  water:Object.freeze({color:0x6caccb,y:WATER_Y})
 });
 export function terrainKind(tags={}){
