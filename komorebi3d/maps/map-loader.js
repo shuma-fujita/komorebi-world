@@ -18,7 +18,7 @@ export async function loadMap({onLog=()=>{},signal,source='old',tileId=TEST_TILE
  if(!/^-?\d+_-?\d+$/.test(tileId))throw Error('不明なタイルID: '+tileId);
  if(!Object.prototype.hasOwnProperty.call(TILE_ROOTS,source))throw Error('不明な地図ソース: '+source);
  const start=performance.now();
- const root=TILE_ROOTS[source];
+ const root=new URL(TILE_ROOTS[source].replace('./maps/','./'),import.meta.url).href;
  const label=source==='old'?'旧2km (Geofabrik前回世代)':'新2km (Geofabrik)';
  onLog('JSON: '+label+' 索引読み込み開始');
  const indexResponse=await fetch(root+'index.json',{cache:'no-cache',signal});
