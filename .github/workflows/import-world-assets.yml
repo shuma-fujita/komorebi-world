@@ -1,0 +1,48 @@
+name: One-time World map migration
+on:
+  push:
+    paths:
+      - '.github/workflows/import-world-assets.yml'
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: shuma-fujita/komorebi
+          ref: e6c7c6af063ecfae0708c80867df939dbf0e0c1e
+          path: .migration-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: shuma-fujita/komorebi-builder
+          ref: 61faf2ac7f7900d18ea054c38a305bf5e0a18de4
+          path: .migration-builder
+          persist-credentials: false
+      - name: Copy explicit read-only assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, shutil, hashlib
+          paths = ["komorebi3d/assets/textures/brands/bamiyan.png","komorebi3d/assets/textures/brands/daikokuya.png","komorebi3d/assets/textures/brands/doutor.png","komorebi3d/assets/textures/brands/hoshino.png","komorebi3d/assets/textures/brands/isomaru.png","komorebi3d/assets/textures/brands/kaikatsu.png","komorebi3d/assets/textures/brands/matsumoto-kiyoshi.png","komorebi3d/assets/textures/brands/mos-burger-trimmed.png","komorebi3d/assets/textures/brands/welcia.png","komorebi3d/maps/building-height.js","komorebi3d/maps/building-placement.js","komorebi3d/maps/building-poi-match-const.js","komorebi3d/maps/curved-surfaces.js","komorebi3d/maps/data/tiles-2km-geofabrik-previous/index.json","komorebi3d/maps/data/tiles-2km-geofabrik-previous/tile_-6_-4_20261208123206.json","komorebi3d/maps/data/tiles-2km-geofabrik-previous/tile_0_0_20261208115601.json","komorebi3d/maps/data/tiles-2km-geofabrik-previous/validation-report.json","komorebi3d/maps/data/tiles-2km-geofabrik/index.json","komorebi3d/maps/data/tiles-2km-geofabrik/tile_-6_-4_20261209130839.json","komorebi3d/maps/data/tiles-2km-geofabrik/tile_0_0_20261209125155.json","komorebi3d/maps/data/tiles-2km-geofabrik/validation-report.json","komorebi3d/maps/entrance-wall-selection.js","komorebi3d/maps/logo-color-reverse.js","komorebi3d/maps/logo-emission-mask.js","komorebi3d/maps/logo-glow.js","komorebi3d/maps/logo-mappings.js","komorebi3d/maps/logo-mappings.json","komorebi3d/maps/logo-registry-source.js","komorebi3d/maps/logo-work-queue.js","komorebi3d/maps/map-builder.js","komorebi3d/maps/map-coordinates.js","komorebi3d/maps/map-facade-textures.js","komorebi3d/maps/map-filename-indicator.js","komorebi3d/maps/map-focus.js","komorebi3d/maps/map-geometry-share.js","komorebi3d/maps/map-occupants.js","komorebi3d/maps/map-priority.js","komorebi3d/maps/map-tenant-levels.js","komorebi3d/maps/matsudo-camera-depth.js","komorebi3d/maps/registry-refresh-queue.js","komorebi3d/maps/remote-logo-queue.js","komorebi3d/maps/startup-profile.js","komorebi3d/maps/terrain-surfaces.js","komorebi3d/maps/tile-grid.js","komorebi3d/maps/wikidata-logo.js","komorebi3d/objects/buildings/brand-facade.js","komorebi3d/objects/buildings/cafe.js","komorebi3d/objects/buildings/facade-glazing.js","komorebi3d/objects/buildings/food/bamiyan-sign.js","komorebi3d/objects/buildings/food/bamiyan.js","komorebi3d/objects/buildings/food/common.js","komorebi3d/objects/buildings/food/isomaru-sign.js","komorebi3d/objects/buildings/food/isomaru.js","komorebi3d/objects/buildings/food/osm-adapter.js","komorebi3d/objects/buildings/house.js","komorebi3d/objects/buildings/leisure/kaikatsu-sign.js","komorebi3d/objects/buildings/leisure/kaikatsu.js","komorebi3d/objects/buildings/leisure/osm-adapter.js","komorebi3d/objects/buildings/logos/brands/daikokuya-sign.js","komorebi3d/objects/buildings/logos/brands/daikokuya.js","komorebi3d/objects/buildings/logos/brands/doutor-sign.js","komorebi3d/objects/buildings/logos/brands/doutor.js","komorebi3d/objects/buildings/logos/brands/hoshino-sign.js","komorebi3d/objects/buildings/logos/brands/hoshino.js","komorebi3d/objects/buildings/logos/brands/index.js","komorebi3d/objects/buildings/logos/brands/matsumoto-kiyoshi-sign.js","komorebi3d/objects/buildings/logos/brands/matsumoto-kiyoshi.js","komorebi3d/objects/buildings/logos/brands/mos-burger-sign.js","komorebi3d/objects/buildings/logos/brands/mos-burger.js","komorebi3d/objects/buildings/logos/brands/welcia-sign.js","komorebi3d/objects/buildings/logos/brands/welcia.js","komorebi3d/objects/buildings/logos/facade.js","komorebi3d/objects/buildings/logos/facades/Q1038929.js","komorebi3d/objects/buildings/logos/facades/Q1191685.js","komorebi3d/objects/buildings/logos/facades/Q259340.js","komorebi3d/objects/buildings/logos/facades/Q6137375.js","komorebi3d/objects/buildings/logos/levels.js","komorebi3d/objects/buildings/logos/matching.js","komorebi3d/objects/buildings/logos/osm-adapter.js","komorebi3d/objects/buildings/logos/wikidata-logo-ignore.js","komorebi3d/objects/buildings/logos/wikidata-sign-config.js","komorebi3d/objects/buildings/love-hotel/common.js","komorebi3d/objects/buildings/love-hotel/const.js","komorebi3d/objects/buildings/love-hotel/osm-adapter.js","komorebi3d/objects/buildings/store-levels.js","komorebi3d/objects/buildings/store-matching.js","komorebi3d/objects/parking/common.js","komorebi3d/objects/parking/const.js","komorebi3d/objects/parking/osm-adapter.js","komorebi3d/objects/trees/tree-v1.js","komorebi3d/objects/trees/tree-v2.js","komorebi3d/objects/trees/tree-v3.js"]
+          assets = ["komorebi3d/assets/textures/brands/bamiyan.png","komorebi3d/assets/textures/brands/daikokuya.png","komorebi3d/assets/textures/brands/doutor.png","komorebi3d/assets/textures/brands/hoshino.png","komorebi3d/assets/textures/brands/isomaru.png","komorebi3d/assets/textures/brands/kaikatsu.png","komorebi3d/assets/textures/brands/matsumoto-kiyoshi.png","komorebi3d/assets/textures/brands/mos-burger-trimmed.png","komorebi3d/assets/textures/brands/welcia.png","komorebi3d/maps/data/tiles-2km-geofabrik-previous/index.json","komorebi3d/maps/data/tiles-2km-geofabrik-previous/tile_-6_-4_20261208123206.json","komorebi3d/maps/data/tiles-2km-geofabrik-previous/tile_0_0_20261208115601.json","komorebi3d/maps/data/tiles-2km-geofabrik-previous/validation-report.json","komorebi3d/maps/data/tiles-2km-geofabrik/index.json","komorebi3d/maps/data/tiles-2km-geofabrik/tile_-6_-4_20261209130839.json","komorebi3d/maps/data/tiles-2km-geofabrik/tile_0_0_20261209125155.json","komorebi3d/maps/data/tiles-2km-geofabrik/validation-report.json"]
+          for path in sorted(set(paths + assets)):
+              root = '.migration-builder' if path.endswith(('map-coordinates.js','building-placement.js')) else '.migration-source'
+              src = pathlib.Path(root) / path
+              dst = pathlib.Path(path)
+              dst.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copyfile(src, dst)
+              assert hashlib.sha256(src.read_bytes()).digest() == hashlib.sha256(dst.read_bytes()).digest(), path
+              print(path)
+          PY
+          git add komorebi3d
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'Import fixed World map geometry and published map assets'
+            git push origin HEAD:main
+          fi
