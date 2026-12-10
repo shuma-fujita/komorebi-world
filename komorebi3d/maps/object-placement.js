@@ -1,24 +1,8 @@
+import {rotatePoseVector as rotateObjectVector,transformPosePoint as placeObjectPoint,inversePoseVector as unplaceObjectVector,inversePosePoint as unplaceObjectPoint} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@1e8f95fcbc4238f693f27ad85a182c8270c7a17d/engine/world/coordinates/local-frame.js';
+export {rotateObjectVector,placeObjectPoint,unplaceObjectVector,unplaceObjectPoint};
 // Common rigid placement of map geometry, with no object type or ID.
 export function objectPose(coordinates,x,z){
  return coordinates.curved?coordinates.surfacePose(x,z):null;
-}
-export function rotateObjectVector(p,v){
- if(!p)return v;
- return p.east.map((e,i)=>e*v[0]+p.up[i]*v[1]+p.south[i]*v[2]);
-}
-export function placeObjectPoint(p,v){
- if(!p)return v;
- const q=rotateObjectVector(p,[v[0]-p.x,v[1],v[2]-p.z]);
- return [q[0]+p.x,q[1]+p.y,q[2]+p.z];
-}
-export function unplaceObjectVector(p,v){
- if(!p)return v;
- return [p.east,p.up,p.south].map(a=>a[0]*v[0]+a[1]*v[1]+a[2]*v[2]);
-}
-export function unplaceObjectPoint(p,v){
- if(!p)return v;
- const q=unplaceObjectVector(p,[v[0]-p.x,v[1]-p.y,v[2]-p.z]);
- return [q[0]+p.x,q[1],q[2]+p.z];
 }
 function transformArray(a,start,fn){
  for(let i=start;i<a.length;i+=3){
