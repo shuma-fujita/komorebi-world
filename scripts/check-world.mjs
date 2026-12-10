@@ -12,5 +12,7 @@ for(const file of files){
   if(!existsSync(target))throw new Error(file+': missing '+match[1]);
  }
 }
-if(!existsSync('komorebi3d/dev.html'))throw new Error('Missing Builder entry');
+// World is currently a library; the browser entry is checked when integrated.
+for(const entry of ['komorebi3d/world-environment.js','komorebi3d/maps/map-loader.js','komorebi3d/maps/map-builder.js'])if(!existsSync(entry))throw new Error('Missing World module: '+entry);
+for(const file of files)if(/(?:^|\/)osm-(?:oauth|production|test|pending|tag-writer)|map-labels|building-editor-preview/.test(file))throw Error('Editor module in World: '+file);
 console.log('Checked '+files.length+' JavaScript modules');
