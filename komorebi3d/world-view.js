@@ -107,6 +107,8 @@ function refreshLogos(){
      for(const mesh of step.batch.meshes){const id='world:'+index++;world.meshes.push(mesh.positions.length?createMeshGeometry({id,positions:mesh.positions,normals:mesh.normals,colors:mesh.colors}):null);}
      for(const slice of step.batch.buildingSlices||[])world.buildingSlices.set(slice.osmKey,{...slice,meshIndex:offset+slice.meshIndex});
      world.texturedFaces.push(...(step.batch.texturedFaces||[]));
+     // Publish minimap features as each geometry batch arrives, as upstream does.
+     world.mapFeatures.push(...(step.batch.mapFeatures||[]));
      for(const candidate of step.batch.genericLogoCandidates||[])enqueue(candidate);
      status('地図生成 '+step.processed+' / '+step.total);
     }
