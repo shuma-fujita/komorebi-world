@@ -1,0 +1,23 @@
+name: World static and map checks
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/checkout@v4
+        with:
+          repository: shuma-fujita/komorebi-engine
+          ref: aeb84fc88f3e60c9c5a0717815ab2dd5e3a3551e
+          path: .engine-ci
+          persist-credentials: false
+      - run: node scripts/check-world.mjs
+      - run: node --experimental-default-type=module scripts/test-world-environment.mjs
+      - run: node --experimental-default-type=module scripts/test-map-build.mjs

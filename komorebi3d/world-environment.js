@@ -1,0 +1,13 @@
+import {createDaylightController} from './daylight.js';
+import {solarPathTracks} from './solar-path-guide.js';
+// A single world clock shared by every attached renderer. No DOM or game state.
+export function createWorldEnvironment(){
+ const daylight=createDaylightController(),renderers=new Set();
+ let guides=true;
+ return {
+  getMinutes:daylight.getMinutes,getLighting:daylight.getLighting,
+  attach(renderer){renderer.setAtmosphereEnabled(true);daylight.apply(renderer);renderer.setSkyGuideTracks(guides?solarPathTracks:[]);renderers.add(renderer);return ()=>renderers.delete(renderer);},
+  setMinutes(value){if(!daylight.setMinutes(value))return false;for(const renderer of renderers)daylight.apply(renderer);return true;},
+  setGuides(value){guides=Boolean(value);for(const renderer of renderers)renderer.setSkyGuideTracks(guides?solarPathTracks:[]);}
+ };
+}
