@@ -22,7 +22,7 @@ function sessionFor(environment){
 }
 const defaultYield=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
 // Play owns the canvas, camera, actor state and frame loop. World owns map and render resources.
-export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},yieldFrame=defaultYield}={}){
+export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},yieldFrame=defaultYield}={}){
  if(!canvas)throw new TypeError('World requires a canvas');
  let forest=null,world=null,renderer=null,facades=null,detach=null,frame=0,registryDirty=true,disposed=false,busy=false,ready=false,controller=null;
  const session=sessionFor(environment);let detachMap=null;
@@ -108,9 +108,10 @@ function refreshLogos(){
    if(kind==='forest'){forest=createForestScene(createMeshGeometry);ready=true;status('森林生成完了');return {objects:forest.length};}
    facades=createMapFacadeTextureLayer(renderer,{workQueue});ready=true;
    const map=await loadMap({source,tileId,signal:controller.signal,onLog:status});check();
+   onMapLoaded(map);check();
    world={sourceMap:map,tileId,transportIndices:new Map(),ready:false,meshes:[],texturedFaces:[],buildingSlices:new Map(),liveMeshes:new Map(),genericReady:new Map(),genericPending:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},mapFeatures:[],labels:[]};
    detachMap=session.attach(world);
-   const steps=createMapBuildSteps(map,{halfSize:1000,timeBatched:true,splitPreparation:true,independentPlainBuildings:true,independentTransport:true,independentSurfaces:true,plainBuildingReuse:(key,input)=>reusableBuilding(session,world,key,input)});
+   const steps=createMapBuildSteps(map,{halfSize:1000,priorityX:poseState.x,priorityZ:poseState.z,timeBatched:true,splitPreparation:true,independentPlainBuildings:true,independentTransport:true,independentSurfaces:true,plainBuildingReuse:(key,input)=>reusableBuilding(session,world,key,input)});
    let control,started=performance.now();
    for(;;){
     check();const result=steps.next(control);control=undefined;
