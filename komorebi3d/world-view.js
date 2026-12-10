@@ -9,18 +9,14 @@ import {enqueueRemoteLogoCandidate,advanceRemoteLogoCandidates,partitionRemoteLo
 import {loadLogoRegistryCatalog,subscribeLogoRegistryEntries,registryImageError} from './maps/logo-registry-source.js';
 import {loadWikidataLogo} from './maps/wikidata-logo.js';
 import {priorityDistanceSq,comparePriority,shouldReprioritize} from './maps/map-priority.js';
-import {InvisibleTouchAdapter} from './builder-touch.js';
-import {InputManager} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@aeb84fc88f3e60c9c5a0717815ab2dd5e3a3551e/engine/3d/input/InputManager.js';
-import {mountTestControlsPanel,createGameView,mountRuntimeStatusPanel} from './dev-panel-components.js';
-import {mountDefaultPanelLayoutEditor} from './dev-panel-layout.js';
-import {mountLocalStorageManager} from './local-storage-panel.js';
 import {createWorldEnvironment} from './world-environment.js';
 import {matsudoCameraNear,MATSUDO_FAR_M} from './maps/matsudo-camera-depth.js';
+import {createForestScene} from './forest-scene.js';
 const defaultYield=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
 // Play owns the canvas, camera, actor state and frame loop. World owns map and render resources.
 export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},yieldFrame=defaultYield}={}){
  if(!canvas)throw new TypeError('World requires a canvas');
- let world=null,renderer=null,facades=null,detach=null,frame=0,registryDirty=true,disposed=false,busy=false,ready=false,controller=null;
+ let forest=null,world=null,renderer=null,facades=null,detach=null,frame=0,registryDirty=true,disposed=false,busy=false,ready=false,controller=null;
  const poseState={x:0,z:0};
  const workQueue=createLogoWorkQueue(work=>requestAnimationFrame(()=>setTimeout(work,0)));
  const status=onStatus;
@@ -84,16 +80,17 @@ function refreshLogos(){
 
 
  function release(){
-  detach?.();detach=null;facades?.dispose();facades=null;renderer?.dispose();renderer=null;uploadedCandidates.clear();world=null;ready=false;
+  detach?.();detach=null;facades?.dispose();facades=null;renderer?.dispose();renderer=null;uploadedCandidates.clear();world=null;forest=null;ready=false;
  }
- async function load({source='new',tileId='0_0',backend='A'}={}){
+ async function load({source='new',tileId='0_0',backend='A',kind='map'}={}){
   if(disposed||busy||renderer)throw Error('Create a new World view for another map or backend');
   busy=true;controller=new AbortController();
   const check=()=>{if(disposed||controller.signal.aborted)throw new Error('World load cancelled');};
   try{
-   const instance=await createRenderer(backend,{profile:'mesh',settings:{background:{color:'#c0d6c5'},fog:{enabled:true,mode:'linear',color:'#c0d6c5',start:1000,end:2200}}});
+   const instance=await createRenderer(backend,{profile:'mesh',settings:{background:{color:'#c0d6c5'},fog:{enabled:true,mode:'linear',color:'#c0d6c5',start:kind==='forest'?120:1000,end:kind==='forest'?220:2200}}});
    if(disposed){instance.dispose();check();}
    renderer=instance;await renderer.initialize({canvas});check();detach=environment.attach(renderer);
+   if(kind==='forest'){forest=createForestScene(createMeshGeometry);ready=true;status('森林生成完了');return {objects:forest.length};}
    facades=createMapFacadeTextureLayer(renderer,{workQueue});ready=true;
    await prepareFacadeImageMetadata();check();
    const map=await loadMap({source,tileId,signal:controller.signal,onLog:status});check();
@@ -118,14 +115,17 @@ function refreshLogos(){
    }
   }catch(error){release();throw error;}finally{busy=false;}
  }
- function render(camera,{focus={x:0,z:0},objects=[]}={}){
+ let lastWidth=-1,lastHeight=-1;
+ function resize(){const w=canvas.clientWidth*(globalThis.devicePixelRatio||1),h=canvas.clientHeight*(globalThis.devicePixelRatio||1);if(w!==lastWidth||h!==lastHeight){renderer.resize();lastWidth=w;lastHeight=h;}}
+ function render(camera,{focus={x:0,z:0},objects=[],forestVisibility=()=>({}),flightAltitude=focus.y??0}={}){
   if(disposed||!ready||!renderer)return false;
   poseState.x=focus.x;poseState.z=focus.z;
-  const pose={...camera,far:camera.far??MATSUDO_FAR_M,near:camera.near??matsudoCameraNear(camera,camera.target[1])};
+  const pose={...camera,far:camera.far??(forest?220:MATSUDO_FAR_M),near:camera.near??(forest? .1:matsudoCameraNear(camera,flightAltitude))};
+  if(forest){resize();const scene=forest.map(o=>({...o,...forestVisibility(o.name)}));renderer.render(createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...scene,...objects]}),[]);return true;}
   try{refreshLogos();}catch(error){console.warn('Optional logo update failed',error);}
   const visible=visibleGeometry(pose,canvas.clientWidth/Math.max(1,canvas.clientHeight));
   const meshes=world?[...world.meshes,...world.liveMeshes.values()].filter(g=>g&&visible(g)).map(g=>({id:g.id,geometry:g,position:[0,0,0],yaw:0,opacity:1,visible:true})):[];
-  renderer.resize();renderer.render(createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...objects]}),facades.prepare(world?.texturedFaces||[]));facades.releaseRetired();releaseRemovedGeometry();return true;
+  resize();renderer.render(createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...objects]}),facades.prepare(world?.texturedFaces||[]));facades.releaseRetired();releaseRemovedGeometry();return true;
  }
- return {load,render,environment,get ready(){return Boolean(world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();unsubscribe?.();if(!busy)release();}};
+ return {load,render,environment,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();unsubscribe?.();if(!busy)release();}};
 }

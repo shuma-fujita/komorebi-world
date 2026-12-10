@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {createForestScene,FOREST_TREE_POSITIONS} from '../komorebi3d/forest-scene.js';
+import {createMeshGeometry} from '../.engine-ci/engine/3d/renderer/MeshRenderSnapshot.js';
+const objects=createForestScene(createMeshGeometry);
+assert.equal(FOREST_TREE_POSITIONS.length,46);
+const tree=objects.find(o=>o.name==='tree-v2');
+assert.equal(objects.filter(o=>o.geometry===tree.geometry).length,48);
+for(const name of ['ground','roof','cafe-roof','forest-understory','forest-rocks','forest-deadwood','meadow'])assert(objects.some(o=>o.name===name),name);
+assert.equal(new Set(objects.map(o=>o.id)).size,objects.length);
+assert(!objects.some(o=>['avatar','hamster','ghost-helicopter'].includes(o.name)));
+console.log('Forest geometry PASS: '+objects.length+' objects');

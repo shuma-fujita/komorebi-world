@@ -1,7 +1,7 @@
 // Forest layout v1 — deterministic, 50 added Tree v2 instances.
 // Outer forest is denser. Keep both buildings, entrances, their shared walkway,
 // the northern comparison trees, and the existing v2 tree clear.
-const FOREST_TREE_POSITIONS=(()=>{
+export const FOREST_TREE_POSITIONS=(()=>{
  const trees=[],occupied=[[-18,-40],[-5,-40],[10,-40],[-7,-5]];
  let seed=20261110;
  const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
