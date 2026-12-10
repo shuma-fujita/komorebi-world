@@ -2,7 +2,7 @@ import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-
 import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@aeb84fc88f3e60c9c5a0717815ab2dd5e3a3551e/engine/3d/renderer/MeshRenderSnapshot.js';
 import {loadMap} from './maps/map-loader.js';
 import {createMapBuildSteps,createLateLogoCandidateIndex} from './maps/map-builder.js?v=production-share-3';
-import {createMapFacadeTextureLayer,prepareFacadeImageMetadata} from './maps/map-facade-textures.js';
+import {createMapFacadeTextureLayer,prepareFacadeImageMetadata} from './maps/map-facade-textures.js?v=startup-direct-20261207';
 import {createLogoWorkQueue} from './maps/logo-work-queue.js';
 import {refreshRemoteLogoBuilding} from './maps/remote-logo-geometry.js';
 import {enqueueRemoteLogoCandidate,advanceRemoteLogoCandidates,partitionRemoteLogoCandidates} from './maps/remote-logo-queue.js';

@@ -1,6 +1,6 @@
 // Read-only scene geometry replacement for loaded remote logo images.
 import {measureStartup} from './startup-profile.js?v=registry-batch-20261207';
-import {buildMap} from './map-builder.js?v=startup-direct-20261207';
+import {buildMap} from './map-builder.js?v=production-share-3';
 import {createMapCoordinates} from './map-coordinates.js?v=wgs84-grid-20261210';
 import {matchLogoBuildings} from '../objects/buildings/logos/osm-adapter.js?v=remove-hidakaya-20261206';
 const facilities=['shop','amenity','tourism','office','leisure','healthcare'];

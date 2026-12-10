@@ -22,3 +22,4 @@ jobs:
       - run: node --experimental-default-type=module scripts/test-world-environment.mjs
       - run: node --experimental-default-type=module scripts/test-map-build.mjs
       - run: node --experimental-default-type=module scripts/test-forest.mjs
+      - run: node scripts/test-module-identity.mjs
