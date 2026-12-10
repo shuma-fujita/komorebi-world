@@ -1,5 +1,5 @@
-import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@aeb84fc88f3e60c9c5a0717815ab2dd5e3a3551e/engine/3d/renderer/RendererFactory.js';
-import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@aeb84fc88f3e60c9c5a0717815ab2dd5e3a3551e/engine/3d/renderer/MeshRenderSnapshot.js';
+import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@26f9df25a92c9e6c59b041d637bdb7b0045df5a4/engine/3d/renderer/RendererFactory.js';
+import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@26f9df25a92c9e6c59b041d637bdb7b0045df5a4/engine/3d/renderer/MeshRenderSnapshot.js';
 import {loadMap} from './maps/map-loader.js';
 import {createMapBuildSteps,createLateLogoCandidateIndex} from './maps/map-builder.js?v=production-share-3';
 import {createMapFacadeTextureLayer,prepareFacadeImageMetadata} from './maps/map-facade-textures.js?v=startup-direct-20261207';
@@ -133,10 +133,10 @@ function refreshLogos(){
  }
  let lastWidth=-1,lastHeight=-1;
  function resize(){const w=canvas.clientWidth*(globalThis.devicePixelRatio||1),h=canvas.clientHeight*(globalThis.devicePixelRatio||1);if(w!==lastWidth||h!==lastHeight){renderer.resize();lastWidth=w;lastHeight=h;}}
- function render(camera,{focus={x:0,z:0},objects=[],forestVisibility=()=>({}),flightAltitude=focus.y??0}={}){
+ function render(camera,{focus={x:0,z:0},objects=[],forestVisibility=()=>({}),flightAltitude=focus.y??0,protectedSphere=null}={}){
   if(disposed||!ready||!renderer)return false;
   poseState.x=focus.x;poseState.z=focus.z;
-  const pose={...camera,far:camera.far??(forest?220:MATSUDO_FAR_M),near:camera.near??(forest? .1:matsudoCameraNear(camera,flightAltitude))};
+  const pose={...camera,far:camera.far??(forest?220:MATSUDO_FAR_M),near:camera.near??(forest? .1:matsudoCameraNear(camera,flightAltitude,protectedSphere))};
   if(forest){resize();const scene=forest.map(o=>({...o,...forestVisibility(o.name)}));renderer.render(createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...scene,...objects]}),[]);return true;}
   try{refreshLogos();}catch(error){console.warn('Optional logo update failed',error);}
   const visible=visibleGeometry(pose,canvas.clientWidth/Math.max(1,canvas.clientHeight));

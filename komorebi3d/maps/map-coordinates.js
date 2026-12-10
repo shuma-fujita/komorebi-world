@@ -1,4 +1,4 @@
-import {createLocalFrame,geodeticToLocal,localToGeodetic,localToEcef,WGS84} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@aeb84fc88f3e60c9c5a0717815ab2dd5e3a3551e/engine/universe/coordinates/wgs84.js';
+import {createLocalFrame,geodeticToLocal,localToGeodetic,localToEcef,WGS84} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@26f9df25a92c9e6c59b041d637bdb7b0045df5a4/engine/universe/coordinates/wgs84.js';
 import {createTileGrid} from './tile-grid.js?v=wgs84-grid-20261210';
 
 // OSM coordinates and all non-surface geometry share the tile's east/up/south
