@@ -1,0 +1,358 @@
+{
+  "version": 2,
+  "logos": {
+    "鳥貴族": {
+      "domain": "torikizoku.co.jp",
+      "match": [
+        "brand",
+        "name"
+      ]
+    },
+    "タリーズコーヒー": {
+      "domain": "tullys.co.jp",
+      "match": [
+        "brand",
+        "name"
+      ]
+    },
+    "ミライザカ": {
+      "domain": "miraizaka.com",
+      "match": [
+        "name"
+      ]
+    },
+    "保険の窓口": {
+      "domain": "hokennomadoguchi.com",
+      "match": [
+        "name"
+      ]
+    },
+    "金太郎": {
+      "domain": "kin-v.jp",
+      "match": [
+        "name"
+      ]
+    },
+    "しちりん": {
+      "domain": "shichirin.com",
+      "match": [
+        "name"
+      ]
+    },
+    "焼肉トラジ": {
+      "domain": "ebisu-toraji.com",
+      "match": [
+        "name"
+      ],
+      "horizontal": {
+        "background": "#1C0A0A",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "Goo-it": {
+      "domain": "gooit.jp",
+      "match": [
+        "name"
+      ]
+    },
+    "やきとりセンター": {
+      "domain": "yakitori-center.jp",
+      "match": [
+        "name"
+      ],
+      "horizontal": {
+        "background": "#F9E920",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "Rizap": {
+      "domain": "rizap.jp",
+      "match": [
+        "name"
+      ]
+    },
+    "ハウスパートナー": {
+      "domain": "h-partner.com",
+      "match": [
+        "name"
+      ],
+      "horizontal": {
+        "background": "#2E8E3C",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "L’Occitane": {
+      "domain": "jp.loccitane.com",
+      "match": [
+        "name"
+      ],
+      "horizontal": {
+        "background": "#FFCB01",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "メガネドラッグ": {
+      "domain": "meganedrug.com",
+      "match": [
+        "name"
+      ],
+      "horizontal": {
+        "background": "#FFF100",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "千葉銀行": {
+      "domain": "chibabank.co.jp",
+      "match": [
+        "brand",
+        "name"
+      ],
+      "horizontal": {
+        "background": "#FFFFFF",
+        "reversed": true
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "とらふぐ亭": {
+      "domain": "torafugu.co.jp",
+      "match": [
+        "name"
+      ],
+      "horizontal": {
+        "background": "auto",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "ごはん処 やよい軒": {
+      "domain": "yayoiken.com",
+      "match": [
+        "brand",
+        "name"
+      ],
+      "horizontal": {
+        "background": "auto",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "カラオケ歌広場": {
+      "domain": "utahiro.com",
+      "match": [
+        "name"
+      ],
+      "horizontal": {
+        "background": "auto",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "おかしのまちおか": {
+      "domain": "machioka.co.jp",
+      "match": [
+        "brand",
+        "name"
+      ],
+      "horizontal": {
+        "background": "#FF1D25",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "安安": {
+      "domain": "anan.fuji-tatsu.co.jp",
+      "match": [
+        "name"
+      ],
+      "horizontal": {
+        "background": "#FFFFFF",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "買取専門店 大吉": {
+      "domain": "kaitori-daikichi.jp",
+      "match": [
+        "name"
+      ],
+      "horizontal": {
+        "background": "#FFFFFF",
+        "reversed": true
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "みずほ銀行": {
+      "domain": "mizuhobank.co.jp",
+      "match": [
+        "name"
+      ],
+      "horizontal": {
+        "background": "auto",
+        "reversed": true
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "楽天モバイル": {
+      "domain": "network.mobile.rakuten.co.jp",
+      "match": [
+        "name"
+      ],
+      "horizontal": {
+        "background": "#FF008C",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "カラオケ まねきねこ": {
+      "domain": "karaokemanekineko.jp",
+      "match": [
+        "brand",
+        "name"
+      ],
+      "horizontal": {
+        "background": "auto",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "日高屋": {
+      "domain": "hidakaya.hiday.co.jp",
+      "match": [
+        "brand",
+        "name"
+      ],
+      "horizontal": {
+        "background": "auto",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "吉野家": {
+      "domain": "yoshinoya.com",
+      "match": [
+        "brand",
+        "name"
+      ],
+      "horizontal": {
+        "background": "auto",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "ケンタッキーフライドチキン": {
+      "domain": "kfc.co.jp",
+      "match": [
+        "brand",
+        "name"
+      ],
+      "horizontal": {
+        "background": "#EA0029",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    },
+    "東横INN": {
+      "domain": "toyoko-inn.co.jp",
+      "match": [
+        "name"
+      ],
+      "horizontal": {
+        "background": "auto",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      },
+      "emission": {
+        "enabled": true,
+        "mode": "logo",
+        "color": "original",
+        "intensity": 1.5
+      },
+      "placement": {
+        "anchor": "top",
+        "floors": 2,
+        "walls": "fourDirections"
+      },
+      "facade": {
+        "topLine": true,
+        "bottomLine": true,
+        "lineHeight": 0.3,
+        "color": "#0055CC"
+      }
+    }
+  },
+  "stores": {
+    "node/11887851453": {
+      "domain": "jp.toridoll.com",
+      "horizontal": {
+        "background": "auto",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
+    }
+  }
+}

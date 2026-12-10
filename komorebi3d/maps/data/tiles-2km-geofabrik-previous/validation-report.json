@@ -1,0 +1,66 @@
+{
+  "pbf_source": "https://download.geofabrik.de/asia/japan/kanto-latest.osm.pbf",
+  "center_wgs84_lat_lon": [
+    35.78444,
+    139.90061
+  ],
+  "tile_id": "0_0",
+  "tile_size_m": 2000,
+  "komorebi_spawn_local_x_z_m": [
+    -42,
+    28
+  ],
+  "elements": 7772,
+  "buildings": 4136,
+  "roads": 2049,
+  "facilities": 1486,
+  "counts": {
+    "node": 1343,
+    "way": 6425,
+    "terrain_area_errors": 2,
+    "relations_not_locatable": 5888,
+    "relation": 4,
+    "terrain_multipolygons": 3,
+    "terrain_unassembled_relations": 3
+  },
+  "json_bytes": 2886651,
+  "legacy_filter_elements": 7692,
+  "legacy_filter_json_bytes": 2797602,
+  "added_elements": 80,
+  "added_json_bytes": 89049,
+  "terrain_ways": 231,
+  "terrain_relations": 3,
+  "elapsed_seconds": 2164.81,
+  "additional_tiles": {
+    "-6_-4": {
+      "pbf_source": "https://download.geofabrik.de/asia/japan/kanto-latest.osm.pbf",
+      "center_wgs84_lat_lon": [
+        35.78444,
+        139.90061
+      ],
+      "tile_id": "-6_-4",
+      "tile_size_m": 2000,
+      "elements": 23068,
+      "buildings": 10450,
+      "roads": 4444,
+      "facilities": 7890,
+      "counts": {
+        "node": 6926,
+        "way": 16137,
+        "terrain_area_errors": 2,
+        "relations_not_locatable": 5887,
+        "relation": 5,
+        "terrain_multipolygons": 3,
+        "terrain_unassembled_relations": 3
+      },
+      "json_bytes": 7815069,
+      "legacy_filter_elements": 22853,
+      "legacy_filter_json_bytes": 7659974,
+      "added_elements": 215,
+      "added_json_bytes": 155095,
+      "terrain_ways": 416,
+      "terrain_relations": 3,
+      "elapsed_seconds": 2163.77
+    }
+  }
+}
