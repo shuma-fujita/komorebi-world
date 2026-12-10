@@ -1,8 +1,8 @@
-import {WGS84} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@1e8f95fcbc4238f693f27ad85a182c8270c7a17d/engine/universe/coordinates/earth-wgs84.js';
-import {createLocalFrame,worldToLocal,localToWorld as localToEcef,frameToLocal} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@1e8f95fcbc4238f693f27ad85a182c8270c7a17d/engine/world/coordinates/local-frame.js';
-import {createEllipsoidCoordinates} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@1e8f95fcbc4238f693f27ad85a182c8270c7a17d/engine/world/coordinates/ellipsoid.js';
-import {createEllipsoidSurfaceChart} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@1e8f95fcbc4238f693f27ad85a182c8270c7a17d/engine/world/coordinates/ellipsoid-surface-chart.js';
-import {createSurfaceFrame} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@1e8f95fcbc4238f693f27ad85a182c8270c7a17d/engine/world/coordinates/surface-frame.js';
+import {WGS84} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@4a1cb37a4cbbbfd65916d12a48245900dfea6b27/engine/universe/coordinates/earth-wgs84.js';
+import {createLocalFrame,worldToLocal,localToWorld as localToEcef,frameToLocal} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@4a1cb37a4cbbbfd65916d12a48245900dfea6b27/engine/world/coordinates/local-frame.js';
+import {createEllipsoidCoordinates} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@4a1cb37a4cbbbfd65916d12a48245900dfea6b27/engine/world/coordinates/ellipsoid.js';
+import {createEllipsoidSurfaceChart} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@4a1cb37a4cbbbfd65916d12a48245900dfea6b27/engine/world/coordinates/ellipsoid-surface-chart.js';
+import {createSurfaceFrame} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@4a1cb37a4cbbbfd65916d12a48245900dfea6b27/engine/world/coordinates/surface-frame.js';
 const model=createEllipsoidCoordinates(WGS84);
 const {createGeodeticBasis,geodeticToEcef,ecefToGeodetic}=model;
 const geodeticToLocal=(point,frame)=>worldToLocal(geodeticToEcef(point),frame);

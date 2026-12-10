@@ -1,4 +1,4 @@
-import {rotatePoseVector as rotateObjectVector,transformPosePoint as placeObjectPoint,inversePoseVector as unplaceObjectVector,inversePosePoint as unplaceObjectPoint} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@1e8f95fcbc4238f693f27ad85a182c8270c7a17d/engine/world/coordinates/local-frame.js';
+import {rotatePoseVector as rotateObjectVector,transformPosePoint as placeObjectPoint,inversePoseVector as unplaceObjectVector,inversePosePoint as unplaceObjectPoint} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@4a1cb37a4cbbbfd65916d12a48245900dfea6b27/engine/world/coordinates/local-frame.js';
 export {rotateObjectVector,placeObjectPoint,unplaceObjectVector,unplaceObjectPoint};
 // Common rigid placement of map geometry, with no object type or ID.
 export function objectPose(coordinates,x,z){
