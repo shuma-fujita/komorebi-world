@@ -12,11 +12,20 @@ import {priorityDistanceSq,comparePriority,shouldReprioritize} from './maps/map-
 import {createWorldEnvironment} from './world-environment.js';
 import {matsudoCameraNear,MATSUDO_FAR_M} from './maps/matsudo-camera-depth.js';
 import {createForestScene} from './forest-scene.js';
+import {createMapGeometrySession,reusableBuilding,publishSharedBatch,shareLiveBuilding} from './maps/map-geometry-session.js';
+const sessions=new WeakMap();
+let geometrySerial=0;
+function sessionFor(environment){
+ let session=sessions.get(environment);
+ if(!session){session=createMapGeometrySession();sessions.set(environment,session);}
+ return session;
+}
 const defaultYield=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
 // Play owns the canvas, camera, actor state and frame loop. World owns map and render resources.
 export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},yieldFrame=defaultYield}={}){
  if(!canvas)throw new TypeError('World requires a canvas');
  let forest=null,world=null,renderer=null,facades=null,detach=null,frame=0,registryDirty=true,disposed=false,busy=false,ready=false,controller=null;
+ const session=sessionFor(environment);let detachMap=null;
  const poseState={x:0,z:0};
  const workQueue=createLogoWorkQueue(work=>requestAnimationFrame(()=>setTimeout(work,0)));
  const status=onStatus;
@@ -71,7 +80,7 @@ function refreshLogos(){
   const {ready,waiting}=partitionRemoteLogoCandidates(ids,id=>facades.preloadGeneric(id));
   if(waiting.length)world.genericPending.set(key,waiting);else world.genericPending.delete(key);
   if(ready.length){
-   try{const swapped=refreshRemoteLogoBuilding(world,key,ready,createMeshGeometry);if(ready.some(id=>id.startsWith('registry:')))status('Registry '+(swapped?'描画反映':'看板生成対象なし')+' / '+(world.ready?'地図生成後':'地図生成中')+': '+key+' '+ready.join(', '));}
+   try{const swapped=refreshRemoteLogoBuilding(world,key,ready,createMeshGeometry);if(swapped)shareLiveBuilding(session,world,key);if(ready.some(id=>id.startsWith('registry:')))status('Registry '+(swapped?'描画反映':'看板生成対象なし')+' / '+(world.ready?'地図生成後':'地図生成中')+': '+key+' '+ready.join(', '));}
    catch(error){console.warn('Remote logo swap failed',key,error);}
    break;
   }
@@ -80,7 +89,7 @@ function refreshLogos(){
 
 
  function release(){
-  detach?.();detach=null;facades?.dispose();facades=null;renderer?.dispose();renderer=null;uploadedCandidates.clear();world=null;forest=null;ready=false;
+  detachMap?.();detachMap=null;detach?.();detach=null;facades?.dispose();facades=null;renderer?.dispose();renderer=null;uploadedCandidates.clear();world=null;forest=null;ready=false;
  }
  async function load({source='new',tileId='0_0',backend='A',kind='map'}={}){
   if(disposed||busy||renderer)throw Error('Create a new World view for another map or backend');
@@ -99,17 +108,16 @@ function refreshLogos(){
    if(kind==='forest'){forest=createForestScene(createMeshGeometry);ready=true;status('森林生成完了');return {objects:forest.length};}
    facades=createMapFacadeTextureLayer(renderer,{workQueue});ready=true;
    const map=await loadMap({source,tileId,signal:controller.signal,onLog:status});check();
-   world={sourceMap:map,ready:false,meshes:[],texturedFaces:[],buildingSlices:new Map(),liveMeshes:new Map(),genericReady:new Map(),genericPending:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},mapFeatures:[],labels:[]};
-   const steps=createMapBuildSteps(map,{halfSize:1000,timeBatched:true,splitPreparation:true});
-   let control,index=0,started=performance.now();
+   world={sourceMap:map,tileId,transportIndices:new Map(),ready:false,meshes:[],texturedFaces:[],buildingSlices:new Map(),liveMeshes:new Map(),genericReady:new Map(),genericPending:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},mapFeatures:[],labels:[]};
+   detachMap=session.attach(world);
+   const steps=createMapBuildSteps(map,{halfSize:1000,timeBatched:true,splitPreparation:true,independentPlainBuildings:true,independentTransport:true,independentSurfaces:true,plainBuildingReuse:(key,input)=>reusableBuilding(session,world,key,input)});
+   let control,started=performance.now();
    for(;;){
     check();const result=steps.next(control);control=undefined;
     if(result.done){world.ready=true;world.mapFeatures=result.value.mapFeatures;world.labels=result.value.labels;status('地図生成完了: '+result.value.counts.buildings+' 建物');return result.value.counts;}
     const step=result.value;
     if(step.type==='batch'){
-     const offset=world.meshes.length;
-     for(const mesh of step.batch.meshes){const id='world:'+index++;world.meshes.push(mesh.positions.length?createMeshGeometry({id,positions:mesh.positions,normals:mesh.normals,colors:mesh.colors}):null);}
-     for(const slice of step.batch.buildingSlices||[])world.buildingSlices.set(slice.osmKey,{...slice,meshIndex:offset+slice.meshIndex});
+     publishSharedBatch(session,world,step.batch,mesh=>createMeshGeometry({id:'world:'+ ++geometrySerial,positions:mesh.positions,normals:mesh.normals,colors:mesh.colors}));
      world.texturedFaces.push(...(step.batch.texturedFaces||[]));
      // Publish minimap features as each geometry batch arrives, as upstream does.
      world.mapFeatures.push(...(step.batch.mapFeatures||[]));
