@@ -1,4 +1,4 @@
-import {buildingPose,placeBuildingPoint,placeBuildingGeometry} from './building-placement.js?v=wgs84-building-20261210';
+import {objectPose,placeObjectPoint,placeObjectGeometry} from './object-placement.js';
 import {withStoreFootprintReuse} from '../objects/buildings/store-matching.js?v=dual-tag-store-levels-20261206';
 import {measureStartup} from './startup-profile.js?v=registry-batch-20261207';
 import {estimateBuildingHeight,validBuildingHeight} from './building-height.js?v=storey-height-20261206';
@@ -411,7 +411,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
    // Plain walls and cap only: no image, tenant paint or hotel overlays.
    // Compare projected footprint, resolved height/color and raw OSM identity.
    // The plain wall painter ignores front/blocked/side when no exclusions exist.
-   const pose=buildingPose(coordinates,(minX+maxX)/2,(minZ+maxZ)/2);
+   const pose=objectPose(coordinates,(minX+maxX)/2,(minZ+maxZ)/2);
    const plainInput=plainBuildingReuse&&!remoteLogoOnly&&!wallShellReadyLogos&&!logoStores.length&&!foodSpans.length&&!pinkSpans.length
     ?{element:e,shape:JSON.stringify([p,height,tint,pose])}:null;
    // Opt-in: one immutable published asset per ordinary building, independent
@@ -508,7 +508,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
     building(buildingMesh,p,height,tint,[],frontEdge,tags,pinkSpans,foodSpans,
      blockedWalls,paintedGroups,texturedFaces,ownerKey,roofTint);
    }
-   placeBuildingGeometry(pose,buildingMesh,buildingStart,texturedFaces.slice(faceStart));
+   placeObjectGeometry(pose,buildingMesh,buildingStart,texturedFaces.slice(faceStart).flatMap(face=>[face.positions,face.backgroundPositions,face.roofPositions,face.roofCandidatePositions,face.facadeLine?.positions,...(face.colorBands||[]).map(b=>b.positions)]));
    }
    if(!remoteLogoOnly||buildingMesh.positions.length>buildingStart)
     buildingSlices.push({osmKey:e.type+'/'+e.id,mesh:buildingMesh,start:buildingStart,end:buildingMesh.positions.length,...(plainInput?{plainInput}:{})});
@@ -518,7 +518,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
     Object.defineProperty(feature,'previewTile',{value:map.tile??null});
     mapFeatures.push(feature);originalOrder.set(feature,index);}
    const name=String(tags['name:ja']||tags.name||'').trim();
-   if(name){const [x,y,z]=placeBuildingPoint(pose,[(minX+maxX)/2,height+.9,(minZ+maxZ)/2]);const label={kind:'building',osmType:e.type,osmId:e.id,osmVersion:e.version??null,name,tags:{...tags},x,z,y};labels.push(label);originalOrder.set(label,index);}
+   if(name){const [x,y,z]=placeObjectPoint(pose,[(minX+maxX)/2,height+.9,(minZ+maxZ)/2]);const label={kind:'building',osmType:e.type,osmId:e.id,osmVersion:e.version??null,name,tags:{...tags},x,z,y};labels.push(label);originalOrder.set(label,index);}
    buildingCount++;
   }
   if(targetOnly)return;

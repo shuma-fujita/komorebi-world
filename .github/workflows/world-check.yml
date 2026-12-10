@@ -15,12 +15,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: shuma-fujita/komorebi-engine
-          ref: eb2f457a74f4acaffd9c5f206d93c488b442bfc8
+          ref: 55aba57bddc55232292b2a928c6769fae85c6e34
           path: .engine-ci
           persist-credentials: false
       - run: node scripts/check-world.mjs
       - run: node --experimental-default-type=module scripts/test-world-environment.mjs
       - run: node --experimental-default-type=module scripts/test-map-build.mjs
+      - run: node --experimental-default-type=module scripts/test-object-placement.mjs
       - run: node --experimental-default-type=module scripts/test-forest.mjs
       - run: node scripts/test-module-identity.mjs
       - run: node scripts/test-logo-startup-order.mjs

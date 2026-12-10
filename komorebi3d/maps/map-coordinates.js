@@ -1,5 +1,10 @@
-import {createGeodeticBasis,geodeticToEcef,ecefToGeodetic,WGS84} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@eb2f457a74f4acaffd9c5f206d93c488b442bfc8/engine/universe/coordinates/earth-wgs84.js';
-import {createLocalFrame,worldToLocal,localToWorld as localToEcef} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@eb2f457a74f4acaffd9c5f206d93c488b442bfc8/engine/world/coordinates/local-frame.js';
+import {WGS84} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@55aba57bddc55232292b2a928c6769fae85c6e34/engine/universe/coordinates/earth-wgs84.js';
+import {createLocalFrame,worldToLocal,localToWorld as localToEcef,frameToLocal} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@55aba57bddc55232292b2a928c6769fae85c6e34/engine/world/coordinates/local-frame.js';
+import {createEllipsoidCoordinates} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@55aba57bddc55232292b2a928c6769fae85c6e34/engine/world/coordinates/ellipsoid.js';
+import {createEllipsoidSurfaceChart} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@55aba57bddc55232292b2a928c6769fae85c6e34/engine/world/coordinates/ellipsoid-surface-chart.js';
+import {createSurfaceFrame} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@55aba57bddc55232292b2a928c6769fae85c6e34/engine/world/coordinates/surface-frame.js';
+const model=createEllipsoidCoordinates(WGS84);
+const {createGeodeticBasis,geodeticToEcef,ecefToGeodetic}=model;
 const geodeticToLocal=(point,frame)=>worldToLocal(geodeticToEcef(point),frame);
 const localToGeodetic=(point,frame)=>ecefToGeodetic(localToEcef(point,frame));
 import {createTileGrid} from './tile-grid.js?v=wgs84-grid-20261210';
@@ -14,19 +19,7 @@ export function createMapCoordinates(tile,center={latitude:35.78444,longitude:13
   return {xy,gridXY:xy,osmAt:(x,z)=>({lon:center.longitude+x/scale,lat:center.latitude-z/111320}),curved:false};
  }
  const grid=createTileGrid(tile),frame=createLocalFrame(createGeodeticBasis(grid.center));
- const {semiMajorAxis:a,semiMinorAxis:b}=WGS84;
- const a2=a*a,b2=b*b,up=frame.up;
- const metric=(v,w)=>(v.x*w.x+v.y*w.y)/a2+v.z*w.z/b2;
- const aa=metric(up,up);
- // Intersect a line parallel to local up with the ellipsoid. The stable
- // quadratic root is the one close to the tangent plane, not the far side.
- function surfaceY(x,z){
-  const q=localToEcef({x,y:0,z},frame);
-  const bb=2*metric(q,up),cc=metric(q,q)-1;
-  const disc=bb*bb-4*aa*cc;
-  if(!(disc>=0))throw new RangeError('surface outside local ellipsoid chart');
-  return -2*cc/(bb+Math.sqrt(disc));
- }
+ const {surfaceY}=createEllipsoidSurfaceChart(WGS84,frame);
  const xy=p=>{
   if(!Number.isFinite(p?.lat)||!Number.isFinite(p?.lon)||Math.abs(p.lat)>90||Math.abs(p.lon)>180)return [NaN,NaN];
   const q=geodeticToLocal({latitude:p.lat,longitude:p.lon},frame);
@@ -50,5 +43,12 @@ export function createMapCoordinates(tile,center={latitude:35.78444,longitude:13
   const q=localToGeodetic({x,y:surfaceY(x,z),z},frame);
   return {lat:q.latitude,lon:q.longitude};
  }
- return {xy,gridXY:grid.xy,gridToSurface,localToSurface,osmAt,surfaceY,frame,curved:true};
+ function surfacePose(x,z){
+  const {lat,lon}=osmAt(x,z);
+  const pose=frameToLocal(createSurfaceFrame(model,{latitude:lat,longitude:lon}),frame);
+  const axis=v=>[v.x,v.y,v.z];
+  // Preserve chart anchor exactly; the inverse geodetic calculation may round.
+  return {x,z,y:surfaceY(x,z),east:axis(pose.east),up:axis(pose.up),south:axis(pose.south)};
+ }
+ return {xy,gridXY:grid.xy,gridToSurface,localToSurface,osmAt,surfaceY,surfacePose,frame,curved:true};
 }
