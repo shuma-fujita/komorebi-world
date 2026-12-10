@@ -68,6 +68,7 @@ export const hasLocalFacadePng=brandId=>Boolean(TEXTURE_URLS[brandId]);
   const pending=Object.entries(TEXTURE_URLS).filter(([name,url])=>url&&!imageAspectRatios.has(name));
   metadataPending=Promise.all(pending.map(([name,url])=>new Promise(resolve=>{
    const image=new Image();
+    // TODO: 既存PNGロゴを全廃しRegistry方式へ移行したら、このPNG寸法取得処理ごと削除する。
     image.crossOrigin='anonymous';
    const timer=setTimeout(()=>{image.onload=null;image.onerror=null;resolve();},8000);
    image.onload=()=>{
@@ -198,6 +199,7 @@ export function createMapFacadeTextureLayer(renderer,{workQueue=null}={}){
   const image=resource.image;
   // World modules and local PNG assets may be served from a different origin.
   // Request a CORS-enabled image before assigning src for GPU texture upload.
+  // TODO: 既存PNGロゴを全廃したら、このPNG専用CORS設定・読込経路・専用設定を画像と一緒に削除する。
   if(url)image.crossOrigin='anonymous';
   image.decoding='async';
   const upload=source=>{
