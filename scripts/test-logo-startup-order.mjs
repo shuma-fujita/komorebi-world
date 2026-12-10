@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const code=readFileSync('komorebi3d/world-view.js','utf8');
+const load=code.slice(code.indexOf('async function load('),code.indexOf('let lastWidth='));
+assert(load.indexOf('void loadLogoRegistryCatalog()')>=0);
+assert(load.indexOf('void loadLogoRegistryCatalog()')<load.indexOf('await createRenderer'));
+assert(load.indexOf('void prepareFacadeImageMetadata()')<load.indexOf('await loadMap'));
+assert(!/await\s+(?:prepareFacadeImageMetadata|loadLogoRegistryCatalog)\s*\(/.test(load));
+assert(code.includes('world.registryLogoIndex?.candidates(step.batch.mapFeatures)'));
+console.log('Optional logo startup ordering regression check PASS');

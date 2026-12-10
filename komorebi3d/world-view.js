@@ -71,7 +71,7 @@ function refreshLogos(){
   const {ready,waiting}=partitionRemoteLogoCandidates(ids,id=>facades.preloadGeneric(id));
   if(waiting.length)world.genericPending.set(key,waiting);else world.genericPending.delete(key);
   if(ready.length){
-   try{const swapped=refreshRemoteLogoBuilding(world,key,ready,createMeshGeometry);if(ready.some(id=>id.startsWith('registry:')))status('Registry '+(swapped?'描画反映':'看板生成対象なし')+': '+key+' '+ready.join(', '));}
+   try{const swapped=refreshRemoteLogoBuilding(world,key,ready,createMeshGeometry);if(ready.some(id=>id.startsWith('registry:')))status('Registry '+(swapped?'描画反映':'看板生成対象なし')+' / '+(world.ready?'地図生成後':'地図生成中')+': '+key+' '+ready.join(', '));}
    catch(error){console.warn('Remote logo swap failed',key,error);}
    break;
   }
@@ -87,15 +87,19 @@ function refreshLogos(){
   busy=true;controller=new AbortController();
   const check=()=>{if(disposed||controller.signal.aborted)throw new Error('World load cancelled');};
   try{
+   // Optional image metadata and Registry requests run in parallel with map loading.
+   // Neither is a prerequisite for renderer initialization or geometry generation.
+   if(kind!=='forest'){
+    void prepareFacadeImageMetadata().catch(error=>console.warn('Facade metadata unavailable',error));
+    void loadLogoRegistryCatalog().then(catalog=>{if(disposed)return;registryDirty=true;status(catalog?'Registry 紐付け取得: '+Object.keys(catalog.mappings.logos).length+' / 店舗 '+Object.keys(catalog.mappings.stores).length:'Registry 取得失敗（公開JSON・索引を確認）');}).catch(error=>status('Registry 取得失敗: '+error.message));
+   }
    const instance=await createRenderer(backend,{profile:'mesh',settings:{background:{color:'#c0d6c5'},fog:{enabled:true,mode:'linear',color:'#c0d6c5',start:kind==='forest'?120:1000,end:kind==='forest'?220:2200}}});
    if(disposed){instance.dispose();check();}
    renderer=instance;await renderer.initialize({canvas});check();detach=environment.attach(renderer);
    if(kind==='forest'){forest=createForestScene(createMeshGeometry);ready=true;status('森林生成完了');return {objects:forest.length};}
    facades=createMapFacadeTextureLayer(renderer,{workQueue});ready=true;
-   await prepareFacadeImageMetadata();check();
    const map=await loadMap({source,tileId,signal:controller.signal,onLog:status});check();
    world={sourceMap:map,ready:false,meshes:[],texturedFaces:[],buildingSlices:new Map(),liveMeshes:new Map(),genericReady:new Map(),genericPending:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},mapFeatures:[],labels:[]};
-   void loadLogoRegistryCatalog().then(catalog=>{if(disposed)return;registryDirty=true;status(catalog?'Registry 紐付け取得: '+Object.keys(catalog.mappings.logos).length+' / 店舗 '+Object.keys(catalog.mappings.stores).length:'Registry 取得失敗（公開JSON・索引を確認）');}).catch(error=>status('Registry 取得失敗: '+error.message));
    const steps=createMapBuildSteps(map,{halfSize:1000,timeBatched:true,splitPreparation:true});
    let control,index=0,started=performance.now();
    for(;;){
