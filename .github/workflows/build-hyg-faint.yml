@@ -7,7 +7,7 @@ on:
       - 'scripts/build-hyg-faint.py'
       - '.github/workflows/build-hyg-faint.yml'
 permissions:
-  contents: write
+  contents: read
 jobs:
   catalog:
     runs-on: ubuntu-latest
@@ -18,16 +18,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: python scripts/build-hyg-faint.py
-      - name: Save benchmark data once
-        run: |
-          mkdir -p komorebi3d/celestial-data/hyg-faint
-          cp out/hyg-faint/{stars.bin,metadata.json} komorebi3d/celestial-data/hyg-faint/
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add komorebi3d/celestial-data/hyg-faint
-          if git diff --cached --quiet; then exit 0; fi
-          git commit -m "Store observed faint HYG benchmark data"
-          git push origin HEAD:main
+      - run: cmp out/hyg-faint/stars.bin komorebi3d/celestial-data/hyg-faint/stars.bin
+      - run: cmp out/hyg-faint/metadata.json komorebi3d/celestial-data/hyg-faint/metadata.json
       - uses: actions/upload-artifact@v4
         with:
           name: hyg-faint-candidate
