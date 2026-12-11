@@ -8,14 +8,17 @@ export function createWorldEnvironment({latitude=OBSERVER_LATITUDE,longitude=OBS
  function validate(lat,lon){if(!Number.isFinite(lat)||Math.abs(lat)>90||!Number.isFinite(lon)||Math.abs(lon)>180)throw new RangeError('Invalid observer coordinates');}
  validate(latitude,longitude);
  const daylight=createDaylightController(),renderers=new Set();
+ let diffuseSky=null;
  let guides=true,sunHalo=1,starGain=1,time=worldTimeAt(daylight.getMinutes(),longitude),basis=distantSourceBasis(time.localSiderealAngle,latitude);
- function apply(renderer){daylight.apply(renderer);renderer.setDistantPoints(STAR_FIELD,basis);}
+ function applyStars(renderer){renderer.setDistantPoints(STAR_FIELD,basis);if(diffuseSky)renderer.setDiffuseSky(diffuseSky,basis);}
+ function apply(renderer){daylight.apply(renderer);applyStars(renderer);}
  function applyDisplay(renderer){renderer.setSunHaloGain(sunHalo);renderer.setStarGain(starGain);}
  return {
   getMinutes:daylight.getMinutes,getLighting:daylight.getLighting,getTime:()=>time,
   attach(renderer){renderer.setAtmosphereEnabled(true);apply(renderer);applyDisplay(renderer);renderer.setSkyGuideTracks(guides?solarPathTracks:[]);renderers.add(renderer);return ()=>renderers.delete(renderer);},
   setMinutes(value){if(!daylight.setMinutes(value))return false;time=worldTimeAt(daylight.getMinutes(),longitude);basis=distantSourceBasis(time.localSiderealAngle,latitude);for(const renderer of renderers)apply(renderer);return true;},
-  setStarObserver(lat,lon){validate(lat,lon);if(lat===latitude&&lon===longitude)return false;latitude=lat;longitude=lon;time=worldTimeAt(daylight.getMinutes(),longitude);basis=distantSourceBasis(time.localSiderealAngle,latitude);for(const renderer of renderers)renderer.setDistantPoints(STAR_FIELD,basis);return true;},
+  setDiffuseSky(map){diffuseSky=map;for(const renderer of renderers)renderer.setDiffuseSky(map,basis);},
+  setStarObserver(lat,lon){validate(lat,lon);if(lat===latitude&&lon===longitude)return false;latitude=lat;longitude=lon;time=worldTimeAt(daylight.getMinutes(),longitude);basis=distantSourceBasis(time.localSiderealAngle,latitude);for(const renderer of renderers)applyStars(renderer);return true;},
   setUniverseSettings(settings){
    const {guides:nextGuides,sunHalo:nextSun,moonGain,starGain:nextStar}=settings;
    if(typeof nextGuides!=='boolean'||![nextSun,moonGain,nextStar].every(v=>Number.isFinite(v)&&v>=0))throw new TypeError('Invalid universe settings');
