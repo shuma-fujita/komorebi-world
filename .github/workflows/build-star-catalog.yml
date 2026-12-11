@@ -1,6 +1,12 @@
 name: Build observed star catalog
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/build-hyg-catalog.py'
+      - 'scripts/test-hyg-catalog.py'
+      - '.github/workflows/build-star-catalog.yml'
 permissions:
   contents: read
 jobs:

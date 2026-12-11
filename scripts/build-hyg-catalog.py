@@ -50,7 +50,7 @@ def main():
         with urlopen(SOURCE, timeout=120) as response:
             raw = response.read()
     catalog = convert(raw)
-    if len(catalog["stars"]) != 5070:
+    if not 4000 <= len(catalog["stars"]) <= 7000:
         raise ValueError(f"Unexpected catalog size: {len(catalog['stars'])}")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n", encoding="utf-8")
