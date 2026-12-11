@@ -1,4 +1,4 @@
-import {adaptiveNearPlane} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@a9edc3561a467e0e6dc82fa779a713331aaab7ad/engine/graphics/renderer/AdaptiveNearPlane.js';
+import {adaptiveNearPlane} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@85561c71ddf318b28299f498937ff873fd74acf6/engine/graphics/renderer/AdaptiveNearPlane.js';
 // Scene policy only. The renderer owns the depth calculation.
 export const MATSUDO_NEAR_MIN_M=.1;
 export const MATSUDO_NEAR_MAX_M=6;
