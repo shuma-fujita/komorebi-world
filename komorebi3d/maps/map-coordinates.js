@@ -1,9 +1,9 @@
-import {WGS84} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5f575a6dae6d20754ed27dd828c16529d717fa9f/engine/universe/coordinates/earth-wgs84.js';
-import {createLocalFrame,worldToLocal,localToWorld as localToEcef,frameToLocal} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5f575a6dae6d20754ed27dd828c16529d717fa9f/engine/world/coordinates/local-frame.js';
-import {createEllipsoidCoordinates} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5f575a6dae6d20754ed27dd828c16529d717fa9f/engine/world/coordinates/ellipsoid.js';
-import {createEllipsoidSurfaceChart} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5f575a6dae6d20754ed27dd828c16529d717fa9f/engine/world/coordinates/ellipsoid-surface-chart.js';
-import {createSurfaceFrame} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5f575a6dae6d20754ed27dd828c16529d717fa9f/engine/world/coordinates/surface-frame.js';
-import {createSurfaceMotion} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5f575a6dae6d20754ed27dd828c16529d717fa9f/engine/world/coordinates/surface-motion.js';
+import {WGS84} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@9cc0dc077e16da0ddb24cb03c49d23f3878b6f84/engine/universe/coordinates/earth-wgs84.js';
+import {createLocalFrame,worldToLocal,localToWorld as localToEcef,frameToLocal} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@9cc0dc077e16da0ddb24cb03c49d23f3878b6f84/engine/world/coordinates/local-frame.js';
+import {createEllipsoidCoordinates} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@9cc0dc077e16da0ddb24cb03c49d23f3878b6f84/engine/world/coordinates/ellipsoid.js';
+import {createEllipsoidSurfaceChart} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@9cc0dc077e16da0ddb24cb03c49d23f3878b6f84/engine/world/coordinates/ellipsoid-surface-chart.js';
+import {createSurfaceFrame} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@9cc0dc077e16da0ddb24cb03c49d23f3878b6f84/engine/world/coordinates/surface-frame.js';
+import {createSurfaceMotion} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@9cc0dc077e16da0ddb24cb03c49d23f3878b6f84/engine/world/coordinates/surface-motion.js';
 const model=createEllipsoidCoordinates(WGS84);
 const motion=createSurfaceMotion(model);
 const {createGeodeticBasis,geodeticToEcef,ecefToGeodetic}=model;
