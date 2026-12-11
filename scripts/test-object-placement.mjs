@@ -54,3 +54,15 @@ near(Math.hypot(...camera.up),1);
 near(Math.hypot(...camera.eye.map((v,i)=>v-camera.target[i])),Math.hypot(10,12));
 assert.equal(mapObjectRenderPose(null,item),item);
 console.log('Generic map motion and render poses PASS');
+
+const {pickBuildingAtScreen,pickFocusedBuilding}=await import('../komorebi3d/maps/map-focus.js');
+for(const coordinates of [createMapCoordinates(null),c]){
+ const x=900,z=-900,pose=objectPose(coordinates,x,z);
+ const building={type:'building',osmId:1,points:[[x-5,z-5],[x+5,z-5],[x+5,z+5],[x-5,z+5]],bounds:[x-5,x+5,z-5,z+5],height:12,pose};
+ const camera=mapCameraRenderPose(coordinates,{eye:[x,6,z+30],target:[x,6,z],fovDegrees:45},x,z);
+ for(const hit of [pickFocusedBuilding([building],camera),pickBuildingAtScreen([building],camera,100,100,200,200)]){
+  assert.equal(hit?.osmId,1);const expected=placeObjectPoint(pose,[x,6,z+5]);hit.hitPoint.forEach((v,i)=>near(v,expected[i]));
+ }
+ assert.equal(pickBuildingAtScreen([building],camera,0,100,200,200),null);
+}
+console.log('Planar and curved map picking PASS');
