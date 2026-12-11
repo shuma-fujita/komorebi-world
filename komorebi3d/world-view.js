@@ -1,6 +1,6 @@
 import {createMapLogoController} from './maps/map-logo-controller.js';
-import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@19bb795e1c552e228dc32c99241cd52db3e94c74/engine/graphics/renderer/RendererFactory.js';
-import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@19bb795e1c552e228dc32c99241cd52db3e94c74/engine/graphics/renderer/MeshRenderSnapshot.js';
+import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@d19834f26363fc45726e4f0963f9ad1f79e3d4a9/engine/graphics/renderer/RendererFactory.js';
+import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@d19834f26363fc45726e4f0963f9ad1f79e3d4a9/engine/graphics/renderer/MeshRenderSnapshot.js';
 import {loadMap} from './maps/map-loader.js';
 import {createMapBuildSteps} from './maps/map-builder.js?v=production-share-3';
 import {createMapFacadeTextureLayer} from './maps/map-facade-textures.js?v=startup-direct-20261207';
@@ -94,8 +94,6 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   poseState.x=focus.x;poseState.z=focus.z;
   const renderCamera=mapCameraRenderPose(world?.coordinates,camera,focus.x,focus.z);
   const pose={...renderCamera,far:camera.far??(forest?220:MATSUDO_FAR_M),near:camera.near??(forest? .1:matsudoCameraNear(camera,flightAltitude,protectedSphere))};
-  const diagnostic=globalThis.__komorebiShadowDiagnostic;
-  if(diagnostic){diagnostic.camera?.({near:pose.near,far:pose.far,eye:pose.eye,target:pose.target,flightAltitude,kind:forest?'forest':'map'},canvas);}
   if(forest){resize();const scene=forest.map(o=>({...o,...forestVisibility(o.name)}));renderer.render(createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...scene,...objects]}),[]);return true;}
   try{logos.refresh();}catch(error){console.warn('Optional logo update failed',error);}
   const visible=visibleGeometry(pose,canvas.clientWidth/Math.max(1,canvas.clientHeight));
