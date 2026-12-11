@@ -50,7 +50,9 @@ def main():
         with urlopen(SOURCE, timeout=120) as response:
             raw = response.read()
     catalog = convert(raw)
-    if not 4000 <= len(catalog["stars"]) <= 7000:
+    if catalog["sourceSha256"] != "d9f69fd86bbf90a4e4d52b4c5c53eacfa6dfc0bfdef85bfd94f095e0bebe4ebd":
+        raise ValueError("Pinned HYG source hash mismatch")
+    if len(catalog["stars"]) != 5070:
         raise ValueError(f"Unexpected catalog size: {len(catalog['stars'])}")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n", encoding="utf-8")

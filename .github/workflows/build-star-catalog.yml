@@ -25,3 +25,40 @@ jobs:
           path: |
             komorebi3d/celestial-data/hyg-v41-mag6.json
             komorebi3d/celestial-data/README.md
+  publish-initial:
+    needs: catalog
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: hyg-v41-mag6
+          path: /tmp/observed-stars
+      - name: Save verified catalog only if absent
+        shell: bash
+        run: |
+          set -euo pipefail
+          target=komorebi3d/celestial-data/hyg-v41-mag6.json
+          candidate=/tmp/observed-stars/hyg-v41-mag6.json
+          python - "$candidate" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as f:
+              data = json.load(f)
+          assert data["sourceSha256"] == "d9f69fd86bbf90a4e4d52b4c5c53eacfa6dfc0bfdef85bfd94f095e0bebe4ebd"
+          assert len(data["stars"]) == 5070
+          assert data["license"] == "https://creativecommons.org/licenses/by-sa/4.0/"
+          PY
+          if test -e "$target"; then
+            cmp "$candidate" "$target"
+            exit 0
+          fi
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          cp "$candidate" "$target"
+          git add -- "$target"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'common: store verified HYG v4.1 catalog'
+          git push origin HEAD:main
