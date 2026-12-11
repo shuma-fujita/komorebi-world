@@ -30,7 +30,7 @@ export function moonlightAt(minutes,multiplier=MOONLIGHT_MULTIPLIER){
  const ratio=.12*(MOON_RADIUS_KM/moon.distanceKm)**2*(SUN_DISTANCE_KM/distance)**2;
  return {color:'#ffffff',direction:moon.direction,intensity:Math.min(16,.55*ratio*phaseFactor*visible*transmission*multiplier)};
 }
-export function daylightAt(minutes){
+export function daylightAt(minutes,moonGain=MOONLIGHT_MULTIPLIER){
  const direction=sunDirection(minutes),height=direction[1];
  // The sun emits in every direction at constant source strength.
  // Approximate atmospheric transmission along its ray, not clock-hour dimming.
@@ -46,7 +46,7 @@ export function daylightAt(minutes){
  const visible=smooth(height/.008);
  const skyLight=smooth((height+.20)/.27);
  const warmth=smooth(height/.23);
- return {reflected:moonlightAt(minutes),ambient:{
+ return {reflected:moonlightAt(minutes,moonGain),ambient:{
   color:color([150,173,220],[255,255,255],skyLight),
   intensity:mix(.14,.60,skyLight)
  },directional:{
@@ -64,15 +64,16 @@ export function moonAt(minutes){
  return {direction:moon.direction,toSun,angularRadius:moon.angularRadius*CELESTIAL_DISPLAY_SCALE*MOON_DISPLAY_MULTIPLIER};
 }
 export function createDaylightController(){
- let minutes=INITIAL_DAY_MINUTES,lighting=daylightAt(minutes),moon=moonAt(minutes);
+ let minutes=INITIAL_DAY_MINUTES,moonGain=MOONLIGHT_MULTIPLIER,lighting=daylightAt(minutes,moonGain),moon=moonAt(minutes);
  return {
   getMinutes:()=>minutes,getLighting:()=>lighting,
   setMinutes(value){
    if(!Number.isFinite(value))return false;
    const next=((Math.round(value)%1440)+1440)%1440;
    if(next===minutes)return false;
-   minutes=next;lighting=daylightAt(minutes);moon=moonAt(minutes);return true;
+   minutes=next;lighting=daylightAt(minutes,moonGain);moon=moonAt(minutes);return true;
   },
+  setMoonGain(value){if(!Number.isFinite(value)||value<0)throw new RangeError('Invalid moon gain');if(value===moonGain)return false;moonGain=value;lighting=daylightAt(minutes,moonGain);return true;},
   apply(renderer){if(renderer){renderer.setLighting(lighting);renderer.setMoon(moon);}}
  };
 }

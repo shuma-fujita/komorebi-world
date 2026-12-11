@@ -1,7 +1,7 @@
 import {registerHooks} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
-const engineRefs=new Map([['396cc0a8b9ed0c19948e972df481989b8d17b975','.engine-ci'],['5d19ecf141d03d6dbcda010dc55093714694aa30','.engine-stars-ci']]);
+const engineRefs=new Map([['396cc0a8b9ed0c19948e972df481989b8d17b975','.engine-ci'],['42f5557eb6177e1807248cbdfb098995450d1c20','.engine-stars-ci']]);
 registerHooks({resolve(specifier,context,next){for(const [ref,dir] of engineRefs){const prefix='https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@'+ref+'/';if(specifier.startsWith(prefix))return next(pathToFileURL(join(process.cwd(),dir,specifier.slice(prefix.length))).href,context);}return next(specifier,context);}});
 const {createWorldEnvironment}=await import('../komorebi3d/world-environment.js');
 const {celestialAt}=await import('../komorebi3d/celestial.js');
@@ -19,7 +19,7 @@ for(let minute=0;minute<1440;minute++){
 }
 import assert from 'node:assert/strict';
 const env=createWorldEnvironment();
-function fake(){return {setDistantPoints(stars,basis){this.stars=stars;this.basis=basis;},setLighting(v){this.lighting=v;},setMoon(v){this.moon=v;},setAtmosphereEnabled(v){this.atmosphere=v;},setSkyGuideTracks(v){this.tracks=v;}};}
+function fake(){return {setSunHaloGain(v){this.sunHalo=v;},setStarGain(v){this.starGain=v;},setDistantPoints(stars,basis){this.stars=stars;this.basis=basis;},setLighting(v){this.lighting=v;},setMoon(v){this.moon=v;},setAtmosphereEnabled(v){this.atmosphere=v;},setSkyGuideTracks(v){this.tracks=v;}};}
 const a=fake(),b=fake();const off=env.attach(a);env.attach(b);assert.equal(env.getMinutes(),720);assert(a.atmosphere&&b.atmosphere);assert.deepEqual(a.lighting,b.lighting);assert.deepEqual(a.moon,b.moon);assert(env.setMinutes(0));assert.equal(env.getMinutes(),0);assert.deepEqual(a.lighting,b.lighting);assert.deepEqual(a.moon,b.moon);assert.equal(a.lighting.directional.intensity,0);assert(a.lighting.reflected.intensity>=0);env.setGuides(false);assert.deepEqual(a.tracks,[]);off();const saved=a.lighting;env.setMinutes(720);assert.equal(a.lighting,saved);assert(b.lighting.directional.intensity>0);console.log('World environment synchronization PASS');
 
 // Fixed-date clock is independent of host timezone and preserves rewind semantics.
@@ -47,3 +47,10 @@ const before=b.basis;assert(env.setStarObserver(45,145));assert.equal(b.stars,st
 const north=b.basis[1];assert.ok(Math.abs(north[1]-Math.sin(Math.PI/4))<1e-12);
 assert(env.setStarObserver(24,123));assert.equal(b.stars,stars);assert.ok(Math.abs(b.basis[1][1]-Math.sin(24*Math.PI/180))<1e-12);
 assert.throws(()=>env.setStarObserver(100,0));
+
+// Display gains are independent of light sources; late attachments inherit the settings.
+env.setMinutes(0);const original=b.lighting,field=b.stars;
+env.setUniverseSettings({guides:false,sunHalo:0,moonGain:200000,starGain:5});
+assert.deepEqual(b.lighting.directional,original.directional);assert.deepEqual(b.lighting.ambient,original.ambient);assert.ok(b.lighting.reflected.intensity>original.reflected.intensity);assert.equal(b.stars,field);assert.equal(b.sunHalo,0);assert.equal(b.starGain,5);assert.deepEqual(b.tracks,[]);
+const later=fake();env.attach(later);assert.deepEqual(later.lighting,b.lighting);assert.equal(later.sunHalo,b.sunHalo);assert.equal(later.starGain,b.starGain);assert.deepEqual(later.tracks,[]);
+env.setMinutes(1);assert.equal(b.sunHalo,0);assert.equal(b.starGain,5);assert.equal(b.stars,field);
