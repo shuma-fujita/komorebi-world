@@ -1,9 +1,11 @@
-import {WGS84} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@4a1cb37a4cbbbfd65916d12a48245900dfea6b27/engine/universe/coordinates/earth-wgs84.js';
-import {createLocalFrame,worldToLocal,localToWorld as localToEcef,frameToLocal} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@4a1cb37a4cbbbfd65916d12a48245900dfea6b27/engine/world/coordinates/local-frame.js';
-import {createEllipsoidCoordinates} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@4a1cb37a4cbbbfd65916d12a48245900dfea6b27/engine/world/coordinates/ellipsoid.js';
-import {createEllipsoidSurfaceChart} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@4a1cb37a4cbbbfd65916d12a48245900dfea6b27/engine/world/coordinates/ellipsoid-surface-chart.js';
-import {createSurfaceFrame} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@4a1cb37a4cbbbfd65916d12a48245900dfea6b27/engine/world/coordinates/surface-frame.js';
+import {WGS84} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5f575a6dae6d20754ed27dd828c16529d717fa9f/engine/universe/coordinates/earth-wgs84.js';
+import {createLocalFrame,worldToLocal,localToWorld as localToEcef,frameToLocal} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5f575a6dae6d20754ed27dd828c16529d717fa9f/engine/world/coordinates/local-frame.js';
+import {createEllipsoidCoordinates} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5f575a6dae6d20754ed27dd828c16529d717fa9f/engine/world/coordinates/ellipsoid.js';
+import {createEllipsoidSurfaceChart} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5f575a6dae6d20754ed27dd828c16529d717fa9f/engine/world/coordinates/ellipsoid-surface-chart.js';
+import {createSurfaceFrame} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5f575a6dae6d20754ed27dd828c16529d717fa9f/engine/world/coordinates/surface-frame.js';
+import {createSurfaceMotion} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5f575a6dae6d20754ed27dd828c16529d717fa9f/engine/world/coordinates/surface-motion.js';
 const model=createEllipsoidCoordinates(WGS84);
+const motion=createSurfaceMotion(model);
 const {createGeodeticBasis,geodeticToEcef,ecefToGeodetic}=model;
 const geodeticToLocal=(point,frame)=>worldToLocal(geodeticToEcef(point),frame);
 const localToGeodetic=(point,frame)=>ecefToGeodetic(localToEcef(point,frame));
@@ -50,5 +52,19 @@ export function createMapCoordinates(tile,center={latitude:35.78444,longitude:13
   // Preserve chart anchor exactly; the inverse geodetic calculation may round.
   return {x,z,y:surfaceY(x,z),east:axis(pose.east),up:axis(pose.up),south:axis(pose.south)};
  }
- return {xy,gridXY:grid.xy,gridToSurface,localToSurface,osmAt,surfaceY,surfacePose,frame,curved:true};
+ // The chart is an address for a surface location, not an elevated Cartesian
+ // position. Elevation is ellipsoidal height; the canonical position is ECEF.
+ function positionAt(x,z,height=0){
+  const {lat,lon}=osmAt(x,z);
+  return motion.positionAt({latitude:lat,longitude:lon,height});
+ }
+ function chartAt(position){
+  const {latitude,longitude,height}=motion.pointAt(position);
+  const [x,z]=xy({lat:latitude,lon:longitude});
+  return {x,z,height};
+ }
+ function advance(position,displacement){return motion.advance(position,displacement);}
+ function poseAt(position){return motion.poseIn(position,frame);}
+ function renderPosition(position){return motion.positionIn(position,frame);}
+ return {xy,gridXY:grid.xy,gridToSurface,localToSurface,osmAt,surfaceY,surfacePose,frame,curved:true,positionAt,chartAt,advance,poseAt,renderPosition};
 }
