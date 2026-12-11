@@ -1,6 +1,6 @@
 // Game time policy: a fixed civil date in JST, with a repeating clock.
 // The instant is UTC milliseconds; no dependence on the device time zone.
-import {greenwichMeanSiderealAngle,localMeanSiderealAngle} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@1f10ada8424b24eaf3e04b5d5b57396797e9be04/engine/universe/celestial/sidereal-time.js';
+import {greenwichMeanSiderealAngle,localMeanSiderealAngle} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@601b32dfa9c0b3ed91bbbb9ea61c7062f7df4349/engine/universe/celestial/sidereal-time.js';
 import {CELESTIAL_DATE,OBSERVER_LONGITUDE} from './celestial.js';
 export const INITIAL_CIVIL_DATE=CELESTIAL_DATE;
 const midnight=Date.parse(INITIAL_CIVIL_DATE+'T00:00:00+09:00');
