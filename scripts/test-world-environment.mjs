@@ -1,7 +1,7 @@
 import {registerHooks} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
-const engineRefs=new Map([['396cc0a8b9ed0c19948e972df481989b8d17b975','.engine-ci'],['afb17ae5f1074d6a4d241017c7a9a964dc029a27','.engine-stars-ci']]);
+const engineRefs=new Map([['396cc0a8b9ed0c19948e972df481989b8d17b975','.engine-ci'],['aee27cbcacfa64d2ccd4f1e26c6b5b54e60134b3','.engine-stars-ci']]);
 registerHooks({resolve(specifier,context,next){for(const [ref,dir] of engineRefs){const prefix='https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@'+ref+'/';if(specifier.startsWith(prefix))return next(pathToFileURL(join(process.cwd(),dir,specifier.slice(prefix.length))).href,context);}return next(specifier,context);}});
 const {createWorldEnvironment}=await import('../komorebi3d/world-environment.js');
 const {celestialAt}=await import('../komorebi3d/celestial.js');
