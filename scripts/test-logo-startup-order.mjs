@@ -10,3 +10,22 @@ assert(code.includes('void prepareFacadeImageMetadata()'));
 assert(!/await\s+(?:prepareFacadeImageMetadata|loadLogoRegistryCatalog)\s*\(/.test(code));
 assert(code.includes('world.registryLogoIndex?.candidates(batch.mapFeatures)'));
 console.log('Shared optional logo lifecycle PASS');
+
+// Public map view state is read-only and is published only after drawing.
+const start=view.indexOf(' function getMapViewState(){');
+const end=view.indexOf('\n }',start)+3;
+assert(start>=0&&end>start);
+const getState=new Function('world','disposed','lastRenderPose','lastChartCamera','lastFocus','frame',view.slice(start,end)+'\nreturn getMapViewState();');
+const camera={eye:[1,2,3],target:[4,5,6],up:[0,1,0],near:.1,far:2200};
+const chart={eye:[7,8,9],target:[4,5,6]};
+const focus={x:1,y:2,z:3};
+const map={mapSource:'new',tileId:'0_0',ready:true};
+assert.equal(getState(map,false,null,chart,focus,1),null);
+assert.equal(getState(null,false,camera,chart,focus,1),null);
+assert.equal(getState(map,true,camera,chart,focus,1),null);
+const state=getState(map,false,camera,chart,focus,9);
+assert.deepEqual(state,{source:'new',tileId:'0_0',ready:true,frameId:9,camera,chartCamera:chart,focus});
+state.camera.eye[0]=99;state.chartCamera.target[0]=99;state.focus.x=99;
+assert.equal(camera.eye[0],1);assert.equal(chart.target[0],4);assert.equal(focus.x,1);
+assert(view.includes('if(world){lastRenderPose=pose;lastChartCamera=camera;lastFocus=focus;}'));
+console.log('World map view state checks PASS');

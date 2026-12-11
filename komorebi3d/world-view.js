@@ -26,6 +26,13 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
  let forest=null,world=null,renderer=null,facades=null,detach=null,frame=0,disposed=false,busy=false,ready=false,controller=null;
  const session=sessionFor(environment);let detachMap=null;
  const poseState={x:0,z:0};
+ let lastRenderPose=null,lastChartCamera=null,lastFocus=null;
+ function getMapViewState(){
+  if(disposed||!world||!lastRenderPose)return null;
+  const copyCamera=p=>({...p,eye:[...p.eye],target:[...p.target],...(p.up?{up:[...p.up]}:{})});
+  return {source:world.mapSource,tileId:world.tileId,ready:world.ready,frameId:frame,
+   camera:copyCamera(lastRenderPose),chartCamera:copyCamera(lastChartCamera),focus:{...lastFocus}};
+ }
  const workQueue=createLogoWorkQueue(work=>requestAnimationFrame(()=>setTimeout(work,0)));
  const status=onStatus;
  const boundsCache=new WeakMap();
@@ -50,7 +57,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
 
 
  function release(){
-  detachMap?.();detachMap=null;detach?.();detach=null;facades?.dispose();facades=null;renderer?.dispose();renderer=null;uploadedCandidates.clear();world=null;forest=null;ready=false;
+  detachMap?.();detachMap=null;detach?.();detach=null;facades?.dispose();facades=null;renderer?.dispose();renderer=null;uploadedCandidates.clear();world=null;forest=null;ready=false;lastRenderPose=null;lastChartCamera=null;lastFocus=null;
  }
  async function load({source='new',tileId='0_0',backend='A',kind='map'}={}){
   if(disposed||busy||renderer)throw Error('Create a new World view for another map or backend');
@@ -92,6 +99,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
  function resize(){const w=canvas.clientWidth*(globalThis.devicePixelRatio||1),h=canvas.clientHeight*(globalThis.devicePixelRatio||1);if(w!==lastWidth||h!==lastHeight){renderer.resize();lastWidth=w;lastHeight=h;}}
  function render(camera,{focus={x:0,z:0},objects=[],forestVisibility=()=>({}),flightAltitude=focus.y??0,protectedSphere=null}={}){
   if(disposed||!ready||!renderer)return false;
+  lastRenderPose=null;lastChartCamera=null;lastFocus=null;
   const sample=beginPerformanceFrame(renderer,()=>({app:'Play',screen:canvas.parentElement?.id,ready:Boolean(forest||world?.ready),source:world?.mapSource,tile:world?.tileId??'forest',focus,camera,minutes:environment.getMinutes(),pixels:[canvas.width,canvas.height]}));
   let completed=false;
   try{
@@ -107,8 +115,10 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   resize();const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...objects.map(item=>mapObjectRenderPose(world?.coordinates,item))]});
   if(sample)markPerformance(sample,'snapshotMs');
   const surfaces=facades.prepare(world?.texturedFaces||[]);if(sample)markPerformance(sample,'facadeMs');
-  renderMeasured(renderer,snapshot,surfaces,sample);facades.releaseRetired();releaseRemovedGeometry();if(sample)markPerformance(sample,'cleanupMs');completed=true;return true;
+  renderMeasured(renderer,snapshot,surfaces,sample);facades.releaseRetired();releaseRemovedGeometry();if(sample)markPerformance(sample,'cleanupMs');
+  if(world){lastRenderPose=pose;lastChartCamera=camera;lastFocus=focus;}
+  completed=true;return true;
   }finally{finishPerformanceFrame(renderer,sample,completed);}
  }
- return {load,render,environment,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
+ return {load,render,environment,getMapViewState,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
 }
