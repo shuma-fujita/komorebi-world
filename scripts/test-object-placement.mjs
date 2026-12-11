@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {join} from 'node:path';
 import {registerHooks} from 'node:module';
 import {pathToFileURL} from 'node:url';
-const prefix='https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@d19834f26363fc45726e4f0963f9ad1f79e3d4a9/';
+const prefix='https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@c6b5e8968cb707c866f31498ad45e46b80efc83c/';
 registerHooks({resolve(specifier,context,next){if(specifier.startsWith(prefix))return next(pathToFileURL(join(process.cwd(),'.engine-ci',specifier.slice(prefix.length))).href,context);return next(specifier,context);}});
 const {createMapCoordinates}=await import('../komorebi3d/maps/map-coordinates.js');
 const {objectPose,placeObjectPoint,unplaceObjectPoint,placeObjectGeometry}=await import('../komorebi3d/maps/object-placement.js');
