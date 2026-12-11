@@ -9,6 +9,8 @@ import {createWorldEnvironment} from './world-environment.js';
 import {matsudoCameraNear,MATSUDO_FAR_M} from './maps/matsudo-camera-depth.js';
 import {createForestScene} from './forest-scene.js';
 import {createMapGeometrySession,reusableBuilding,publishSharedBatch,shareLiveBuilding} from './maps/map-geometry-session.js';
+import {createMapCoordinates} from './maps/map-coordinates.js?v=wgs84-grid-20261210';
+import {mapObjectRenderPose,mapCameraRenderPose} from './maps/map-render-pose.js';
 const sessions=new WeakMap();
 let geometrySerial=0;
 function sessionFor(environment){
@@ -64,7 +66,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
    facades=createMapFacadeTextureLayer(renderer,{workQueue});ready=true;
    const map=await loadMap({source,tileId,signal:controller.signal,onLog:status});check();
    onMapLoaded(map);check();
-   world={sourceMap:map,tileId,transportIndices:new Map(),ready:false,meshes:[],texturedFaces:[],buildingSlices:new Map(),liveMeshes:new Map(),genericReady:new Map(),genericPending:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},mapFeatures:[],labels:[]};
+   world={sourceMap:map,coordinates:createMapCoordinates(map.tile),tileId,transportIndices:new Map(),ready:false,meshes:[],texturedFaces:[],buildingSlices:new Map(),liveMeshes:new Map(),genericReady:new Map(),genericPending:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},mapFeatures:[],labels:[]};
    detachMap=session.attach(world);
    const steps=createMapBuildSteps(map,{halfSize:1000,priorityX:poseState.x,priorityZ:poseState.z,timeBatched:true,splitPreparation:true,independentPlainBuildings:true,independentTransport:true,independentSurfaces:true,plainBuildingReuse:(key,input)=>reusableBuilding(session,world,key,input)});
    let control,started=performance.now();
@@ -90,12 +92,13 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
  function render(camera,{focus={x:0,z:0},objects=[],forestVisibility=()=>({}),flightAltitude=focus.y??0,protectedSphere=null}={}){
   if(disposed||!ready||!renderer)return false;
   poseState.x=focus.x;poseState.z=focus.z;
-  const pose={...camera,far:camera.far??(forest?220:MATSUDO_FAR_M),near:camera.near??(forest? .1:matsudoCameraNear(camera,flightAltitude,protectedSphere))};
+  const renderCamera=mapCameraRenderPose(world?.coordinates,camera,focus.x,focus.z);
+  const pose={...renderCamera,far:camera.far??(forest?220:MATSUDO_FAR_M),near:camera.near??(forest? .1:matsudoCameraNear(camera,flightAltitude,protectedSphere))};
   if(forest){resize();const scene=forest.map(o=>({...o,...forestVisibility(o.name)}));renderer.render(createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...scene,...objects]}),[]);return true;}
   try{logos.refresh();}catch(error){console.warn('Optional logo update failed',error);}
   const visible=visibleGeometry(pose,canvas.clientWidth/Math.max(1,canvas.clientHeight));
   const meshes=world?[...world.meshes,...world.liveMeshes.values()].filter(g=>g&&visible(g)).map(g=>({id:g.id,geometry:g,position:[0,0,0],yaw:0,opacity:1,visible:true})):[];
-  resize();renderer.render(createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...objects]}),facades.prepare(world?.texturedFaces||[]));facades.releaseRetired();releaseRemovedGeometry();return true;
+  resize();renderer.render(createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...objects.map(item=>mapObjectRenderPose(world?.coordinates,item))]}),facades.prepare(world?.texturedFaces||[]));facades.releaseRetired();releaseRemovedGeometry();return true;
  }
  return {load,render,environment,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
 }

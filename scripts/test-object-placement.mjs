@@ -37,3 +37,20 @@ console.log('Map generic placement PASS');
   assert(Math.abs(Math.hypot(r.x-ground.x,r.y-ground.y,r.z-ground.z)-200)<1e-6);
  }
  console.log('Map chart / surface motion PASS');
+
+const {createMapMotion}=await import('../komorebi3d/maps/map-motion.js');
+const {mapObjectRenderPose,mapCameraRenderPose}=await import('../komorebi3d/maps/map-render-pose.js');
+const c=createMapCoordinates({id:'0_0',gridX:0,gridY:0,sizeM:2000});
+const state=createMapMotion(c,{x:900,z:900,height:100},p=>({...p,x:Math.min(1000,p.x)}));
+const moved=state.move({east:200});
+near(moved.x,1000);near(moved.height,100);
+const item={id:'arbitrary',position:[moved.x,moved.height,moved.z],yaw:.4};
+const placed=mapObjectRenderPose(c,item);
+const origin=c.renderPosition(moved.position);
+for(const [i,k] of ['x','y','z'].entries())near(placed.position[i],origin[k]);
+const camera=mapCameraRenderPose(c,{eye:[moved.x,110,moved.z+12],target:item.position},moved.x,moved.z);
+for(let i=0;i<3;i++)near(camera.target[i],placed.position[i]);
+near(Math.hypot(...camera.up),1);
+near(Math.hypot(...camera.eye.map((v,i)=>v-camera.target[i])),Math.hypot(10,12));
+assert.equal(mapObjectRenderPose(null,item),item);
+console.log('Generic map motion and render poses PASS');
