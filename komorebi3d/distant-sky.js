@@ -1,8 +1,10 @@
-// Komorebi's synthetic sky configuration. The catalog stays in an inertial frame.
-import {createSyntheticStarField} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@396cc0a8b9ed0c19948e972df481989b8d17b975/engine/universe/celestial/star-field.js';
+// Observed stars remain fixed in the inertial equatorial frame.
+import {createObservedStarField} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@07223053e829f3bf7d3027cee2d40fd8198f6acf/engine/universe/celestial/observed-stars.js';
+import catalog from './celestial-data/hyg-v41-mag6.json' with {type:'json'};
 import {createLocalFrame,worldVectorToLocal} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@396cc0a8b9ed0c19948e972df481989b8d17b975/engine/world/coordinates/local-frame.js';
 import {OBSERVER_LATITUDE} from './celestial.js';
-export const STAR_FIELD=createSyntheticStarField({seed:2026,count:5500,bandCount:10500,galacticNormal:[.4,.5,.6],bandWidth:.19});
+const rad=Math.PI/180;
+export const STAR_FIELD=createObservedStarField(catalog.stars.map(([id,ra,dec,magnitude,colorIndex])=>({id,raRadians:ra*rad,decRadians:dec*rad,magnitude,colorIndex})));
 // Inertial basis expressed in the legacy east/up/south render frame.
 // Positive terrestrial rotation makes fixed celestial sources move westward.
 export function distantSourceBasis(angle,latitude=OBSERVER_LATITUDE){

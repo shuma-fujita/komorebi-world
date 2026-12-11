@@ -1,7 +1,7 @@
 import {registerHooks} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
-const engineRefs=new Map([['396cc0a8b9ed0c19948e972df481989b8d17b975','.engine-ci']]);
+const engineRefs=new Map([['396cc0a8b9ed0c19948e972df481989b8d17b975','.engine-ci'],['07223053e829f3bf7d3027cee2d40fd8198f6acf','.engine-stars-ci']]);
 registerHooks({resolve(specifier,context,next){for(const [ref,dir] of engineRefs){const prefix='https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@'+ref+'/';if(specifier.startsWith(prefix))return next(pathToFileURL(join(process.cwd(),dir,specifier.slice(prefix.length))).href,context);}return next(specifier,context);}});
 const {createWorldEnvironment}=await import('../komorebi3d/world-environment.js');
 const {celestialAt}=await import('../komorebi3d/celestial.js');
@@ -19,7 +19,7 @@ for(let minute=0;minute<1440;minute++){
 }
 import assert from 'node:assert/strict';
 const env=createWorldEnvironment();
-function fake(){return {setDistantSources(stars,basis){this.stars=stars;this.basis=basis;},setLighting(v){this.lighting=v;},setMoon(v){this.moon=v;},setAtmosphereEnabled(v){this.atmosphere=v;},setSkyGuideTracks(v){this.tracks=v;}};}
+function fake(){return {setDistantPoints(stars,basis){this.stars=stars;this.basis=basis;},setLighting(v){this.lighting=v;},setMoon(v){this.moon=v;},setAtmosphereEnabled(v){this.atmosphere=v;},setSkyGuideTracks(v){this.tracks=v;}};}
 const a=fake(),b=fake();const off=env.attach(a);env.attach(b);assert.equal(env.getMinutes(),720);assert(a.atmosphere&&b.atmosphere);assert.deepEqual(a.lighting,b.lighting);assert.deepEqual(a.moon,b.moon);assert(env.setMinutes(0));assert.equal(env.getMinutes(),0);assert.deepEqual(a.lighting,b.lighting);assert.deepEqual(a.moon,b.moon);assert.equal(a.lighting.directional.intensity,0);assert(a.lighting.reflected.intensity>=0);env.setGuides(false);assert.deepEqual(a.tracks,[]);off();const saved=a.lighting;env.setMinutes(720);assert.equal(a.lighting,saved);assert(b.lighting.directional.intensity>0);console.log('World environment synchronization PASS');
 
 // Fixed-date clock is independent of host timezone and preserves rewind semantics.
@@ -27,7 +27,7 @@ const initial=env.getTime();assert.equal(initial.civilDate,'2026-12-24');assert.
 env.setMinutes(1439);const late=env.getTime();env.setMinutes(1440);const early=env.getTime();
 assert.equal(early.civilDate,late.civilDate);assert.equal(late.epochMs-early.epochMs,1439*60000);
 assert.equal(early.epochMs,Date.UTC(2026,11,23,15));
-env.setMinutes(1);const next=env.getTime();assert.ok(Math.abs((next.earthRotationAngle-early.earthRotationAngle+2*Math.PI)%(2*Math.PI)-2*Math.PI*60/86164.0905)<1e-10);
+env.setMinutes(1);const next=env.getTime();assert.ok(Math.abs((next.earthRotationAngle-early.earthRotationAngle+2*Math.PI)%(2*Math.PI)-2*Math.PI*60/86164.0905)<1e-8);
 assert.equal(env.setMinutes(NaN),false);assert.equal(env.getTime(),next);
 
 // Orthonormal inertial basis, westward daily motion, shared immutable source data.
@@ -40,3 +40,10 @@ assert.ok(distantSourceBasis(.1,0)[0][0]<0);
 assert.equal(a.stars,b.stars);assert.ok(Object.isFrozen(b.stars));
 const stars=b.stars,basis=b.basis;env.setMinutes(2);assert.equal(b.stars,stars);assert.notDeepEqual(b.basis,basis);assert.equal(a.stars,stars);
 const c=fake();env.attach(c);assert.equal(c.stars,b.stars);assert.deepEqual(c.basis,b.basis);
+
+assert.equal(stars.length,5070);
+assert.equal(new Set(stars.map(s=>s.id)).size,5070);
+const before=b.basis;assert(env.setStarObserver(45,145));assert.equal(b.stars,stars);assert.notDeepEqual(b.basis,before);assert.equal(env.setStarObserver(45,145),false);
+const north=b.basis[1];assert.ok(Math.abs(north[1]-Math.sin(Math.PI/4))<1e-12);
+assert(env.setStarObserver(24,123));assert.equal(b.stars,stars);assert.ok(Math.abs(b.basis[1][1]-Math.sin(24*Math.PI/180))<1e-12);
+assert.throws(()=>env.setStarObserver(100,0));

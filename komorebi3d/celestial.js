@@ -9,6 +9,7 @@
 // both daily crossings. Use two smooth angular-rate segments, continuous at midnight.
 export const CELESTIAL_DATE='2026-12-24';
 export const OBSERVER_LATITUDE=35.78444;
+export const OBSERVER_LONGITUDE=139.90061;
 export const SUN_DISTANCE_KM=147200000;
 export const MOON_DISTANCE_KM=357000;
 import {SUN_RADIUS_KM,MOON_RADIUS_KM,angularRadius,equatorialDirection,twoArcAngle} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@396cc0a8b9ed0c19948e972df481989b8d17b975/engine/universe/celestial/kinematics.js';

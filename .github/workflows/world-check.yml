@@ -18,6 +18,12 @@ jobs:
           ref: 396cc0a8b9ed0c19948e972df481989b8d17b975
           path: .engine-ci
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: shuma-fujita/komorebi-engine
+          ref: 07223053e829f3bf7d3027cee2d40fd8198f6acf
+          path: .engine-stars-ci
+          persist-credentials: false
       - run: node scripts/check-world.mjs
       - run: node --experimental-default-type=module scripts/test-world-environment.mjs
       - run: node --experimental-default-type=module scripts/test-map-build.mjs
