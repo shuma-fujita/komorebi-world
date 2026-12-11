@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url';
 
 // Use the exact independent Engine revision in CI, without fetching runtime
 // CDN URLs or rewriting production source. Unexpected remote imports fail.
-const prefix='https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@9cc0dc077e16da0ddb24cb03c49d23f3878b6f84/';
+const prefix='https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@9a855bbde04252eed3dfc571b5a3be3f4fcfeaa5/';
 registerHooks({resolve(specifier,context,next){
  if(specifier.startsWith(prefix)){
   return next(pathToFileURL(join(process.cwd(),'.engine-ci',specifier.slice(prefix.length))).href,context);
