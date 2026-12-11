@@ -1,7 +1,8 @@
-import {beginGpuTiming,endGpuTiming} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@823efbbd31c247d74fc5aa11541d6bed9ff13bcb/engine/graphics/renderer/RenderPerformance.js';
+import {beginGpuTiming,endGpuTiming} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@a9edc3561a467e0e6dc82fa779a713331aaab7ad/engine/graphics/renderer/RenderPerformance.js';
 // Temporary opt-in capture, outside the game panels. No persistent settings.
 const enabled=typeof document!=='undefined'&&new URLSearchParams(location.search).get('perf')==='1';
 let capture=null,report=null,button=null,shadowButton=null,shadowMode='full';
+let screenRelight=false,relightButton=null;
 const modes=['full','off','volume'];
 const modeLabels={full:'影 ON',off:'影 OFF',volume:'影生成のみ'};
 const capabilities=new WeakMap();
@@ -61,7 +62,7 @@ function mount(){
    current.active=false;button.textContent='GPU結果を集計中';
    setTimeout(()=>{
     const groups=Array.from(current.groups.values()).filter(s=>s.length).map(summarize);
-    report={version:3,shadowMode,shadows:shadowMode!=='off',elapsedTargetMs:3000,generatedAt:new Date().toISOString(),groups,notes:['CPU ms includes submission and possible driver stalls; not GPU time.','shadowCasters counts caster-light pairs; shadowDraws includes stencil mask quads.','B normalDraws includes sky; B drawVertices is triangle-equivalent; B GPU upload count unavailable.','GPU timing is sampled asynchronously, not every frame.','Visibility counts refer to map geometry, not facade surfaces.','Format support is inferred from extensions; framebuffer completeness and multisampled offscreen rendering are not tested.','Volume mode generates stencil shadows but skips relighting. It is not a visual quality mode.']};
+    report={version:4,screenRelightRequested:screenRelight,shadowMode,shadows:shadowMode!=='off',elapsedTargetMs:3000,generatedAt:new Date().toISOString(),groups,notes:['CPU ms includes submission and possible driver stalls; not GPU time.','shadowCasters counts caster-light pairs; shadowDraws includes stencil mask quads.','B normalDraws includes sky; B drawVertices is triangle-equivalent; B GPU upload count unavailable.','GPU timing is sampled asynchronously, not every frame.','Visibility counts refer to map geometry, not facade surfaces.','Format support is inferred from extensions; framebuffer completeness and multisampled offscreen rendering are not tested.','Volume mode generates stencil shadows but skips relighting. It is not a visual quality mode.']};
     console.log('Komorebi performance capture',report);
     capture=null;button.disabled=false;button.textContent='性能ログをコピー';
    },1650);
@@ -73,7 +74,10 @@ function mount(){
  shadowButton=document.createElement('button');shadowButton.type='button';shadowButton.textContent='影 ON';shadowButton.setAttribute('aria-label','影の診断モードを切り替える');shadowButton.style.cssText='padding:7px 12px;background:#162f27;color:white;border:1px solid #94b9a7;border-radius:8px;font:12px system-ui;touch-action:manipulation;';
  for(const event of ['pointerdown','pointerup','touchstart','touchend'])shadowButton.addEventListener(event,e=>e.stopPropagation());
  shadowButton.addEventListener('click',e=>{e.stopPropagation();if(capture||report)return;shadowMode=modes[(modes.indexOf(shadowMode)+1)%modes.length];shadowButton.textContent=modeLabels[shadowMode];});
- bar.append(shadowButton,button);document.body.appendChild(bar);
+ relightButton=document.createElement('button');relightButton.type='button';relightButton.textContent='影反映:現行';relightButton.style.cssText=shadowButton.style.cssText;
+ for(const event of ['pointerdown','pointerup','touchstart','touchend'])relightButton.addEventListener(event,e=>e.stopPropagation());
+ relightButton.onclick=e=>{e.stopPropagation();if(capture||report)return;screenRelight=!screenRelight;relightButton.textContent=screenRelight?'影反映:試験':'影反映:現行';};
+ bar.append(shadowButton,relightButton,button);document.body.appendChild(bar);
 }
 if(enabled){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();}
 export function beginPerformanceFrame(renderer,context){
@@ -82,7 +86,7 @@ export function beginPerformanceFrame(renderer,context){
  if(!group){group=[];capture.groups.set(renderer,group);}
  const caps=graphicsCapabilities(renderer),display=displayContext(renderer);
  const start=performance.now();
- const sample={start,mark:start,context:{...context(),shadowMode,shadows:shadowMode!=='off',display},gpuStatus:'not-sampled'};
+ const sample={start,mark:start,context:{...context(),screenRelightRequested:screenRelight,screenRelightStatus:renderer.screenRelightStatus??'unsupported backend',shadowMode,shadows:shadowMode!=='off',display},gpuStatus:'not-sampled'};
  if(!group.length)sample.context.graphicsCapabilities=caps;
  for(const key of counts)sample[key]=0;
  const prev=previous.get(renderer);
@@ -95,7 +99,7 @@ export function markPerformance(sample,key){
  const now=performance.now();sample[key]=now-sample.mark;sample.mark=now;
 }
 export function renderMeasured(renderer,snapshot,surfaces,sample){
- if(enabled){renderer.performanceDisableShadows=shadowMode==='off';renderer.performanceSkipRelight=shadowMode==='volume';}
+ if(enabled){renderer.performanceScreenRelight=screenRelight;renderer.performanceDisableShadows=shadowMode==='off';renderer.performanceSkipRelight=shadowMode==='volume';}
  if(!sample){renderer.render(snapshot,surfaces);return;}
  const gpu=beginGpuTiming(renderer,sample);
  const start=performance.now();
@@ -106,6 +110,7 @@ export function finishPerformanceFrame(renderer,sample,completed){
  if(!sample)return;
  renderer.performanceSample=null;
  if(!completed)return;
+ sample.context.screenRelightStatus=renderer.screenRelightStatus??'unsupported backend';
  sample.cpuMs=performance.now()-sample.start;
  sample.totalDraws=(sample.backgroundDraws??0)+sample.normalDraws+sample.shadowDraws+sample.relightDraws+sample.alphaDraws;
  const group=sample.group;delete sample.group;group.push(sample);
