@@ -1,5 +1,5 @@
 // Observed stars remain fixed in the inertial equatorial frame.
-import {createObservedStarField} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@07223053e829f3bf7d3027cee2d40fd8198f6acf/engine/universe/celestial/observed-stars.js';
+import {createObservedStarField} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5d19ecf141d03d6dbcda010dc55093714694aa30/engine/universe/celestial/observed-stars.js';
 import catalog from './celestial-data/hyg-v41-mag6.json' with {type:'json'};
 import {createLocalFrame,worldVectorToLocal} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@396cc0a8b9ed0c19948e972df481989b8d17b975/engine/world/coordinates/local-frame.js';
 import {OBSERVER_LATITUDE} from './celestial.js';
