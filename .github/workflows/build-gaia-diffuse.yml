@@ -7,7 +7,7 @@ on:
       - 'scripts/build-gaia-diffuse.py'
       - '.github/workflows/build-gaia-diffuse.yml'
 permissions:
-  contents: read
+  contents: write
 jobs:
   convert:
     runs-on: ubuntu-latest
@@ -19,6 +19,29 @@ jobs:
           python-version: '3.12'
       - run: pip install numpy==2.2.6 scipy==1.15.3 astropy==7.1.0
       - run: python scripts/build-gaia-diffuse.py
+      - name: Save verified observed data (one-time)
+        run: |
+          python - <<'PY'
+          import json, pathlib, hashlib
+          p=pathlib.Path("out/gaia-diffuse")
+          meta=json.loads((p/"metadata.json").read_text())
+          data=(p/"gaia-dr3-g-diffuse.u16").read_bytes()
+          assert meta["sourceSha256"]=="b3b348a8dde33996c03f567c7cecf6de7750ba0584b31bc2cf3634a023dfcb1e"
+          assert len(data)==512*256*2
+          assert meta["width"]==512 and meta["height"]==256
+          dest=pathlib.Path("komorebi3d/celestial-data/gaia-dr3")
+          dest.mkdir(parents=True,exist_ok=True)
+          meta["dataSha256"]=hashlib.sha256(data).hexdigest()
+          (dest/"gaia-dr3-g-diffuse.u16").write_bytes(data)
+          (dest/"metadata.json").write_text(json.dumps(meta,indent=2)+"\n")
+          (dest/"README.md").write_text("# Gaia DR3 G-flux diffuse candidate\n\nData: ESA/Gaia/DPAC, CDS. ODbL 1.0: https://opendatacommons.org/licenses/odbl/1-0/\nSource and processing details: metadata.json. Conversion: scripts/build-gaia-diffuse.py. Bright-source suppression is approximate; not a calibrated faint-star-only map.\n")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add komorebi3d/celestial-data/gaia-dr3
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Store verified Gaia DR3 diffuse sky candidate"
+          git push origin HEAD:main
       - uses: actions/upload-artifact@v4
         with:
           name: gaia-diffuse-candidate
