@@ -1,0 +1,86 @@
+import {beginGpuTiming,endGpuTiming} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@18d9158c73f0ea9108bd93dddc169d201dc55e71/engine/graphics/renderer/RenderPerformance.js';
+// Temporary opt-in capture, outside the game panels. No persistent settings.
+const enabled=typeof document!=='undefined'&&new URLSearchParams(location.search).get('perf')==='1';
+let capture=null,report=null,button=null;
+const previous=new WeakMap();
+const counts=['backgroundDraws','normalDraws','shadowDraws','relightDraws','alphaDraws','drawVertices','shadowCasters','shadowCacheHits','shadowCacheMisses','geometryBuilds','bufferUploads'];
+const rounded=n=>Math.round(n*100)/100;
+function summarize(samples){
+ const keys=new Set(samples.flatMap(s=>Object.keys(s)));
+ const metrics={};
+ for(const key of keys){
+  if(['start','mark','context','drawPhase','backend','gpuStatus'].includes(key))continue;
+  const values=samples.map(s=>s[key]).filter(Number.isFinite).sort((a,b)=>a-b);
+  if(!values.length)continue;
+  metrics[key]={n:values.length,mean:rounded(values.reduce((a,b)=>a+b,0)/values.length),min:rounded(values[0]),p95:rounded(values[Math.ceil(values.length*.95)-1]),max:rounded(values.at(-1))};
+ }
+ const gpuStatus={};for(const s of samples)gpuStatus[s.gpuStatus]=(gpuStatus[s.gpuStatus]??0)+1;
+ const effectiveFps=metrics.frameMs?.mean>0?rounded(1000/metrics.frameMs.mean):null;
+ return {frames:samples.length,effectiveFps,backend:samples[0]?.backend,first:samples[0]?.context,last:samples.at(-1)?.context,gpuStatus,metrics};
+}
+function mount(){
+ if(button||!enabled)return;
+ button=document.createElement('button');button.type='button';button.textContent='性能ログ 3秒計測';
+ button.style.cssText='position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:2147483647;padding:7px 12px;background:#162f27;color:white;border:1px solid #94b9a7;border-radius:8px;font:12px system-ui;touch-action:manipulation;';
+ for(const event of ['pointerdown','pointerup','touchstart','touchend'])button.addEventListener(event,e=>e.stopPropagation());
+ button.addEventListener('click',async e=>{
+  e.stopPropagation();
+  if(capture)return;
+  if(report){
+   const value=JSON.stringify(report,null,2);
+   try{await navigator.clipboard.writeText(value);button.textContent='コピー済み・再計測';report=null;}
+   catch{
+    const box=document.createElement('textarea');box.value=value;box.readOnly=true;
+    box.style.cssText='position:fixed;inset:12%;width:76%;height:76%;z-index:2147483647;font:12px monospace;';
+    document.body.appendChild(box);box.focus();box.select();
+    const close=document.createElement('button');close.textContent='ログを閉じる';close.style.cssText='position:fixed;top:6%;right:6%;z-index:2147483647;';
+    close.onclick=()=>{box.remove();close.remove();report=null;button.textContent='性能ログ 3秒計測';};document.body.appendChild(close);
+   }
+   return;
+  }
+  const current={start:performance.now(),groups:new Map(),active:true};
+  capture=current;button.disabled=true;button.textContent='計測中（3秒）';
+  setTimeout(()=>{
+   current.active=false;button.textContent='GPU結果を集計中';
+   setTimeout(()=>{
+    const groups=Array.from(current.groups.values()).filter(s=>s.length).map(summarize);
+    report={version:1,elapsedTargetMs:3000,generatedAt:new Date().toISOString(),groups,notes:['CPU ms includes submission and possible driver stalls; not GPU time.','shadowCasters counts caster-light pairs; shadowDraws includes stencil mask quads.','B normalDraws includes sky; B drawVertices is triangle-equivalent; B GPU upload count unavailable.','GPU timing is sampled asynchronously, not every frame.','Visibility counts refer to map geometry, not facade surfaces.']};
+    console.log('Komorebi performance capture',report);
+    capture=null;button.disabled=false;button.textContent='性能ログをコピー';
+   },1650);
+  },3000);
+ });
+ document.body.appendChild(button);
+}
+if(enabled){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();}
+export function beginPerformanceFrame(renderer,context){
+ if(!enabled||!capture?.active||document.hidden)return null;
+ const start=performance.now();
+ let group=capture.groups.get(renderer);
+ if(!group){group=[];capture.groups.set(renderer,group);}
+ const sample={start,mark:start,context:context(),gpuStatus:'not-sampled'};
+ for(const key of counts)sample[key]=0;
+ const prev=previous.get(renderer);
+ if(prev?.captureStart===capture.start){sample.frameMs=start-prev.time;if(sample.frameMs>0)sample.fps=1000/sample.frameMs;}
+ previous.set(renderer,{captureStart:capture.start,time:start});
+ sample.group=group;renderer.performanceSample=sample;
+ return sample;
+}
+export function markPerformance(sample,key){
+ const now=performance.now();sample[key]=now-sample.mark;sample.mark=now;
+}
+export function renderMeasured(renderer,snapshot,surfaces,sample){
+ if(!sample){renderer.render(snapshot,surfaces);return;}
+ const gpu=beginGpuTiming(renderer,sample);
+ const start=performance.now();
+ try{renderer.render(snapshot,surfaces);}
+ finally{sample.rendererMs=performance.now()-start;endGpuTiming(gpu);sample.mark=performance.now();}
+}
+export function finishPerformanceFrame(renderer,sample,completed){
+ if(!sample)return;
+ renderer.performanceSample=null;
+ if(!completed)return;
+ sample.cpuMs=performance.now()-sample.start;
+ sample.totalDraws=(sample.backgroundDraws??0)+sample.normalDraws+sample.shadowDraws+sample.relightDraws+sample.alphaDraws;
+ const group=sample.group;delete sample.group;group.push(sample);
+}
