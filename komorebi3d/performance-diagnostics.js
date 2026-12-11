@@ -1,4 +1,4 @@
-import {beginGpuTiming,endGpuTiming} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@1d77480632514d0aaf201b623e218d5b29bf04ac/engine/graphics/renderer/RenderPerformance.js';
+import {beginGpuTiming,endGpuTiming} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@396cc0a8b9ed0c19948e972df481989b8d17b975/engine/graphics/renderer/RenderPerformance.js';
 // Temporary opt-in capture, outside the game panels. No persistent settings.
 const enabled=typeof document!=='undefined'&&new URLSearchParams(location.search).get('perf')==='1';
 let capture=null,report=null,button=null,shadowButton=null,shadowMode='full';
