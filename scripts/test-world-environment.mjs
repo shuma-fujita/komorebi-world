@@ -10,7 +10,7 @@ for(let m=0;m<=1440;m+=5){const s=celestialAt(m);for(const body of [s.sun,s.moon
 assert.ok(celestialAt(720).sun.direction[1]>0);assert.ok(celestialAt(0).sun.direction[1]<0);
 const env=createWorldEnvironment();
 function fake(){return {setSunHaloGain(v){this.sunHalo=v;},setStarGain(v){this.starGain=v;},setDistantPoints(stars,basis){this.stars=stars;this.basis=basis;},setLighting(v){this.lighting=v;},setMoon(v){this.moon=v;},setAtmosphereEnabled(v){this.atmosphere=v;},setSkyGuideTracks(v){this.tracks=v;}};}
-const a=fake(),b=fake();const off=env.attach(a);env.attach(b);assert.equal(env.getMinutes(),720);assert(a.atmosphere&&b.atmosphere);assert.deepEqual(a.lighting,b.lighting);assert.deepEqual(a.moon,b.moon);assert(env.setMinutes(0));assert.equal(env.getMinutes(),0);assert.deepEqual(a.lighting,b.lighting);assert.deepEqual(a.moon,b.moon);assert.equal(a.lighting.directional.intensity,0);assert(a.lighting.reflected.intensity>=0);env.setGuides(false);assert.deepEqual(a.tracks,[]);off();const saved=a.lighting;env.setMinutes(720);assert.equal(a.lighting,saved);assert(b.lighting.directional.intensity>0);console.log('World environment synchronization PASS');
+const a=fake(),b=fake();const off=env.attach(a);env.attach(b);assert.equal(env.getMinutes(),720);assert(a.atmosphere&&b.atmosphere);assert.deepEqual(a.lighting,b.lighting);assert.deepEqual(a.moon,b.moon);assert(env.setMinutes(0));assert.equal(env.getMinutes(),0);assert.deepEqual(a.lighting,b.lighting);assert.deepEqual(a.moon,b.moon);assert.ok(a.lighting.directional.intensity>0,'Source remains active below the reference horizon');assert(a.lighting.reflected.intensity>=0);env.setGuides(false);assert.deepEqual(a.tracks,[]);off();const saved=a.lighting;env.setMinutes(720);assert.equal(a.lighting,saved);assert(b.lighting.directional.intensity>0);console.log('World environment synchronization PASS');
 
 // Fixed-date clock is independent of host timezone and preserves rewind semantics.
 const initial=env.getTime();assert.equal(initial.civilDate,'2026-12-24');assert.equal(initial.epochMs,Date.UTC(2026,11,24,3));
@@ -41,3 +41,7 @@ env.setUniverseSettings({guides:false,sunHalo:0,moonGain:200000,starGain:5});
 assert.deepEqual(b.lighting.directional,original.directional);assert.deepEqual(b.lighting.ambient,original.ambient);assert.ok(b.lighting.reflected.intensity>original.reflected.intensity);assert.equal(b.stars,field);assert.equal(b.sunHalo,0);assert.equal(b.starGain,5);assert.deepEqual(b.tracks,[]);
 const later=fake();env.attach(later);assert.deepEqual(later.lighting,b.lighting);assert.equal(later.sunHalo,b.sunHalo);assert.equal(later.starGain,b.starGain);assert.deepEqual(later.tracks,[]);
 env.setMinutes(1);assert.equal(b.sunHalo,0);assert.equal(b.starGain,5);assert.equal(b.stars,field);
+
+// Source intensity must not be zero at the reference horizon or at midnight.
+const {daylightAt}=await import('../komorebi3d/daylight.js');
+for(let m=0;m<1440;m+=5)assert.ok(daylightAt(m).directional.intensity>0);

@@ -21,14 +21,12 @@ export function moonlightAt(minutes,multiplier=MOONLIGHT_MULTIPLIER,state=celest
  const cosPhase=Math.max(-1,Math.min(1,-moon.direction.reduce((sum,v,i)=>sum+v*toSun[i],0)/distance));
  const phase=Math.acos(cosPhase);
  const phaseFactor=Math.max(0,(Math.sin(phase)+(Math.PI-phase)*Math.cos(phase))/Math.PI);
- // Fraction of the apparent physical disc above a flat geometric horizon.
- const x=Math.max(-1,Math.min(1,Math.asin(moon.direction[1])/moon.angularRadius));
- const visible=(Math.acos(-x)+x*Math.sqrt(Math.max(0,1-x*x)))/Math.PI;
+ // Body occlusion is evaluated at the receiving surface by Graphics.
  const above=Math.max(0,moon.direction[1]),elevation=Math.asin(above)*180/Math.PI;
  const airMass=1/(above+.50572*Math.pow(elevation+6.07995,-1.6364));
  const transmission=Math.exp(-.035*airMass);
  const ratio=.12*(MOON_RADIUS_KM/moon.distanceKm)**2*(sun.distanceKm/distance)**2;
- return {color:'#ffffff',direction:moon.direction,intensity:Math.min(16,.55*ratio*phaseFactor*visible*transmission*multiplier)};
+ return {color:'#ffffff',direction:moon.direction,intensity:Math.min(16,.55*ratio*phaseFactor*transmission*multiplier)};
 }
 export function daylightAt(minutes,moonGain=MOONLIGHT_MULTIPLIER,state=celestialAt(minutes)){
  const direction=state.sun.direction,height=direction[1];
@@ -42,8 +40,7 @@ export function daylightAt(minutes,moonGain=MOONLIGHT_MULTIPLIER,state=celestial
  const noonElevation=Math.asin(noon[1])*180/Math.PI;
  const noonAirMass=1/(noon[1]+.50572*Math.pow(noonElevation+6.07995,-1.6364));
  const transmission=Math.min(1,Math.exp(-.035*(airMass-noonAirMass)));
- // Smooth geometric horizon occlusion; the sky remains lit around the horizon.
- const visible=smooth(height/.008);
+ // Direct light is not switched off at the reference horizon.
  const skyLight=smooth((height+.20)/.27);
  const warmth=smooth(height/.23);
  return {reflected:moonlightAt(minutes,moonGain,state),ambient:{
@@ -51,7 +48,7 @@ export function daylightAt(minutes,moonGain=MOONLIGHT_MULTIPLIER,state=celestial
   intensity:mix(.14,.60,skyLight)
  },directional:{
   color:color([255,155,87],[255,242,223],warmth),
-  intensity:.55*transmission*visible,
+  intensity:.55*transmission,
   direction
  }};
 }
