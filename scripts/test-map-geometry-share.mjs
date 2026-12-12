@@ -69,6 +69,7 @@ console.log('grouped building sharing PASS');
  const asset=Object.freeze({positions:[0,0,0,1,0,0,0,0,1],normals:Array(9).fill(1),colors:Array(9).fill(.5)});
  const world={meshes:[asset],transportIndices:new Map([['road:way/1',0]])};
  assert.equal(matchingTransportGeometry(world,'road:way/1',asset),asset);
+ assert.equal(matchingTransportGeometry(world,'road:way/1',{...asset,side:'front'}),null);
  assert.equal(matchingTransportGeometry(world,'walk:way/1',asset),null);
  assert.equal(matchingTransportGeometry(world,'road:way/2',asset),null);
  for(const n of ['positions','normals','colors']){

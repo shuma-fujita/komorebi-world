@@ -15,7 +15,7 @@ registerHooks({resolve(specifier,context,next){
 }});
 const {createMapBuildSteps}=await import('../komorebi3d/maps/map-builder.js');
 const {createMapCoordinates}=await import('../komorebi3d/maps/map-coordinates.js');
-const {createMeshGeometry}=await import('../.engine-ci/engine/graphics/renderer/MeshRenderSnapshot.js');
+const {createMeshGeometry}=await import('../.engine-graphics-ci/engine/graphics/renderer/MeshRenderSnapshot.js');
 const read=p=>JSON.parse(readFileSync(p,'utf8'));
 for(const generation of ['tiles-2km-geofabrik-previous','tiles-2km-geofabrik']){
  const root=join('komorebi3d/maps/data',generation),index=read(join(root,'index.json'));
@@ -50,9 +50,10 @@ for(const generation of ['tiles-2km-geofabrik-previous','tiles-2km-geofabrik']){
    if(step.value.type==='feature'&&step.value.processed%200===0)control={flush:true,playerX:0,playerZ:0};
    if(step.value.type!=='batch')continue;
    const b=step.value.batch;
+   if(b.start===-1){assert.equal(b.meshes[0].side,'front');for(const m of b.meshes.slice(1))assert.equal(m.side,undefined);}
    progressiveFeatures.push(...b.mapFeatures);
    for(const feature of b.mapFeatures)assert(Array.isArray(feature.points)&&feature.points.length>=2);
-   for(const m of b.meshes){if(!m.positions.length)continue;const g=createMeshGeometry({id:'test:'+count++,positions:m.positions,normals:m.normals,colors:m.colors});vertices+=g.vertexCount;}
+   for(const m of b.meshes){if(!m.positions.length)continue;const g=createMeshGeometry({id:'test:'+count++,positions:m.positions,normals:m.normals,colors:m.colors,side:m.side});assert.equal(g.side,m.side);if(m.side==='front')for(let i=1;i<m.normals.length;i+=3)assert(m.normals[i]>0,'Ground winding must face upward');vertices+=g.vertexCount;}
    for(const s of b.buildingSlices||[]){
     assert(ids.has(s.osmKey));const m=b.meshes[s.meshIndex];assert(m);
     assert(s.start>=0&&s.end>s.start&&s.end<=m.positions.length);

@@ -244,7 +244,7 @@ function strip(m,points,width,t,y=.265){
  }
 }
 function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1,LAND_Y,z1],[x1,LAND_Y,z0],t);}
- let buildings=palette.map(builder),roads=groundBuilder(),walks=groundBuilder(),rails=groundBuilder(),parkings=builder(),terrain=groundBuilder();
+ let buildings=palette.map(builder),roads=groundBuilder(),walks=groundBuilder(),rails=groundBuilder(),parkings=groundBuilder(),terrain=groundBuilder();
  let transportMeshes=[];
  let buildingSlices=[]; // Per-building spans inside existing grouped batch meshes.
  let genericLogoCandidates=[]; // Defer only unknown-QID signage; normal walls remain.
@@ -288,7 +288,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
    for(let i=batchStart;i<=end;i++)completedBatchByIndex[processedIndices[i]]=batch;
   }
   lastLabelIndex=labels.length;lastFeatureIndex=mapFeatures.length;lastPoiIndex=poiLabels.length;
-  buildings=palette.map(builder);roads=builder();walks=builder();rails=builder();parkings=builder();terrain=groundBuilder();
+  buildings=palette.map(builder);roads=builder();walks=builder();rails=builder();parkings=groundBuilder();terrain=groundBuilder();
   transportMeshes=[];buildingSlices=[];genericLogoCandidates=[];texturedFaces=[];
   batchStart=end+1;
   return batch;
@@ -366,7 +366,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
   function processElement(){
   const tags=e.tags||{},p=(e.geometry||[]).map(xy);
   if(!remoteLogoOnly&&!wallShellReadyLogos){
-   // Water excavation remains one ground mesh. Surface overlays
+   // Land and water/banks retain one batch per material, not per feature. Surface overlays
    // retain the existing clipping against this map's own water polygons.
    const kind=independentSurfaces?terrainKind(e.tags):null;
    if(independentSurfaces&&kind&&kind!=='water'){
@@ -377,7 +377,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
   }
   const parking=targetOnly?null:parkingAreaFromOsm(e,p,HALF);
   if(parking){
-   const mesh=independentSurfaces?builder():parkings;
+   const mesh=independentSurfaces?groundBuilder():parkings;
    paintParkingArea(mesh,parking.points,(m,p,h,t)=>top(m,p,h,t,localTri),localQuad);
    if(independentSurfaces&&mesh.positions.length)transportMeshes.push({mesh,key:'parking:'+e.type+'/'+e.id});
   }
