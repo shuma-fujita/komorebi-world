@@ -12,7 +12,7 @@ self.onmessage=({data})=>{
   const pixels=sky.table.copyData(),transfer=physical.transfer;
   const state=celestialAt(request.minutes,request.latitude,request.longitude);
   const diagnostics={...f.diagnose(sky,indirect),workerMs:performance.now()-started};
-  const payload={id,diagnostics,indirect,discRadiance:f.discRadiance,geometry:{moon:moonAt(request.minutes,state),basis:state.basis,lighting:f.lighting},lighting:f.lighting,sky:{width:sky.table.width,height:sky.table.height,basis:sky.table.basis,exposure:sky.exposure,pixels}};
+  const payload={id,diagnostics,observer:f.observerInput(indirect),indirect,discRadiance:f.discRadiance,geometry:{moon:moonAt(request.minutes,state),basis:state.basis,lighting:f.lighting},lighting:f.lighting,sky:{width:sky.table.width,height:sky.table.height,basis:sky.table.basis,exposure:sky.exposure,pixels}};
   const buffers=[pixels.buffer];
   if(data.needTransfer){const t=transfer.table,p=t.copyData();payload.transfer={width:t.width,height:t.height,radiusM:t.radiusM,topHeightM:t.topHeightM,vacuumRgb:transfer.vacuumRgb,pixels:p};buffers.push(p.buffer);}
   self.postMessage(payload,buffers);

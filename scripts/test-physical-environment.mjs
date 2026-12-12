@@ -59,3 +59,11 @@ assert(audit.solarElevationDeg>0);
 assert(audit.transmission440550680.every(x=>x>=0&&x<=1));
 assert(audit.zenithExposedRgb.every(Number.isFinite));
 console.log('Physical energy audit noon',JSON.stringify(audit));
+
+const white=noon.observerInput(indirect);
+assert.equal(white.inputExposure,.003);assert(white.white.every(v=>Number.isFinite(v)&&v>0));
+const expected=evaluateDiffuseIrradiance(indirect.coefficients,[0,1,0]);
+for(const light of [noon.lighting.directional,noon.lighting.reflected]){const mu=Math.max(0,light.direction[1]);if(!mu)continue;const tr=a.transfer.table.sample(0,mu);for(let k=0;k<3;k++)expected[k]+=light.linearRgb[k]*light.intensity/.003*mu*tr[k]/a.transfer.vacuumRgb[k];}
+white.white.forEach((v,k)=>assert.ok(Math.abs(v-expected[k]/Math.PI)<1e-8));
+assert.deepEqual(doubled.observerInput(indirect).white,white.white);
+console.log('Observer neutral radiance reference PASS');

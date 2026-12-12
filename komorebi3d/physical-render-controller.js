@@ -1,13 +1,13 @@
 // Latest-request coalescing. One job in flight; retain the previous complete
 // frame until its replacement is ready. No physics on the render thread.
-export function createPhysicalRenderController(renderer,{makeWorker=()=>new Worker(new URL('./physical-sky-worker.js',import.meta.url),{type:'module'}),onError=console.warn,publishGeometry=()=>{},onFallback=()=>{},onDiagnostics=()=>{}}={}){
+export function createPhysicalRenderController(renderer,{makeWorker=()=>new Worker(new URL('./physical-sky-worker.js',import.meta.url),{type:'module'}),onError=console.warn,publishGeometry=()=>{},onFallback=()=>{},onDiagnostics=()=>{},hdrObserver=false}={}){
  let worker=null,disposed=false,busy=false,desired=null,active=null,applied=null,serial=0,hasTransfer=false,failed=false;
  let calculated=0,committed=0,lastRequest=null,lastError=null,energy=null,stage='worker-create';
  const report=()=>onDiagnostics({mode:failed?'legacy-fallback':committed?'physical':'initializing',pending:busy,stage,calculated,committed,lastRequest,lastError,energy});
  const key=r=>JSON.stringify(r);
  function fail(error){
   failed=true;busy=false;lastError=stage+': '+String(error??'unknown error');worker?.terminate();worker=null;
-  try{renderer.setSkyRadiance(null);renderer.setLightTransfer(null);renderer.setIndirectLight(null);renderer.setDiscRadiance(null);}catch(cleanupError){onError(cleanupError);}
+  try{if(hdrObserver)renderer.setHdrObserver(null);renderer.setSkyRadiance(null);renderer.setLightTransfer(null);renderer.setIndirectLight(null);renderer.setDiscRadiance(null);}catch(cleanupError){onError(cleanupError);}
   finally{onFallback();}
   report();onError(error);
  }
@@ -39,6 +39,10 @@ export function createPhysicalRenderController(renderer,{makeWorker=()=>new Work
    renderer.setDiscRadiance(data.discRadiance);
    renderer.setLighting(data.lighting);
    publishGeometry(data.geometry);
+   if(hdrObserver){
+    if(!data.observer||data.observer.inputExposure!==exposure||data.indirect.exposure!==exposure)throw Error('HDR physical frame exposure mismatch');
+    renderer.setHdrObserver(data.observer);
+   }
    applied=key(active.request);committed++;stage='applied';lastRequest={...active.request};report();
   }catch(e){fail(e);return;}
   pump();
@@ -51,7 +55,7 @@ export function createPhysicalRenderController(renderer,{makeWorker=()=>new Work
    desired={minutes:r.minutes,latitude:r.latitude,longitude:r.longitude,heightM,moonGain:r.moonGain??1};
    pump();
   },
-  dispose(){disposed=true;worker?.terminate();worker=null;},
+  dispose(){disposed=true;worker?.terminate();worker=null;if(hdrObserver)renderer.setHdrObserver(null);},
   get state(){return failed?'failed':busy?'pending':applied?'ready':'idle';}
  };
 }

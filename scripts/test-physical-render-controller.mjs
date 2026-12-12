@@ -16,3 +16,12 @@ const badRenderer={setDiscRadiance(v){failureCalls.push(v===null?'clear disc':'d
 const bad=createPhysicalRenderController(badRenderer,{makeWorker:()=>badWorker,onDiagnostics:d=>failureDiagnostics.push(d),onFallback:()=>failureCalls.push('fallback'),onError:()=>failureCalls.push('error')});
 bad.request({minutes:0,heightM:0});badWorker.onerror({type:'error'});
 assert.deepEqual(failureCalls,['terminate','clear sky','clear transfer','clear indirect','clear disc','fallback','error']);assert.equal(bad.state,'failed');assert.match(failureDiagnostics.at(-1).lastError,/worker-start: Worker error event/);
+
+const hdrCalls=[],hdrSent=[],hdrWorker={postMessage(v){hdrSent.push(v)},terminate(){}};
+const hdrRenderer=Object.fromEntries(['setLightTransfer','setSkyRadiance','setIndirectLight','setDiscRadiance','setLighting','setHdrObserver'].map(k=>[k,v=>hdrCalls.push([k,v])]));
+const hdr=createPhysicalRenderController(hdrRenderer,{hdrObserver:true,makeWorker:()=>hdrWorker,onError:()=>{}});
+hdr.request({minutes:720,heightM:25});
+const observer={inputExposure:.003,white:[1,2,3]};
+hdrWorker.onmessage({data:{id:hdrSent[0].id,observer,indirect:{exposure:.003},discRadiance:{},lighting:{},sky:{exposure:.003,pixels:new Float32Array(16)}}});
+assert.equal(hdr.state,'ready');assert.deepEqual(hdrCalls.at(-1),['setHdrObserver',observer]);
+hdr.request({minutes:721,heightM:25});hdrWorker.onmessage({data:{id:hdrSent[1].id,observer,indirect:{exposure:.006},sky:{exposure:.003,pixels:new Float32Array(16)}}});assert.equal(hdr.state,'failed');assert.ok(hdrCalls.some(([k,v])=>k==='setHdrObserver'&&v===null));

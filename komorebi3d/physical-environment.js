@@ -103,6 +103,19 @@ export function createPhysicalEnvironment({exposure=0.003,groundReflectance=0.2}
    }});
    return {coefficients,exposure};
   }
+  // Neutral unit-reflectance Lambert reference, not a display correction.
+  // Same local radial normal, RGB transmission approximation and SH input
+  // as the researched observer lab. Independent of storage exposure.
+  function observerInput(indirect){
+   const white=evaluateDiffuseIrradiance(indirect.coefficients,[0,1,0]);
+   const h=Math.min(heightM,r.columnTable.topHeightM);
+   for(const source of [sun,moon]){
+    const mu=Math.max(0,source.direction[1]);if(mu===0)continue;
+    const trans=r.transfer.table.sample(h,mu),rgb=toRgb(source);
+    for(let k=0;k<3;k++)white[k]+=rgb[k]*mu*trans[k]/r.transfer.vacuumRgb[k];
+   }
+   return {inputExposure:exposure,white:white.map(v=>Math.max(0,v/Math.PI))};
+  }
   function diagnose(sky,indirect){
    const rgb=spectrum=>clipNegativeRgb(xyzToLinearRgb(r.integrator.integrate(spectrum)));
    const h=Math.min(heightM,r.columnTable.topHeightM),mu=sun.direction[1];
@@ -117,7 +130,7 @@ export function createPhysicalEnvironment({exposure=0.003,groundReflectance=0.2}
    const downward=evaluateDiffuseIrradiance(indirect.coefficients,[0,-1,0]);
    return {exposure,solarLuminosityW:emitter.luminosityW,solarDistanceM:sun.distanceM,solarIrradianceWm2:emitter.luminosityW/(4*Math.PI*sun.distanceM**2),solarElevationDeg:Math.asin(mu)*180/Math.PI,transmission440550680:trans,vacuumRgb:vacuum,directRgb:direct,directExposedRgb:direct.map(x=>x*exposure),lutRatio:r.transfer.table.sample(h,mu).map((x,i)=>x/r.transfer.vacuumRgb[i]),zenithRadianceRgb:zenith,zenithExposedRgb:skyZenith,sunwardExposedRgb:skySun,indirectUpRgb:upward.map(x=>x*exposure/Math.PI),indirectDownRgb:downward.map(x=>x*exposure/Math.PI),discSunRgb:discRadiance.sun};
   }
-  return {lighting,discRadiance,bakeSky,bakeIndirect,spectrumForDirection,diagnose};
+  return {lighting,discRadiance,bakeSky,bakeIndirect,spectrumForDirection,observerInput,diagnose};
  }
  return {transfer:r.transfer,frameAt};
 }
