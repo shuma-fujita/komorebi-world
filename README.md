@@ -75,6 +75,3 @@ Step 6: 地図座標と天体固定直交座標を `positionAt` / `chartAt` で�
 HDR観測者接続準備: 物理フレームに上向き単位反射率Lambert面の未露出RGB白色基準を追加。直接光は既存RGB透過比、間接光は同じSHを使用。Workerから共通格納倍率と白色基準を送信。controllerの任意hdrObserver設定で完全なフレーム適用後にsetHdrObserverを呼ぶ。既定無効、失敗時・dispose時はHDR解除。World View/Play/Builderの有効化は別工程。物理計算の既存Engine固定参照を維持。実機未確認。
 
 World Viewの任意 `hdrObserver:true` を追加。物理照明必須。RendererをEngine 341f350ca85f7cf095bdd1c725d99e82c58b5ec0 に固定し、物理フレーム適用後にHDRを有効化。描画例外時はHDRのみ解除し従来物理描画へ復帰、明示診断を送信。観測状態を250ms間隔で通知。既定無効、実機未検証。
-
-
-HDR互換描画接続: World Viewの描画Engineを 79165bd2fc1ed61ec0eeaf8990e45a5f5ded4797 に更新。物理計算の固定参照は維持。HDR状態に合成回数を伝播し、物理計算失敗時の旧照明復帰と未計算を区別。実GPU未検証。
