@@ -163,6 +163,7 @@ export function* createMapBuildSteps(map,{latitude=35.78444,longitude=139.90061,
 const color=c=>[(c>>16&255)/255,(c>>8&255)/255,(c&255)/255];
 const palette=[0xc9bba8,0x9baeb8,0xb7b0a8,0xdbbfaa,0xabae9e,0xc4a99d];
 function builder(){return {positions:[],normals:[],colors:[]};}
+function groundBuilder(){return {...builder(),side:'front'};}
 function tri(mesh,a,b,c,tint){
  const u=b.map((v,i)=>v-a[i]),v=c.map((w,i)=>w-a[i]);
  const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
@@ -243,13 +244,13 @@ function strip(m,points,width,t,y=.265){
  }
 }
 function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1,LAND_Y,z1],[x1,LAND_Y,z0],t);}
- let buildings=palette.map(builder),roads=builder(),walks=builder(),rails=builder(),parkings=builder(),terrain=builder();
+ let buildings=palette.map(builder),roads=groundBuilder(),walks=groundBuilder(),rails=groundBuilder(),parkings=builder(),terrain=groundBuilder();
  let transportMeshes=[];
  let buildingSlices=[]; // Per-building spans inside existing grouped batch meshes.
  let genericLogoCandidates=[]; // Defer only unknown-QID signage; normal walls remain.
  let texturedFaces=[]; // UV-mapped facade surfaces live outside the fixed Engine mesh contract.
  const roofRemoteOwners=new Map(); // The one accepted remote facade owning a replaced cap.
- const floor=builder(),labels=[],mapFeatures=[],poiLabels=[];
+ const floor=groundBuilder(),waterAndBanks=builder(),labels=[],mapFeatures=[],poiLabels=[];
  const facilityKeys=['shop','amenity','tourism','office','leisure','healthcare'];
  // Step 1: prioritize complete OSM features nearest the helicopter.
  // Step 2: group completed feature geometries for gradual display.
@@ -287,7 +288,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
    for(let i=batchStart;i<=end;i++)completedBatchByIndex[processedIndices[i]]=batch;
   }
   lastLabelIndex=labels.length;lastFeatureIndex=mapFeatures.length;lastPoiIndex=poiLabels.length;
-  buildings=palette.map(builder);roads=builder();walks=builder();rails=builder();parkings=builder();terrain=builder();
+  buildings=palette.map(builder);roads=builder();walks=builder();rails=builder();parkings=builder();terrain=groundBuilder();
   transportMeshes=[];buildingSlices=[];genericLogoCandidates=[];texturedFaces=[];
   batchStart=end+1;
   return batch;
@@ -353,9 +354,10 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
  if(splitPreparation)yield {type:'preparation',phase:'labels'};
  const waterPolygons=measurePreparation('水面情報収集',()=>remoteLogoOnly||wallShellReadyLogos?[]:collectWaterPolygons(map.elements,gridXY));
  if(!targetOnly)measurePreparation('地面・河岸生成',()=>{
- if(waterPolygons.length)paintExcavation(floor,waterPolygons,HALF,gridTri,gridQuad,0x9fce8d);
+ if(waterPolygons.length)paintExcavation(floor,waterPolygons,HALF,gridTri,gridQuad,0x9fce8d,waterAndBanks);
   else rectangle(floor,-HALF,-HALF,HALF,HALF,0x9fce8d);
  });
+ if(waterAndBanks.positions.length){displayBatches[0].meshes.push(waterAndBanks);if(independentSurfaces)displayBatches[0].transportKeys.push('terrain:water-banks');}
  let buildingCount=0,roadCount=0,railCount=0;
  // Make terrain visible before entering the CPU-intensive feature loop.
  yield {type:'batch',batch:displayBatches[0],processed:0,total:featureQueue.total};
@@ -525,13 +527,13 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
   if(tags.highway&&!['construction','proposed'].includes(tags.highway)){
    const {pedestrian,width}=roadStyle(tags.highway);
    const kind=pedestrian?'walk':'road';
-   const mesh=independentTransport?builder():pedestrian?walks:roads;
+   const mesh=independentTransport?groundBuilder():pedestrian?walks:roads;
    strip(mesh,p,width,pedestrian?0xc7c6b4:0x596570,pedestrian?.272:.267);
    if(independentTransport&&mesh.positions.length)transportMeshes.push({mesh,key:kind+':'+e.type+'/'+e.id});
    {const feature={type:'road',points:p};mapFeatures.push(feature);originalOrder.set(feature,index);}
    roadCount++;
   }else if(tags.railway&&['rail','light_rail','tram'].includes(tags.railway)){
-   const mesh=independentTransport?builder():rails;
+   const mesh=independentTransport?groundBuilder():rails;
    strip(mesh,p,3.1,0x806e65,.295);
    if(independentTransport&&mesh.positions.length)transportMeshes.push({mesh,key:'rail:'+e.type+'/'+e.id});
    {const feature={type:'rail',points:p};mapFeatures.push(feature);originalOrder.set(feature,index);}railCount++;

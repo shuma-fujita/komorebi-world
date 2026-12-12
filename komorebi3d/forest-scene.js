@@ -4,7 +4,7 @@ export {FOREST_TREE_POSITIONS};
 export function createForestScene(createMeshGeometry){
  const CAFE_X=-25,CAFE_Z=-20,BUILDING_HEIGHT_SCALE=.90;
 const parts=[];function part(name,offset=[0,0,0]){const m={p:[],n:[],c:[]};parts.push({name,m,offset});return m}function rgb(c){return[(c>>16&255)/255,(c>>8&255)/255,(c&255)/255]}function tri(m,a,b,c,col){const u=b.map((v,i)=>v-a[i]),v=c.map((w,i)=>w-a[i]),n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],l=Math.hypot(...n)||1;for(const p of [a,b,c]){m.p.push(...p);m.n.push(...n.map(v=>v/l));m.c.push(...rgb(col))}}function quad(m,a,b,c,d,col){tri(m,a,b,c,col);tri(m,a,c,d,col)}function cube(m,x,y,z,w,h,d,col){const l=x-w/2,r=x+w/2,f=z+d/2,b=z-d/2,t=y+h;quad(m,[l,y,f],[r,y,f],[r,t,f],[l,t,f],col);quad(m,[r,y,b],[l,y,b],[l,t,b],[r,t,b],col);quad(m,[l,y,b],[l,y,f],[l,t,f],[l,t,b],col);quad(m,[r,y,f],[r,y,b],[r,t,b],[r,t,f],col);quad(m,[l,t,f],[r,t,f],[r,t,b],[l,t,b],col);quad(m,[l,y,b],[r,y,b],[r,y,f],[l,y,f],col)}function ellipsoid(m,x,y,z,rx,ry,rz,col,lat=10,lon=14){const p=(a,b)=>[x+rx*Math.sin(a)*Math.cos(b),y+ry*Math.cos(a),z+rz*Math.sin(a)*Math.sin(b)];for(let i=0;i<lat;i++)for(let j=0;j<lon;j++){const a=p(i*Math.PI/lat,j*2*Math.PI/lon),b=p((i+1)*Math.PI/lat,j*2*Math.PI/lon),c=p(i*Math.PI/lat,(j+1)*2*Math.PI/lon),d=p((i+1)*Math.PI/lat,(j+1)*2*Math.PI/lon);tri(m,a,c,b,col);tri(m,c,d,b,col)}}function sphere(m,x,y,z,r,col){ellipsoid(m,x,y,z,r,r,r,col)}function slab(m,a,b,c,d,t,col){const down=p=>[p[0],p[1]-t,p[2]];quad(m,a,b,c,d,col);quad(m,down(d),down(c),down(b),down(a),0x49352e);for(const [u,v] of [[a,b],[b,c],[c,d],[d,a]])quad(m,u,v,down(v),down(u),0x49352e)}
-const floor=part('ground');cube(floor,0,-.22,0,100,.22,100,0x9fce8d);const tree=part('tree',[-18,0,-40]);cube(tree,0,0,0,.8,4.4,.8,0x97714d);for(const p of [[0,5,0,1.8],[-1,4.5,0,1.4],[1,4.5,0,1.4],[0,6,0,1.4]])sphere(tree,...p,0x78bb7c);
+const floor=part('ground');quad(floor,[-50,0,-50],[-50,0,50],[50,0,50],[50,0,-50],0x9fce8d);const tree=part('tree',[-18,0,-40]);cube(tree,0,0,0,.8,4.4,.8,0x97714d);for(const p of [[0,5,0,1.8],[-1,4.5,0,1.4],[1,4.5,0,1.4],[0,6,0,1.4]])sphere(tree,...p,0x78bb7c);
 
  // Tree v1/v2/v3 compare along the northern edge; v2 also occupies v1's former spot.
  // Original Tree v1 mesh geometry stays unchanged.
@@ -251,7 +251,7 @@ for(const piece of parts){
  if(uniform!==1||vertical!==1)scalePartMesh(piece.m,uniform,uniform*vertical,uniform);
 }
 
-const objects=parts.filter(p=>p.m.p.length).map((p,i)=>({id:p.name+':'+i,name:p.name,geometry:createMeshGeometry({id:'forest:'+p.name+':'+i,positions:p.m.p,normals:p.m.n,colors:p.m.c}),position:p.offset,yaw:0,opacity:1,visible:true}));
+const objects=parts.filter(p=>p.m.p.length).map((p,i)=>({id:p.name+':'+i,name:p.name,geometry:createMeshGeometry({id:'forest:'+p.name+':'+i,positions:p.m.p,normals:p.m.n,colors:p.m.c,...(p.name==='ground'?{side:'front'}:{})}),position:p.offset,yaw:0,opacity:1,visible:true}));
 const v2=objects.find(o=>o.name==='tree-v2');
 objects.push({...v2,id:'tree-v2-original-spot',position:[-7,0,-5]});
 for(const [i,[x,z]] of FOREST_TREE_POSITIONS.entries())objects.push({...v2,id:'forest-v2-'+i,position:[x,0,z],yaw:i*2.399963});

@@ -77,7 +77,7 @@ export function matchingTransportGeometry(other,key,data){
  const index=other?.transportIndices?.get(key);
  if(!Number.isInteger(index)||index<0)return null;
  const g=other.meshes?.[index];
- if(!g||!Object.isFrozen(g)||!data?.positions?.length)return null;
+ if(!g||!Object.isFrozen(g)||!data?.positions?.length||(g.side??'double')!==(data.side??'double'))return null;
  for(const n of ['positions','normals','colors']){
   const a=data[n],v=g[n];
   if(!a||!v||a.length!==v.length)return null;

@@ -196,15 +196,15 @@ function paintTriangles(mesh,triangles,y,color,tri){
   tri(mesh,a,b,c,color);
  }
 }
-export function paintExcavation(mesh,water,half,tri,quad,groundColor){
+export function paintExcavation(mesh,water,half,tri,quad,groundColor,waterMesh=mesh){
  for(const part of excavationParts(water,half)){
   if(part.bank){
    const [[ax,az],[bx,bz]]=part.bank;
    if(Math.hypot(bx-ax,bz-az)<=EPS)continue;
-   quad(mesh,[ax,WATER_Y,az],[ax,LAND_Y,az],[bx,LAND_Y,bz],[bx,WATER_Y,bz],BANK_COLOR);
+   quad(waterMesh,[ax,WATER_Y,az],[ax,LAND_Y,az],[bx,LAND_Y,bz],[bx,WATER_Y,bz],BANK_COLOR);
   }else{
    paintTriangles(mesh,part.land,LAND_Y,groundColor,tri);
-   paintTriangles(mesh,part.water,WATER_Y,TERRAIN_STYLES.water.color,tri);
+   paintTriangles(waterMesh,part.water,WATER_Y,TERRAIN_STYLES.water.color,tri);
   }
  }
 }
