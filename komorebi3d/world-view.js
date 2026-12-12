@@ -154,6 +154,14 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   completed=true;return true;
   }finally{finishPerformanceFrame(renderer,sample,completed);}
  }
+ // Read-only diagnostics for one selected object; no map traversal or image request.
+ function getLogoDiagnostics(key,ids=[]){
+  if(disposed||!world)return null;
+  const applied=[...(world.genericReady.get(key)||[])];
+  const pending=[...(world.genericPending.get(key)||[])];
+  const faces=[...new Set(world.texturedFaces.filter(f=>f.ownerKey===key).map(f=>f.remoteLogoId||f.texture).filter(Boolean))];
+  return {applied,pending,faces,failed:[...new Set([...ids,...applied,...pending])].filter(id=>facades?.genericFailure(id))};
+ }
  function preloadLogo(id){return !disposed&&ready&&logos.preload(id);}
- return {load,render,environment,preloadLogo,getMapViewState,updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
+ return {load,render,environment,preloadLogo,getLogoDiagnostics,getMapViewState,updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
 }

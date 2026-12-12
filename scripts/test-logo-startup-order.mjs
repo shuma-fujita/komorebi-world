@@ -83,5 +83,14 @@ assert.equal(preload(true,true,logoStub)('registry:example:1'),false);
 assert.equal(preload(false,false,logoStub)('registry:example:1'),false);
 assert.equal(preload(false,true,logoStub)('registry:example:1'),true);
 assert.equal(preload(false,true,logoStub)('missing'),false);assert.equal(preloads,2);
-assert(view.includes('environment,preloadLogo,getMapViewState'));
+assert(view.includes('environment,preloadLogo,getLogoDiagnostics,getMapViewState'));
 console.log('Public per-view logo preload lifecycle PASS');
+
+const diagStart=view.indexOf(' function getLogoDiagnostics('),diagEnd=view.indexOf(' function preloadLogo(',diagStart);
+const makeDiag=new Function('disposed','world','facades',view.slice(diagStart,diagEnd)+'\nreturn getLogoDiagnostics;');
+const diagWorld={genericReady:new Map([['way/1',new Set(['registry:a:horizontal'])]]),genericPending:new Map([['way/1',['Q1']]]),texturedFaces:[{ownerKey:'way/1',remoteLogoId:'registry:a:horizontal'},{ownerKey:'way/2',texture:'other'}]};
+const diag=makeDiag(false,diagWorld,{genericFailure:id=>id==='Q1'});
+assert.deepEqual(diag('way/1'),{applied:['registry:a:horizontal'],pending:['Q1'],faces:['registry:a:horizontal'],failed:['Q1']});
+assert.equal(makeDiag(true,diagWorld,null)('way/1'),null);
+assert.deepEqual(diag('way/2'),{applied:[],pending:[],faces:['other'],failed:[]});
+console.log('Selected object logo diagnostics PASS');
