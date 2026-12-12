@@ -40,6 +40,7 @@ export function rebuildOne(map,building,origin,enabledGenericLogos=null,remoteLo
   remoteTargetKey:remoteLogoOnly||wallShellReadyLogos?id:null}));
  return measureStartup('logo:swap-extract',id,()=>{
  const texturedFaces=result.texturedFaces.filter(face=>face.ownerKey===id);
+ const genericLogoCandidates=result.displayBatches.flatMap(batch=>batch.genericLogoCandidates||[]).filter(candidate=>candidate.osmKey===id);
  const feature=result.mapFeatures.find(f=>f.type==='building'&&f.osmType+'/'+f.osmId===id)||null;
  const label=result.labels.find(l=>l.kind==='building'&&l.osmType+'/'+l.osmId===id)||null;
  for(const batch of result.displayBatches){
@@ -49,10 +50,10 @@ export function rebuildOne(map,building,origin,enabledGenericLogos=null,remoteLo
   if(!m)continue;
   return {data:{positions:m.positions.slice(slice.start,slice.end),
    normals:m.normals.slice(slice.start,slice.end),
-   colors:m.colors.slice(slice.start,slice.end)},feature,label,texturedFaces,
+   colors:m.colors.slice(slice.start,slice.end)},feature,label,texturedFaces,genericLogoCandidates,
    roofRemoteOwner:result.roofRemoteOwners?.get(id)??null};
  }
- return {data:null,feature,label,texturedFaces,
+ return {data:null,feature,label,texturedFaces,genericLogoCandidates,
   roofRemoteOwner:result.roofRemoteOwners?.get(id)??null};
  });
 }

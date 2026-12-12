@@ -75,3 +75,26 @@ assert.deepEqual(scene.meshes[0].positions,[4,5,6]);assert.deepEqual(mesh.positi
 assert.deepEqual(scene.buildingSlices.get('way/2'),{meshIndex:0,start:0,end:3});assert(!scene.buildingSlices.has('way/1'));
 removeOriginalTriangles(scene,'way/2',data=>Object.freeze(data));assert.equal(scene.meshes[0],null);
 console.log('Shared building range replacement PASS');
+
+const {updateMapBuilding}=await import('../komorebi3d/maps/map-building-update.js');
+const {rebuildOne}=await import('../komorebi3d/maps/remote-logo-geometry.js');
+const tile={id:'0_0',gridX:0,gridY:0,sizeM:2000};
+const raw={type:'way',id:101,version:1,tags:{building:'yes',height:'9',name:'Before'},geometry:[[0,0],[10,0],[10,10],[0,10],[0,0]].map(([x,z])=>c.osmAt(x,z))};
+const sourceMap={tile,elements:[raw]};
+const first=rebuildOne(sourceMap,raw,c);
+assert(first.feature);assert(first.data?.positions.length);assert.equal(first.feature.height,9);
+const geom=data=>Object.freeze(data);
+const neighbor=Object.freeze({id:'neighbor',positions:[0,0,0],normals:[0,1,0],colors:[1,1,1]});
+const updateScene={ready:true,sourceMap,coordinates:c,meshes:[neighbor],buildingSlices:new Map(),liveMeshes:new Map([['way/101',geom({id:'old',...first.data})]]),texturedFaces:first.texturedFaces,mapFeatures:[first.feature],labels:[first.label],genericReady:new Map(),genericPending:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()}};
+const request={type:'way',id:101,version:2,tags:{building:'yes',height:'15',name:'After'}};
+const oldMesh=updateScene.liveMeshes.get('way/101');
+assert.throws(()=>updateMapBuilding(updateScene,request,()=>{throw Error('geometry failure');}),/geometry failure/);
+assert.equal(updateScene.sourceMap,sourceMap);assert.equal(updateScene.liveMeshes.get('way/101'),oldMesh);
+assert.equal(updateScene.mapFeatures[0],first.feature);
+const changed=updateMapBuilding(updateScene,request,geom);
+assert(changed.applied);assert.equal(updateScene.mapFeatures[0].height,15);assert.equal(updateScene.labels[0].name,'After');
+assert.equal(updateScene.sourceMap.elements[0].version,2);assert.equal(raw.tags.height,'9');assert.equal(updateScene.meshes[0],neighbor);
+assert.notEqual(updateScene.liveMeshes.get('way/101'),oldMesh);
+assert.equal(updateMapBuilding(updateScene,{...request,version:1},geom).reason,'newer-in-map');
+assert.equal(updateMapBuilding(updateScene,{...request,id:999},geom).reason,'not-in-tile');
+console.log('Local building update and failure isolation PASS');
