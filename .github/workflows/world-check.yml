@@ -36,7 +36,14 @@ jobs:
           ref: 5f76b841e3ebc3f6465798570c77acf02ee61e77
           path: .engine-celestial-ci
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: shuma-fujita/komorebi-engine
+          ref: 1910a3fd91b1d764c86cb74c3401ac5885498f6f
+          path: .engine-physical-ci
+          persist-credentials: false
       - run: node scripts/check-world.mjs
+      - run: node --experimental-default-type=module scripts/test-physical-environment.mjs
       - run: node --experimental-default-type=module scripts/test-sky-occluder.mjs
       - run: node --experimental-default-type=module scripts/test-world-environment.mjs
       - run: node --experimental-default-type=module scripts/test-map-build.mjs
