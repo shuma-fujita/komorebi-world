@@ -37,14 +37,17 @@ export function createPhysicalEnvironment({exposure=0.003,groundReflectance=0.2}
  if(!Number.isFinite(exposure)||exposure<0)throw new RangeError('Invalid exposure');
  if(!Number.isFinite(groundReflectance)||groundReflectance<0||groundReflectance>1)throw new RangeError('Invalid ground reflectance');
  const r=resources();
- function frameAt({minutes,latitude,longitude,heightM=0,positionM=[0,heightM,0]}){
+ function frameAt({minutes,latitude,longitude,heightM=0,positionM=[0,heightM,0],moonGain=1}){
   if(!Number.isFinite(heightM)||heightM<0)throw new RangeError('Invalid observer height');
+  if(!Number.isFinite(moonGain)||moonGain<0)throw new RangeError('Invalid moon gain');
   const state=celestialAt(minutes,latitude,longitude);
   const position=s=>s.direction.map(v=>v*s.distanceKm*1000);
   const emitter={...SOLAR_EMITTER,positionM:position(state.sun),spectralLuminosity:w=>spectralLuminosityAt(SOLAR_EMITTER,w)};
   const reflector={...LUNAR_REFLECTOR,positionM:position(state.moon)};
   const sun=directRadiation({emitter,receiverPositionM:positionM});
-  const moon=reflectedRadiation({emitter,reflector,receiverPositionM:positionM});
+  const physicalMoon=reflectedRadiation({emitter,reflector,receiverPositionM:positionM});
+  // Game visibility policy, after physical reflection and before all paths.
+  const moon={...physicalMoon,unattenuated:w=>physicalMoon.unattenuated(w)*moonGain};
   const toRgb=s=>clipNegativeRgb(xyzToLinearRgb(r.integrator.integrate(s.unattenuated)));
   const lighting={ambient:radiometricLight([0,0,0],exposure),directional:radiometricLight(toRgb(sun),exposure,sun.direction),reflected:radiometricLight(toRgb(moon),exposure,moon.direction)};
   // Spherical local frame: X=east, Y=radial up, Z=south.

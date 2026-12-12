@@ -28,3 +28,16 @@ const black=createPhysicalEnvironment({groundReflectance:0}).frameAt({minutes:72
 const blackIndirect=black.bakeIndirect(sky,{azimuthCount:8,verticalCount:8});
 assert(evaluateDiffuseIrradiance(indirect.coefficients,[0,-1,0])[1]>evaluateDiffuseIrradiance(blackIndirect.coefficients,[0,-1,0])[1]);
 assert.throws(()=>createPhysicalEnvironment({groundReflectance:1.1}));
+
+// Game gain scales the reflected source, not the emitter or atmosphere.
+const noMoon=a.frameAt({minutes:0,moonGain:0}),boost=a.frameAt({minutes:0,moonGain:100000});
+assert.equal(noMoon.lighting.reflected.intensity,0);
+assert.deepEqual(boost.lighting.directional,night.lighting.directional);
+assert.ok(night.lighting.reflected.intensity>0);
+assert.ok(Math.abs(boost.lighting.reflected.intensity/night.lighting.reflected.intensity-100000)<1e-6);
+const darkSky=noMoon.bakeSky({width:8,height:4}),brightSky=boost.bakeSky({width:8,height:4});
+assert(brightSky.table.copyData().some((v,i)=>i%4!==3&&v>darkSky.table.copyData()[i]+1e-8));
+const darkIndirect=noMoon.bakeIndirect(darkSky,{azimuthCount:8,verticalCount:8});
+const brightIndirect=boost.bakeIndirect(brightSky,{azimuthCount:8,verticalCount:8});
+assert(evaluateDiffuseIrradiance(brightIndirect.coefficients,[0,-1,0])[1]>evaluateDiffuseIrradiance(darkIndirect.coefficients,[0,-1,0])[1]);
+assert.throws(()=>a.frameAt({minutes:0,moonGain:-1}));

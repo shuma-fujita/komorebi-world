@@ -55,3 +55,5 @@ physicalEnv.setUniverseSettings({guides:false,sunHalo:0,moonGain:200000,starGain
 physicalEnv.publishPhysicalGeometry(p,{moon:{test:true},basis:[[1,0,0],[0,1,0],[0,0,1]]});assert.equal(p.moon.test,true);
 physicalEnv.releasePhysical(p);assert.deepEqual(p.lighting,q.lighting);assert.deepEqual(p.moon,q.moon);
 physicalEnv.claimPhysical(p);detachP();assert.throws(()=>physicalEnv.publishPhysicalGeometry(p,{moon:{},basis:[]}));
+
+assert.equal(physicalEnv.getMoonGain(),200000);

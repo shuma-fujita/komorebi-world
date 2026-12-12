@@ -8,12 +8,12 @@ export function createWorldEnvironment({latitude=OBSERVER_LATITUDE,longitude=OBS
  function validate(lat,lon){if(!Number.isFinite(lat)||Math.abs(lat)>90||!Number.isFinite(lon)||Math.abs(lon)>180)throw new RangeError('Invalid observer coordinates');}
  validate(latitude,longitude);
  const daylight=createDaylightController(latitude,longitude),renderers=new Set();
- let guides=true,sunHalo=1,starGain=1,time=worldTimeAt(daylight.getMinutes(),longitude),tracks=createSolarPathTracks(latitude,longitude);
+ let guides=true,sunHalo=1,starGain=1,physicalMoonGain=1,time=worldTimeAt(daylight.getMinutes(),longitude),tracks=createSolarPathTracks(latitude,longitude);
  const physicalOwners=new Set();
  function apply(renderer){if(physicalOwners.has(renderer))return;daylight.apply(renderer);renderer.setDistantPoints(STAR_FIELD,daylight.getBasis());}
  function applyDisplay(renderer){renderer.setSunHaloGain(sunHalo);renderer.setStarGain(starGain);}
  return {
-  physicalLighting,getObserver:()=>({latitude,longitude}),getMinutes:daylight.getMinutes,getLighting:daylight.getLighting,getTime:()=>time,
+  physicalLighting,getMoonGain:()=>physicalMoonGain,getObserver:()=>({latitude,longitude}),getMinutes:daylight.getMinutes,getLighting:daylight.getLighting,getTime:()=>time,
   claimPhysical(renderer){
    if(!physicalLighting||!renderers.has(renderer))throw Error('Physical ownership requires an attached renderer');
    physicalOwners.add(renderer);
@@ -30,7 +30,7 @@ export function createWorldEnvironment({latitude=OBSERVER_LATITUDE,longitude=OBS
    const {guides:nextGuides,sunHalo:nextSun,moonGain,starGain:nextStar}=settings;
    if(typeof nextGuides!=='boolean'||![nextSun,moonGain,nextStar].every(v=>Number.isFinite(v)&&v>=0))throw new TypeError('Invalid universe settings');
    const guideChanged=nextGuides!==guides,displayChanged=nextSun!==sunHalo||nextStar!==starGain;
-   const moonChanged=daylight.setMoonGain(moonGain);guides=nextGuides;sunHalo=nextSun;starGain=nextStar;
+   physicalMoonGain=moonGain;const moonChanged=daylight.setMoonGain(moonGain);guides=nextGuides;sunHalo=nextSun;starGain=nextStar;
    for(const renderer of renderers){if(guideChanged)renderer.setSkyGuideTracks(guides?tracks:[]);if(displayChanged)applyDisplay(renderer);if(moonChanged&&!physicalOwners.has(renderer))daylight.apply(renderer);}
   },
   setGuides(value){guides=Boolean(value);for(const renderer of renderers)renderer.setSkyGuideTracks(guides?tracks:[]);}

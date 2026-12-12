@@ -42,7 +42,7 @@ export function createPhysicalRenderController(renderer,{makeWorker=()=>new Work
    if(disposed||failed)return;
    // Quantization bounds regeneration while flying; no camera direction key.
    const heightM=Math.max(0,Math.round(r.heightM/25)*25);
-   desired={minutes:r.minutes,latitude:r.latitude,longitude:r.longitude,heightM};
+   desired={minutes:r.minutes,latitude:r.latitude,longitude:r.longitude,heightM,moonGain:r.moonGain??1};
    pump();
   },
   dispose(){disposed=true;worker?.terminate();worker=null;},

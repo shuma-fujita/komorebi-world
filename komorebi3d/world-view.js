@@ -164,7 +164,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   poseState.x=focus.x;poseState.z=focus.z;
   const renderCamera=mapCameraRenderPose(world?.coordinates,camera,focus.x,focus.z);
   const pose={...renderCamera,far:camera.far??(forest?220:MATSUDO_FAR_M),near:camera.near??(forest? .1:matsudoCameraNear(camera,flightAltitude,protectedSphere))};
-  if(physical){const observer=environment.getObserver();physical.request({...observer,minutes:environment.getMinutes(),heightM:Math.max(0,camera.eye[1])});}
+  if(physical){const observer=environment.getObserver();physical.request({...observer,minutes:environment.getMinutes(),moonGain:environment.getMoonGain(),heightM:Math.max(0,camera.eye[1])});}
   if(forest){resize();const scene=forest.map(o=>({...o,...forestVisibility(o.name)}));const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...scene,...objects]});if(sample){sample.totalMeshes=scene.length;sample.visibleMeshes=scene.length;sample.excludedMeshes=0;markPerformance(sample,'snapshotMs');}renderMeasured(renderer,snapshot,[],sample);completed=true;return true;}
   try{logos.refresh();}catch(error){console.warn('Optional logo update failed',error);}
   if(sample)markPerformance(sample,'setupMs');
