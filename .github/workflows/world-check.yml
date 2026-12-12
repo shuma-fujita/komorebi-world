@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: shuma-fujita/komorebi-engine
-          ref: 1910a3fd91b1d764c86cb74c3401ac5885498f6f
+          ref: b24b43d9a21ff757f4668384f1fd34f3d86b5cb9
           path: .engine-graphics-ci
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: shuma-fujita/komorebi-engine
-          ref: 1910a3fd91b1d764c86cb74c3401ac5885498f6f
+          ref: b24b43d9a21ff757f4668384f1fd34f3d86b5cb9
           path: .engine-physical-ci
           persist-credentials: false
       - run: node scripts/check-world.mjs

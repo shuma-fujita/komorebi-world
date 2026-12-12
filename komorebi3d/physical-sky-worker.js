@@ -7,9 +7,10 @@ self.onmessage=({data})=>{
  try{
   physical??=createPhysicalEnvironment();
   const f=physical.frameAt(request),sky=f.bakeSky();
+  const indirect=f.bakeIndirect(sky);
   const pixels=sky.table.copyData(),transfer=physical.transfer;
   const state=celestialAt(request.minutes,request.latitude,request.longitude);
-  const payload={id,geometry:{moon:moonAt(request.minutes,state),basis:state.basis},lighting:f.lighting,sky:{width:sky.table.width,height:sky.table.height,basis:sky.table.basis,exposure:sky.exposure,pixels}};
+  const payload={id,indirect,geometry:{moon:moonAt(request.minutes,state),basis:state.basis},lighting:f.lighting,sky:{width:sky.table.width,height:sky.table.height,basis:sky.table.basis,exposure:sky.exposure,pixels}};
   const buffers=[pixels.buffer];
   if(data.needTransfer){const t=transfer.table,p=t.copyData();payload.transfer={width:t.width,height:t.height,radiusM:t.radiusM,topHeightM:t.topHeightM,vacuumRgb:transfer.vacuumRgb,pixels:p};buffers.push(p.buffer);}
   self.postMessage(payload,buffers);
