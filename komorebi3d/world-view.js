@@ -117,9 +117,22 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   }catch(error){release();throw error;}finally{busy=false;}
  }
  let lastWidth=-1,lastHeight=-1;
+ const isolatedGeometry=new Set();
+ function clearIsolatedScene(){for(const g of isolatedGeometry)renderer?.releaseGeometry(g);isolatedGeometry.clear();}
+ function renderIsolatedScene(camera,{geometry=[],texturedFaces=[]}={}){
+  if(disposed||!ready||!renderer||!facades)return false;
+  const retained=new Set(geometry.filter(Boolean));
+  for(const g of isolatedGeometry)if(!retained.has(g))renderer.releaseGeometry(g);
+  isolatedGeometry.clear();for(const g of retained)isolatedGeometry.add(g);
+  resize();
+  const snapshot=createMeshRenderSnapshot({frameId:++frame,camera,objects:[...retained].map(g=>({id:g.id,geometry:g,position:[0,0,0],yaw:0,opacity:1,visible:true}))});
+  renderMeasured(renderer,snapshot,facades.prepare(texturedFaces),null);facades.releaseRetired();
+  return true;
+ }
  function resize(){const w=canvas.clientWidth*(globalThis.devicePixelRatio||1),h=canvas.clientHeight*(globalThis.devicePixelRatio||1);if(w!==lastWidth||h!==lastHeight){renderer.resize();lastWidth=w;lastHeight=h;}}
  function render(camera,{focus={x:0,z:0},objects=[],forestVisibility=()=>({}),flightAltitude=focus.y??0,protectedSphere=null}={}){
   if(disposed||!ready||!renderer)return false;
+  clearIsolatedScene();
   lastRenderPose=null;lastChartCamera=null;lastFocus=null;
   const sample=beginPerformanceFrame(renderer,()=>({app:'Play',screen:canvas.parentElement?.id,ready:Boolean(forest||world?.ready),source:world?.mapSource,tile:world?.tileId??'forest',focus,camera,minutes:environment.getMinutes(),pixels:[canvas.width,canvas.height]}));
   let completed=false;
@@ -141,5 +154,5 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   completed=true;return true;
   }finally{finishPerformanceFrame(renderer,sample,completed);}
  }
- return {load,render,environment,getMapViewState,updateBuilding,updateElement,pickBuildingAt,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
+ return {load,render,environment,getMapViewState,updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
 }
