@@ -106,7 +106,7 @@ export function createPhysicalEnvironment({exposure=0.003,groundReflectance=0.2}
   function diagnose(sky,indirect){
    const rgb=spectrum=>clipNegativeRgb(xyzToLinearRgb(r.integrator.integrate(spectrum)));
    const h=Math.min(heightM,r.columnTable.topHeightM),mu=sun.direction[1];
-   const trans=[440,550,680].map(n=>r.columnTable.transmission(h,mu,n*1e-9).transmittance);
+   const trans=[440e-9,550e-9,680e-9].map(w=>r.columnTable.transmission(h,mu,w).transmittance);
    const direct=rgb(w=>sun.unattenuated(w)*r.columnTable.transmission(h,mu,w).transmittance);
    const vacuum=toRgb(sun);
    const sampled=prepareSkyRadiance(sky);
