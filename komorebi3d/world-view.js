@@ -1,8 +1,9 @@
+import {createPhysicalRenderController} from './physical-render-controller.js';
 import {skyOccluderFor} from './sky-occluder.js';
 import {beginPerformanceFrame,markPerformance,renderMeasured,finishPerformanceFrame} from './performance-diagnostics.js';
 import {createMapLogoController} from './maps/map-logo-controller.js';
-import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@22a02de0ddd6e56babb94343e9a157e3139027d8/engine/graphics/renderer/RendererFactory.js';
-import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@22a02de0ddd6e56babb94343e9a157e3139027d8/engine/graphics/renderer/MeshRenderSnapshot.js';
+import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@1910a3fd91b1d764c86cb74c3401ac5885498f6f/engine/graphics/renderer/RendererFactory.js';
+import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@1910a3fd91b1d764c86cb74c3401ac5885498f6f/engine/graphics/renderer/MeshRenderSnapshot.js';
 import {loadMap} from './maps/map-loader.js';
 import {createMapBuildSteps} from './maps/map-builder.js?v=production-share-3';
 import {createMapFacadeTextureLayer} from './maps/map-facade-textures.js?v=startup-direct-20261207';
@@ -26,6 +27,7 @@ const defaultYield=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout
 // Play owns the canvas, camera, actor state and frame loop. World owns map and render resources.
 export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},yieldFrame=defaultYield}={}){
  if(!canvas)throw new TypeError('World requires a canvas');
+ let physical=null;
  let forest=null,world=null,renderer=null,facades=null,detach=null,frame=0,disposed=false,busy=false,ready=false,controller=null;
  const session=sessionFor(environment);let detachMap=null;
  const poseState={x:0,z:0};
@@ -93,6 +95,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
 
 
  function release(){
+  physical?.dispose();physical=null;
   detachMap?.();detachMap=null;detach?.();detach=null;facades?.dispose();facades=null;renderer?.dispose();renderer=null;uploadedCandidates.clear();world=null;forest=null;ready=false;lastRenderPose=null;lastChartCamera=null;lastFocus=null;
  }
  async function load({source='new',tileId='0_0',backend='A',kind='map'}={}){
@@ -106,6 +109,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
    const instance=await createRenderer(backend,{profile:'mesh',settings:{background:{color:'#c0d6c5'},fog:{enabled:true,mode:'linear',color:'#c0d6c5',start:kind==='forest'?120:1000,end:kind==='forest'?220:2200}}});
    if(disposed){instance.dispose();check();}
    renderer=instance;await renderer.initialize({canvas});check();detach=environment.attach(renderer);
+   if(environment.physicalLighting)physical=createPhysicalRenderController(renderer,{onError:e=>console.warn('Physical lighting unavailable',e)});
    if(kind==='forest'){const occluder=skyOccluderFor();renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);forest=createForestScene(createMeshGeometry);ready=true;status('森林生成完了');return {objects:forest.length};}
    facades=createMapFacadeTextureLayer(renderer,{workQueue});ready=true;
    const map=await loadMap({source,tileId,signal:controller.signal,onLog:status});check();
@@ -157,6 +161,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   poseState.x=focus.x;poseState.z=focus.z;
   const renderCamera=mapCameraRenderPose(world?.coordinates,camera,focus.x,focus.z);
   const pose={...renderCamera,far:camera.far??(forest?220:MATSUDO_FAR_M),near:camera.near??(forest? .1:matsudoCameraNear(camera,flightAltitude,protectedSphere))};
+  if(physical){const observer=environment.getObserver();physical.request({...observer,minutes:environment.getMinutes(),heightM:Math.max(0,camera.eye[1])});}
   if(forest){resize();const scene=forest.map(o=>({...o,...forestVisibility(o.name)}));const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...scene,...objects]});if(sample){sample.totalMeshes=scene.length;sample.visibleMeshes=scene.length;sample.excludedMeshes=0;markPerformance(sample,'snapshotMs');}renderMeasured(renderer,snapshot,[],sample);completed=true;return true;}
   try{logos.refresh();}catch(error){console.warn('Optional logo update failed',error);}
   if(sample)markPerformance(sample,'setupMs');

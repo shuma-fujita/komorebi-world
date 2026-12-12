@@ -1,0 +1,44 @@
+// Latest-request coalescing. One job in flight; retain the previous complete
+// frame until its replacement is ready. No physics on the render thread.
+export function createPhysicalRenderController(renderer,{makeWorker=()=>new Worker(new URL('./physical-sky-worker.js',import.meta.url),{type:'module'}),onError=console.warn}={}){
+ let worker=null,disposed=false,busy=false,desired=null,active=null,applied=null,serial=0,hasTransfer=false,failed=false;
+ const key=r=>JSON.stringify(r);
+ function fail(error){failed=true;busy=false;worker?.terminate();worker=null;onError(error);}
+ function pump(){
+  if(disposed||failed||busy||!desired||key(desired)===applied)return;
+  try{
+   if(!worker){worker=makeWorker();worker.onmessage=receive;worker.onerror=e=>fail(e.message);}
+   active={id:++serial,request:desired};busy=true;
+   worker.postMessage({...active,needTransfer:!hasTransfer});
+  }catch(e){fail(e);}
+ }
+ function receive({data}){
+  if(disposed||failed||!busy||data.id!==active.id)return;
+  busy=false;
+  if(data.error){fail(data.error);return;}
+  try{
+   // An obsolete result may still be displayed while the newest job runs;
+   // never mix the illumination and sky from different requests.
+   if(data.transfer&&!hasTransfer){
+    const {pixels,vacuumRgb,...meta}=data.transfer;
+    renderer.setLightTransfer({table:{...meta,copyData:()=>pixels.slice()},vacuumRgb});hasTransfer=true;
+   }
+   const {pixels,exposure,...meta}=data.sky;
+   renderer.setSkyRadiance({table:{...meta,copyData:()=>pixels.slice()},exposure});
+   renderer.setLighting(data.lighting);
+   applied=key(active.request);
+  }catch(e){fail(e);return;}
+  pump();
+ }
+ return {
+  request(r){
+   if(disposed||failed)return;
+   // Quantization bounds regeneration while flying; no camera direction key.
+   const heightM=Math.max(0,Math.round(r.heightM/25)*25);
+   desired={minutes:r.minutes,latitude:r.latitude,longitude:r.longitude,heightM};
+   pump();
+  },
+  dispose(){disposed=true;worker?.terminate();worker=null;},
+  get state(){return failed?'failed':busy?'pending':applied?'ready':'idle';}
+ };
+}

@@ -4,7 +4,7 @@ import {OBSERVER_LATITUDE,OBSERVER_LONGITUDE} from './celestial.js';
 import {worldTimeAt} from './world-time.js';
 import {createSolarPathTracks} from './solar-path-guide.js';
 // A single world clock shared by every attached renderer. No DOM or game state.
-export function createWorldEnvironment({latitude=OBSERVER_LATITUDE,longitude=OBSERVER_LONGITUDE}={}){
+export function createWorldEnvironment({latitude=OBSERVER_LATITUDE,longitude=OBSERVER_LONGITUDE,physicalLighting=false}={}){
  function validate(lat,lon){if(!Number.isFinite(lat)||Math.abs(lat)>90||!Number.isFinite(lon)||Math.abs(lon)>180)throw new RangeError('Invalid observer coordinates');}
  validate(latitude,longitude);
  const daylight=createDaylightController(latitude,longitude),renderers=new Set();
@@ -12,7 +12,7 @@ export function createWorldEnvironment({latitude=OBSERVER_LATITUDE,longitude=OBS
  function apply(renderer){daylight.apply(renderer);renderer.setDistantPoints(STAR_FIELD,daylight.getBasis());}
  function applyDisplay(renderer){renderer.setSunHaloGain(sunHalo);renderer.setStarGain(starGain);}
  return {
-  getMinutes:daylight.getMinutes,getLighting:daylight.getLighting,getTime:()=>time,
+  physicalLighting,getObserver:()=>({latitude,longitude}),getMinutes:daylight.getMinutes,getLighting:daylight.getLighting,getTime:()=>time,
   attach(renderer){renderer.setAtmosphereEnabled(true);apply(renderer);applyDisplay(renderer);renderer.setSkyGuideTracks(guides?tracks:[]);renderers.add(renderer);return ()=>renderers.delete(renderer);},
   setMinutes(value){if(!daylight.setMinutes(value))return false;time=worldTimeAt(daylight.getMinutes(),longitude);for(const renderer of renderers)apply(renderer);return true;},
   setStarObserver(lat,lon){validate(lat,lon);if(lat===latitude&&lon===longitude)return false;latitude=lat;longitude=lon;time=worldTimeAt(daylight.getMinutes(),longitude);daylight.setObserver(lat,lon);tracks=createSolarPathTracks(lat,lon);for(const renderer of renderers){apply(renderer);renderer.setSkyGuideTracks(guides?tracks:[]);}return true;},
