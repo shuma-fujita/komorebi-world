@@ -25,7 +25,7 @@ function sessionFor(environment){
 }
 const defaultYield=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
 // Play owns the canvas, camera, actor state and frame loop. World owns map and render resources.
-export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},yieldFrame=defaultYield}={}){
+export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},onPhysicalDiagnostics=()=>{},yieldFrame=defaultYield}={}){
  if(!canvas)throw new TypeError('World requires a canvas');
  let physical=null;
  let forest=null,world=null,renderer=null,facades=null,detach=null,frame=0,disposed=false,busy=false,ready=false,controller=null;
@@ -111,7 +111,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
    renderer=instance;await renderer.initialize({canvas});check();detach=environment.attach(renderer,{physical:Boolean(environment.physicalLighting)});
    if(environment.physicalLighting){
     const owned=renderer;environment.claimPhysical(owned);
-    physical=createPhysicalRenderController(owned,{publishGeometry:g=>environment.publishPhysicalGeometry(owned,g),onFallback:()=>environment.releasePhysical(owned),onError:e=>console.warn('Physical lighting unavailable',e)});
+    physical=createPhysicalRenderController(owned,{publishGeometry:g=>environment.publishPhysicalGeometry(owned,g),onFallback:()=>environment.releasePhysical(owned),onDiagnostics:onPhysicalDiagnostics,onError:e=>console.warn('Physical lighting unavailable',e)});
    }
    if(kind==='forest'){const occluder=skyOccluderFor();renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);forest=createForestScene(createMeshGeometry);ready=true;status('森林生成完了');return {objects:forest.length};}
    facades=createMapFacadeTextureLayer(renderer,{workQueue});ready=true;
