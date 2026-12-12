@@ -31,7 +31,8 @@ function localContext(map,raw,origin){
  }
  return {tile:map.tile,elements};
 }
-function rebuildOne(map,building,origin,enabledGenericLogos=null,remoteLogoOnly=null,coveredRegistryDomains=null,wallShellReadyLogos=null,sharedContext=null,swapPreparation=null){
+// Generic local building regeneration; also used by the remote facade path.
+export function rebuildOne(map,building,origin,enabledGenericLogos=null,remoteLogoOnly=null,coveredRegistryDomains=null,wallShellReadyLogos=null,sharedContext=null,swapPreparation=null){
  const id=keyOf(building);
  const context=sharedContext??measureStartup('logo:swap-context',id,()=>localContext(map,building,origin));
  const result=measureStartup(remoteLogoOnly?'logo:swap-overlay-build':wallShellReadyLogos?'logo:swap-shell-build':'logo:swap-edit-build',id,()=>buildMap(context,{
@@ -55,7 +56,8 @@ function rebuildOne(map,building,origin,enabledGenericLogos=null,remoteLogoOnly=
   roofRemoteOwner:result.roofRemoteOwners?.get(id)??null};
  });
 }
-function removeOriginalTriangles(world,key,createMeshGeometry){
+// Copy-on-write replacement of a building range; shared peer geometry is immutable.
+export function removeOriginalTriangles(world,key,createMeshGeometry){
  const span=world.buildingSlices.get(key);
  if(!span)return;
  const previous=world.meshes[span.meshIndex];

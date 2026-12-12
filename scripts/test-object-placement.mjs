@@ -66,3 +66,12 @@ for(const coordinates of [createMapCoordinates(null),c]){
  assert.equal(pickBuildingAtScreen([building],camera,0,100,200,200),null);
 }
 console.log('Planar and curved map picking PASS');
+
+const {removeOriginalTriangles}=await import('../komorebi3d/maps/remote-logo-geometry.js');
+const mesh=Object.freeze({id:'shared',positions:Object.freeze([1,2,3,4,5,6]),normals:Object.freeze([0,1,0,0,1,0]),colors:Object.freeze([1,1,1,0,0,0])});
+const scene={meshes:[mesh],buildingSlices:new Map([['way/1',{meshIndex:0,start:0,end:3}],['way/2',{meshIndex:0,start:3,end:6}]])};
+removeOriginalTriangles(scene,'way/1',data=>Object.freeze(data));
+assert.deepEqual(scene.meshes[0].positions,[4,5,6]);assert.deepEqual(mesh.positions,[1,2,3,4,5,6]);
+assert.deepEqual(scene.buildingSlices.get('way/2'),{meshIndex:0,start:0,end:3});assert(!scene.buildingSlices.has('way/1'));
+removeOriginalTriangles(scene,'way/2',data=>Object.freeze(data));assert.equal(scene.meshes[0],null);
+console.log('Shared building range replacement PASS');
