@@ -74,3 +74,14 @@ const released=[],snapshots=[];
 const scene=new Function('renderer','facades','createMeshRenderSnapshot','renderMeasured','resize','disposed','ready','frame',view.slice(sceneStart,sceneEnd)+'\nreturn {renderIsolatedScene,clearIsolatedScene};')({releaseGeometry:g=>released.push(g)},{prepare:f=>f,releaseRetired(){}},s=>s,(_r,s,f)=>snapshots.push([s,f]),()=>{},false,true,0);
 const ga={id:'a'},gb={id:'b'};assert(scene.renderIsolatedScene(camera,{geometry:[ga],texturedFaces:[1]}));assert(scene.renderIsolatedScene(camera,{geometry:[gb]}));assert.deepEqual(released,[ga]);assert.equal(snapshots[0][0].objects[0].geometry,ga);scene.clearIsolatedScene();scene.clearIsolatedScene();assert.deepEqual(released,[ga,gb]);
 console.log('Generic isolated scene renderer lifecycle PASS');
+
+const preloadStart=view.indexOf(' function preloadLogo(id){');
+assert(preloadStart>=0);
+const preload=new Function('disposed','ready','logos',view.slice(preloadStart,view.indexOf('\n',preloadStart))+'\nreturn preloadLogo;');
+let preloads=0;const logoStub={preload(id){preloads++;return id==='registry:example:1';}};
+assert.equal(preload(true,true,logoStub)('registry:example:1'),false);
+assert.equal(preload(false,false,logoStub)('registry:example:1'),false);
+assert.equal(preload(false,true,logoStub)('registry:example:1'),true);
+assert.equal(preload(false,true,logoStub)('missing'),false);assert.equal(preloads,2);
+assert(view.includes('environment,preloadLogo,getMapViewState'));
+console.log('Public per-view logo preload lifecycle PASS');

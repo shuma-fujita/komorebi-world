@@ -154,5 +154,6 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   completed=true;return true;
   }finally{finishPerformanceFrame(renderer,sample,completed);}
  }
- return {load,render,environment,getMapViewState,updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
+ function preloadLogo(id){return !disposed&&ready&&logos.preload(id);}
+ return {load,render,environment,preloadLogo,getMapViewState,updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
 }
