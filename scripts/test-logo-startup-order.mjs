@@ -71,7 +71,7 @@ assert(view.includes('renderIsolatedScene,clearIsolatedScene'));
 assert(view.includes('clearIsolatedScene();\n  lastRenderPose=null'));
 const sceneStart=view.indexOf(' const isolatedGeometry=new Set();'),sceneEnd=view.indexOf(' function resize()',sceneStart);
 const released=[],snapshots=[];
-const scene=new Function('renderer','facades','createMeshRenderSnapshot','renderMeasured','resize','disposed','ready','frame',view.slice(sceneStart,sceneEnd)+'\nreturn {renderIsolatedScene,clearIsolatedScene};')({releaseGeometry:g=>released.push(g)},{prepare:f=>f,releaseRetired(){}},s=>s,(_r,s,f)=>snapshots.push([s,f]),()=>{},false,true,0);
+const scene=new Function('renderer','facades','createMeshRenderSnapshot','drawFrame','resize','disposed','ready','frame',view.slice(sceneStart,sceneEnd)+'\nreturn {renderIsolatedScene,clearIsolatedScene};')({releaseGeometry:g=>released.push(g)},{prepare:f=>f,releaseRetired(){}},s=>s,(s,f)=>snapshots.push([s,f]),()=>{},false,true,0);
 const ga={id:'a'},gb={id:'b'};assert(scene.renderIsolatedScene(camera,{geometry:[ga],texturedFaces:[1]}));assert(scene.renderIsolatedScene(camera,{geometry:[gb]}));assert.deepEqual(released,[ga]);assert.equal(snapshots[0][0].objects[0].geometry,ga);scene.clearIsolatedScene();scene.clearIsolatedScene();assert.deepEqual(released,[ga,gb]);
 console.log('Generic isolated scene renderer lifecycle PASS');
 
