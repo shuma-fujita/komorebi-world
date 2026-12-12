@@ -45,6 +45,11 @@ console.log('World local building update view contract PASS');
 
 assert(view.includes('world.labels.push(...(step.batch.labels||[]))'));
 assert(view.includes('selectMapBuilding(world,lastRenderPose,x,y,width,height)'));
+const {registerHooks}=await import('node:module');
+const {pathToFileURL}=await import('node:url');
+const {join}=await import('node:path');
+const enginePrefix='https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@396cc0a8b9ed0c19948e972df481989b8d17b975/';
+registerHooks({resolve(specifier,context,next){if(specifier.startsWith(enginePrefix))return next(pathToFileURL(join(process.cwd(),'.engine-ci',specifier.slice(enginePrefix.length))).href,context);return next(specifier,context);}});
 const {selectMapBuilding}=await import('../komorebi3d/maps/map-building-selection.js');
 const feature={type:'building',osmType:'way',osmId:1,points:[[-2,-2],[2,-2],[2,2],[-2,2]],bounds:[-2,2,-2,2],height:10};
 Object.defineProperty(feature,'previewSource',{value:{id:1}});
