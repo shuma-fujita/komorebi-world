@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {pathToFileURL} from 'node:url';
+import {join} from 'node:path';
+const refs=new Map([['396cc0a8b9ed0c19948e972df481989b8d17b975','.engine-ci'],['5f76b841e3ebc3f6465798570c77acf02ee61e77','.engine-celestial-ci']]);
+registerHooks({resolve(s,c,n){for(const [ref,dir] of refs){const prefix='https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@'+ref+'/';if(s.startsWith(prefix))return n(pathToFileURL(join(process.cwd(),dir,s.slice(prefix.length))).href,c);}return n(s,c);}});
+const {skyOccluderFor}=await import('../komorebi3d/sky-occluder.js');
+const {skyOcclusionState}=await import('../.engine-graphics-ci/engine/graphics/renderer/SkyOcclusion.js');
+const f=skyOccluderFor();
+const a=skyOcclusionState({eye:[0,0,0]},f),b=skyOcclusionState({eye:[0,1000,0]},f);
+assert.ok(Math.abs(a.uOcclusionResidual)<1e-12);
+assert.ok(b.uOcclusionResidual>a.uOcclusionResidual);
+const frame={origin:{x:1,y:2,z:3},east:{x:0,y:1,z:0},up:{x:1,y:0,z:0},south:{x:0,y:0,z:-1}};
+assert.deepEqual(skyOccluderFor({frame}).origin,[1,2,3]);
+assert.deepEqual(skyOccluderFor({frame}).axes,[[0,1,0],[1,0,0],[0,0,-1]]);
+console.log('Sky occluder frame PASS');
