@@ -108,7 +108,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
    if(kind!=='forest')logos.start();
    const instance=await createRenderer(backend,{profile:'mesh',settings:{background:{color:'#c0d6c5'},fog:{enabled:true,mode:'linear',color:'#c0d6c5',start:kind==='forest'?120:1000,end:kind==='forest'?220:2200}}});
    if(disposed){instance.dispose();check();}
-   renderer=instance;await renderer.initialize({canvas});check();detach=environment.attach(renderer);
+   renderer=instance;await renderer.initialize({canvas});check();detach=environment.attach(renderer,{physical:Boolean(environment.physicalLighting)});
    if(environment.physicalLighting){
     const owned=renderer;environment.claimPhysical(owned);
     physical=createPhysicalRenderController(owned,{publishGeometry:g=>environment.publishPhysicalGeometry(owned,g),onFallback:()=>environment.releasePhysical(owned),onError:e=>console.warn('Physical lighting unavailable',e)});

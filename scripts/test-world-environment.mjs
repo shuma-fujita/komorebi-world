@@ -57,3 +57,10 @@ physicalEnv.releasePhysical(p);assert.deepEqual(p.lighting,q.lighting);assert.de
 physicalEnv.claimPhysical(p);detachP();assert.throws(()=>physicalEnv.publishPhysicalGeometry(p,{moon:{},basis:[]}));
 
 assert.equal(physicalEnv.getMoonGain(),200000);
+
+const pure=createWorldEnvironment({physicalLighting:true}),pr=fake();pure.attach(pr,{physical:true});
+assert.equal(pr.lighting,undefined);assert.equal(pure.getLighting(),null);
+pure.setMinutes(120);assert.equal(pr.lighting,undefined);
+pure.publishPhysicalGeometry(pr,{moon:{},basis:[[1,0,0],[0,1,0],[0,0,1]],lighting:{physical:true}});
+assert.deepEqual(pure.getLighting(),{physical:true});
+pure.releasePhysical(pr);assert.ok(pr.lighting.directional.intensity>0);
