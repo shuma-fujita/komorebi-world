@@ -1,9 +1,14 @@
 // Latest-request coalescing. One job in flight; retain the previous complete
 // frame until its replacement is ready. No physics on the render thread.
-export function createPhysicalRenderController(renderer,{makeWorker=()=>new Worker(new URL('./physical-sky-worker.js',import.meta.url),{type:'module'}),onError=console.warn}={}){
+export function createPhysicalRenderController(renderer,{makeWorker=()=>new Worker(new URL('./physical-sky-worker.js',import.meta.url),{type:'module'}),onError=console.warn,publishGeometry=()=>{},onFallback=()=>{}}={}){
  let worker=null,disposed=false,busy=false,desired=null,active=null,applied=null,serial=0,hasTransfer=false,failed=false;
  const key=r=>JSON.stringify(r);
- function fail(error){failed=true;busy=false;worker?.terminate();worker=null;onError(error);}
+ function fail(error){
+  failed=true;busy=false;worker?.terminate();worker=null;
+  try{renderer.setSkyRadiance(null);renderer.setLightTransfer(null);}catch(cleanupError){onError(cleanupError);}
+  finally{onFallback();}
+  onError(error);
+ }
  function pump(){
   if(disposed||failed||busy||!desired||key(desired)===applied)return;
   try{
@@ -26,6 +31,7 @@ export function createPhysicalRenderController(renderer,{makeWorker=()=>new Work
    const {pixels,exposure,...meta}=data.sky;
    renderer.setSkyRadiance({table:{...meta,copyData:()=>pixels.slice()},exposure});
    renderer.setLighting(data.lighting);
+   publishGeometry(data.geometry);
    applied=key(active.request);
   }catch(e){fail(e);return;}
   pump();

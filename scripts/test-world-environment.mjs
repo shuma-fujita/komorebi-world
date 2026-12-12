@@ -45,3 +45,13 @@ env.setMinutes(1);assert.equal(b.sunHalo,0);assert.equal(b.starGain,5);assert.eq
 // Source intensity must not be zero at the reference horizon or at midnight.
 const {daylightAt}=await import('../komorebi3d/daylight.js');
 for(let m=0;m<1440;m+=5)assert.ok(daylightAt(m).directional.intensity>0);
+
+// Physical ownership blocks legacy clock and moon-gain writes, but leaves UI display settings live.
+const physicalEnv=createWorldEnvironment({physicalLighting:true}),p=fake(),q=fake();
+const detachP=physicalEnv.attach(p);physicalEnv.attach(q);physicalEnv.claimPhysical(p);
+const held=p.lighting,heldMoon=p.moon,heldBasis=p.basis;
+physicalEnv.setMinutes(0);assert.equal(p.lighting,held);assert.equal(p.moon,heldMoon);assert.equal(p.basis,heldBasis);assert.notEqual(q.lighting,held);
+physicalEnv.setUniverseSettings({guides:false,sunHalo:0,moonGain:200000,starGain:2});assert.equal(p.lighting,held);assert.equal(p.starGain,2);
+physicalEnv.publishPhysicalGeometry(p,{moon:{test:true},basis:[[1,0,0],[0,1,0],[0,0,1]]});assert.equal(p.moon.test,true);
+physicalEnv.releasePhysical(p);assert.deepEqual(p.lighting,q.lighting);assert.deepEqual(p.moon,q.moon);
+physicalEnv.claimPhysical(p);detachP();assert.throws(()=>physicalEnv.publishPhysicalGeometry(p,{moon:{},basis:[]}));
