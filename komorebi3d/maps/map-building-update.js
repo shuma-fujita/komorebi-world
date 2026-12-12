@@ -21,7 +21,10 @@ export function updateMapElement(world,{type,id,tags,version}={},createMeshGeome
  // Stage CPU collections only on demand; immutable geometry is shared until replaced.
  const next={...old,tags:{...tags},...(version==null?{}:{version})};
  const elements=map.elements.slice();elements[index]=next;
- const staged={...world,sourceMap:{...map,elements},meshes:world.meshes.slice(),
+ // Preserve non-enumerable source metadata across atomic replacement.
+ const sourceMap=Object.defineProperties({},Object.getOwnPropertyDescriptors(map));
+ sourceMap.elements=elements;
+ const staged={...world,sourceMap,meshes:world.meshes.slice(),
   buildingSlices:new Map([...world.buildingSlices].map(([k,v])=>[k,{...v}])),
   liveMeshes:new Map(world.liveMeshes),texturedFaces:world.texturedFaces.slice(),
   mapFeatures:world.mapFeatures.slice(),labels:world.labels.slice(),

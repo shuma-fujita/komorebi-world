@@ -30,12 +30,12 @@ assert.equal(camera.eye[0],1);assert.equal(chart.target[0],4);assert.equal(focus
 assert(view.includes('if(world){lastRenderPose=pose;lastChartCamera=camera;lastFocus=focus;}'));
 console.log('World map view state checks PASS');
 
-assert(view.includes('getMapViewState,updateBuilding,'));
+assert(view.includes('getMapViewState,getElementState,updateBuilding,'));
 const updateStart=view.indexOf(' function updateElement(request){');
 const updateEnd=view.indexOf('\n }',updateStart)+3;
-const update=new Function('world','disposed','busy','updateMapElement','createMeshGeometry','logos',view.slice(updateStart,updateEnd)+'\nreturn updateElement;');
+const update=new Function('world','disposed','busy','updateMapElement','createMeshGeometry','logos','getElementState',view.slice(updateStart,updateEnd)+'\nreturn updateElement;');
 let updates=0,invalidates=0,publishes=0;
-const invoke=(world,disposed=false,busy=false)=>update(world,disposed,busy,()=>{updates++;return {applied:true,buildingKey:'way/1',buildingKeys:['way/1'],genericLogoCandidates:[]};},()=>{}, {invalidate(){invalidates++;},publishBatch(){publishes++;}});
+const invoke=(world,disposed=false,busy=false)=>update(world,disposed,busy,()=>{updates++;return {applied:true,buildingKey:'way/1',buildingKeys:['way/1'],genericLogoCandidates:[]};},()=>{}, {invalidate(){invalidates++;},publishBatch(){publishes++;}},()=>null);
 assert.equal(invoke(map)({source:'old',tileId:'0_0'}).reason,'map-mismatch');
 assert.equal(invoke(map,true)({source:'new',tileId:'0_0'}).reason,'map-not-ready');
 assert.equal(invoke(map,false,true)({source:'new',tileId:'0_0'}).reason,'map-not-ready');
@@ -94,3 +94,9 @@ assert.deepEqual(diag('way/1'),{applied:['registry:a:horizontal'],pending:['Q1']
 assert.equal(makeDiag(true,diagWorld,null)('way/1'),null);
 assert.deepEqual(diag('way/2'),{applied:[],pending:[],faces:['other'],failed:[]});
 console.log('Selected object logo diagnostics PASS');
+
+const elementStart=view.indexOf(' function getElementState('),elementEnd=view.indexOf(' function updateBuilding(',elementStart);
+const elementState=new Function('disposed','world', 'busy',view.slice(elementStart,elementEnd)+'\nreturn getElementState;');
+const sampleMap={mapSource:'new',tileId:'0_0',ready:true,sourceMap:{elements:[{type:'way',id:1,tags:{name:'edited'},version:2}],reviewStorageOriginalTags:new Map([['way/1',{name:'original'}]])}};
+const element=elementState(false,sampleMap,false)('way','1');assert.deepEqual(element,{source:'new',tileId:'0_0',ready:true,tags:{name:'edited'},baseTags:{name:'original'},version:2});element.baseTags.name='changed';assert.equal(sampleMap.sourceMap.reviewStorageOriginalTags.get('way/1').name,'original');
+assert.equal(elementState(false,sampleMap,true)('way',1).ready,false);assert.equal(elementState(true,sampleMap,false)('way',1),null);

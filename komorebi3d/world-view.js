@@ -39,6 +39,15 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
   if(disposed||!world||!lastRenderPose)return null;
   return selectMapBuilding(world,lastRenderPose,x,y,width,height);
  }
+ // Current attributes and original map attributes are returned by value.
+ function getElementState(type,id){
+  if(disposed||!world)return null;
+  const element=world.sourceMap.elements.find(e=>e.type===type&&String(e.id)===String(id));
+  if(!element)return null;
+  const key=type+'/'+id;
+  const original=world.sourceMap.reviewStorageOriginalTags?.get(key);
+  return {source:world.mapSource,tileId:world.tileId,ready:world.ready&&!busy,tags:{...element.tags},baseTags:{...(original??element.tags)},version:element.version??null};
+ }
  function updateBuilding(request){
   if(request?.type!=='way')return {applied:false,reason:'invalid-building'};
   return updateElement(request);
@@ -46,7 +55,13 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
  function updateElement(request){
   if(disposed||busy||!world?.ready)return {applied:false,reason:'map-not-ready'};
   if(request?.source!==world.mapSource||request?.tileId!==world.tileId)return {applied:false,reason:'map-mismatch'};
+  const state=getElementState(request.type,request.id);
   const result=updateMapElement(world,request,createMeshGeometry);
+  if(result.applied&&state){
+   const originals=world.sourceMap.reviewStorageOriginalTags;
+   const key=request.type+'/'+request.id;
+   if(originals&&!originals.has(key))originals.set(key,state.baseTags);
+  }
   if(result.applied){
    logos.invalidate();
    logos.publishBatch({genericLogoCandidates:result.genericLogoCandidates,mapFeatures:[]});
@@ -163,5 +178,5 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   return {applied,pending,faces,failed:[...new Set([...ids,...applied,...pending])].filter(id=>facades?.genericFailure(id))};
  }
  function preloadLogo(id){return !disposed&&ready&&logos.preload(id);}
- return {load,render,environment,preloadLogo,getLogoDiagnostics,getMapViewState,updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
+ return {load,render,environment,preloadLogo,getLogoDiagnostics,getMapViewState,getElementState,updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
 }
