@@ -12,7 +12,7 @@ import {createForestScene} from './forest-scene.js';
 import {createMapGeometrySession,reusableBuilding,publishSharedBatch,shareLiveBuilding} from './maps/map-geometry-session.js';
 import {createMapCoordinates} from './maps/map-coordinates.js?v=wgs84-grid-20261210';
 import {mapObjectRenderPose,mapCameraRenderPose} from './maps/map-render-pose.js';
-import {updateMapBuilding} from './maps/map-building-update.js';
+import {updateMapElement} from './maps/map-building-update.js';
 const sessions=new WeakMap();
 let geometrySerial=0;
 function sessionFor(environment){
@@ -35,14 +35,18 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
    camera:copyCamera(lastRenderPose),chartCamera:copyCamera(lastChartCamera),focus:{...lastFocus}};
  }
  function updateBuilding(request){
+  if(request?.type!=='way')return {applied:false,reason:'invalid-building'};
+  return updateElement(request);
+ }
+ function updateElement(request){
   if(disposed||busy||!world?.ready)return {applied:false,reason:'map-not-ready'};
   if(request?.source!==world.mapSource||request?.tileId!==world.tileId)return {applied:false,reason:'map-mismatch'};
-  const result=updateMapBuilding(world,request,createMeshGeometry);
+  const result=updateMapElement(world,request,createMeshGeometry);
   if(result.applied){
    logos.invalidate();
    logos.publishBatch({genericLogoCandidates:result.genericLogoCandidates,mapFeatures:[]});
   }
-  return {applied:result.applied,...(result.applied?{buildingKey:result.buildingKey}:{reason:result.reason})};
+  return {applied:result.applied,...(result.applied?{buildingKey:result.buildingKey,buildingKeys:result.buildingKeys}:{reason:result.reason})};
  }
  const workQueue=createLogoWorkQueue(work=>requestAnimationFrame(()=>setTimeout(work,0)));
  const status=onStatus;
@@ -131,5 +135,5 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   completed=true;return true;
   }finally{finishPerformanceFrame(renderer,sample,completed);}
  }
- return {load,render,environment,getMapViewState,updateBuilding,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
+ return {load,render,environment,getMapViewState,updateBuilding,updateElement,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
 }

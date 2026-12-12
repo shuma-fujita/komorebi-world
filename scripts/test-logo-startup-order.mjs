@@ -31,14 +31,14 @@ assert(view.includes('if(world){lastRenderPose=pose;lastChartCamera=camera;lastF
 console.log('World map view state checks PASS');
 
 assert(view.includes('getMapViewState,updateBuilding,'));
-const updateStart=view.indexOf(' function updateBuilding(request){');
+const updateStart=view.indexOf(' function updateElement(request){');
 const updateEnd=view.indexOf('\n }',updateStart)+3;
-const update=new Function('world','disposed','busy','updateMapBuilding','createMeshGeometry','logos',view.slice(updateStart,updateEnd)+'\nreturn updateBuilding;');
+const update=new Function('world','disposed','busy','updateMapElement','createMeshGeometry','logos',view.slice(updateStart,updateEnd)+'\nreturn updateElement;');
 let updates=0,invalidates=0,publishes=0;
-const invoke=(world,disposed=false,busy=false)=>update(world,disposed,busy,()=>{updates++;return {applied:true,buildingKey:'way/1',genericLogoCandidates:[]};},()=>{}, {invalidate(){invalidates++;},publishBatch(){publishes++;}});
+const invoke=(world,disposed=false,busy=false)=>update(world,disposed,busy,()=>{updates++;return {applied:true,buildingKey:'way/1',buildingKeys:['way/1'],genericLogoCandidates:[]};},()=>{}, {invalidate(){invalidates++;},publishBatch(){publishes++;}});
 assert.equal(invoke(map)({source:'old',tileId:'0_0'}).reason,'map-mismatch');
 assert.equal(invoke(map,true)({source:'new',tileId:'0_0'}).reason,'map-not-ready');
 assert.equal(invoke(map,false,true)({source:'new',tileId:'0_0'}).reason,'map-not-ready');
-assert.deepEqual(invoke(map)({source:'new',tileId:'0_0'}),{applied:true,buildingKey:'way/1'});
+assert.deepEqual(invoke(map)({source:'new',tileId:'0_0'}),{applied:true,buildingKey:'way/1',buildingKeys:['way/1']});
 assert.deepEqual([updates,invalidates,publishes],[1,1,1]);
 console.log('World local building update view contract PASS');
