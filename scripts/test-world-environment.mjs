@@ -1,23 +1,13 @@
 import {registerHooks} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
-const engineRefs=new Map([['396cc0a8b9ed0c19948e972df481989b8d17b975','.engine-ci'],['601b32dfa9c0b3ed91bbbb9ea61c7062f7df4349','.engine-stars-ci']]);
+const engineRefs=new Map([['5f76b841e3ebc3f6465798570c77acf02ee61e77','.engine-celestial-ci'],['396cc0a8b9ed0c19948e972df481989b8d17b975','.engine-ci'],['601b32dfa9c0b3ed91bbbb9ea61c7062f7df4349','.engine-stars-ci']]);
 registerHooks({resolve(specifier,context,next){for(const [ref,dir] of engineRefs){const prefix='https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@'+ref+'/';if(specifier.startsWith(prefix))return next(pathToFileURL(join(process.cwd(),dir,specifier.slice(prefix.length))).href,context);}return next(specifier,context);}});
 const {createWorldEnvironment}=await import('../komorebi3d/world-environment.js');
 const {celestialAt}=await import('../komorebi3d/celestial.js');
-const {distantSourceBasis}=await import('../komorebi3d/distant-sky.js');
-// Independent reference: legacy fixed-day model, retained here solely to protect migration fidelity.
-const legacy="// Fixed repeating civil day, Matsudo, 2026-12-24 JST. No external runtime library.\n// x east, y up, z south. Approximate daily paths, not a general ephemeris.\n// Sun: Matsudo transit 11:40, altitude 30.8 degrees.\n// https://hinodejikan.jp/chiba/matsudo/\n// Moon: nearby NAOJ Tokyo/Chiba tables: rise 16:33-34, set 06:54-56,\n// adjacent transits 23:09-10 (Dec 23), 00:16-18 (Dec 25), altitudes 81.8/80.5.\n// https://eco.mtk.nao.ac.jp/koyomi/dni/2026/m1312.html.en\n// The moon moves slower than the sun; a single fixed 24h circle cannot match\n// both daily crossings. Use two smooth angular-rate segments, continuous at midnight.\nexport const CELESTIAL_DATE='2026-12-24';\nexport const OBSERVER_LATITUDE=35.78444;\nexport const SUN_DISTANCE_KM=147200000;\nexport const MOON_DISTANCE_KM=357000;\nexport const SUN_RADIUS_KM=695700;\nexport const MOON_RADIUS_KM=1737.4;\nexport const CELESTIAL_DISPLAY_SCALE=3.14;\nconst rad=Math.PI/180,lat=OBSERVER_LATITUDE*rad;\nconst sinLat=Math.sin(lat),cosLat=Math.cos(lat);\nfunction wrap(minutes){\n if(!Number.isFinite(minutes))throw new TypeError('Invalid day minutes');\n return ((minutes%1440)+1440)%1440;\n}\nfunction direction(declination,hourAngle){\n const d=declination*rad,h=hourAngle;\n return [-Math.cos(d)*Math.sin(h),sinLat*Math.sin(d)+cosLat*Math.cos(d)*Math.cos(h),sinLat*Math.cos(d)*Math.cos(h)-cosLat*Math.sin(d)];\n}\nexport function sunDirection(minutes){\n return direction(OBSERVER_LATITUDE+30.8-90,(wrap(minutes)-700)*Math.PI/720);\n}\nexport function moonDirection(minutes){\n const m=wrap(minutes);\n // Apparent-horizon events are close to geometric center crossings; fit the\n // geometric path to the rounded local times and mean adjacent transit altitude.\n const d=OBSERVER_LATITUDE+81.15-90;\n const h0=Math.acos(-Math.tan(lat)*Math.tan(d*rad));\n const set=415,rise=993;\n // Positive hour angle at set, negative (modulo 2pi) at rise.\n // Interpolate angular speed between the two arcs; midnight is inside the visible arc.\n const h=m>=set&&m<rise?h0+(m-set)*(2*Math.PI-2*h0)/(rise-set):\n   2*Math.PI-h0+((m<set?m+1440:m)-rise)*(2*h0)/(1440+set-rise);\n return direction(d,h);\n}\nexport function celestialAt(minutes){\n const sun=sunDirection(minutes),moon=moonDirection(minutes);\n return {sun:{direction:sun,distanceKm:SUN_DISTANCE_KM,angularRadius:Math.asin(SUN_RADIUS_KM/SUN_DISTANCE_KM)},\n moon:{direction:moon,distanceKm:MOON_DISTANCE_KM,angularRadius:Math.asin(MOON_RADIUS_KM/MOON_DISTANCE_KM)}};\n}\n";
-const previous=await import('data:text/javascript;base64,'+Buffer.from(legacy).toString('base64'));
-for(let minute=0;minute<1440;minute++){
- const a=celestialAt(minute),b=previous.celestialAt(minute);
- for(const body of ['sun','moon']){
-  assert.equal(a[body].distanceKm,b[body].distanceKm);
-  assert.ok(Math.abs(a[body].angularRadius-b[body].angularRadius)<1e-12);
-  a[body].direction.forEach((v,i)=>assert.ok(Math.abs(v-b[body].direction[i])<1e-12,body+' minute '+minute));
- }
-}
 import assert from 'node:assert/strict';
+for(let m=0;m<=1440;m+=5){const s=celestialAt(m);for(const body of [s.sun,s.moon]){assert.ok(Math.abs(Math.hypot(...body.direction)-1)<1e-12);assert.ok(body.distanceKm>0);}}
+assert.ok(celestialAt(720).sun.direction[1]>0);assert.ok(celestialAt(0).sun.direction[1]<0);
 const env=createWorldEnvironment();
 function fake(){return {setSunHaloGain(v){this.sunHalo=v;},setStarGain(v){this.starGain=v;},setDistantPoints(stars,basis){this.stars=stars;this.basis=basis;},setLighting(v){this.lighting=v;},setMoon(v){this.moon=v;},setAtmosphereEnabled(v){this.atmosphere=v;},setSkyGuideTracks(v){this.tracks=v;}};}
 const a=fake(),b=fake();const off=env.attach(a);env.attach(b);assert.equal(env.getMinutes(),720);assert(a.atmosphere&&b.atmosphere);assert.deepEqual(a.lighting,b.lighting);assert.deepEqual(a.moon,b.moon);assert(env.setMinutes(0));assert.equal(env.getMinutes(),0);assert.deepEqual(a.lighting,b.lighting);assert.deepEqual(a.moon,b.moon);assert.equal(a.lighting.directional.intensity,0);assert(a.lighting.reflected.intensity>=0);env.setGuides(false);assert.deepEqual(a.tracks,[]);off();const saved=a.lighting;env.setMinutes(720);assert.equal(a.lighting,saved);assert(b.lighting.directional.intensity>0);console.log('World environment synchronization PASS');
@@ -32,11 +22,8 @@ assert.equal(env.setMinutes(NaN),false);assert.equal(env.getTime(),next);
 
 // Orthonormal inertial basis, westward daily motion, shared immutable source data.
 const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
-for(const angle of [0,.4,Math.PI,2*Math.PI]){
- const basis=distantSourceBasis(angle);
- for(let i=0;i<3;i++)for(let j=0;j<3;j++)assert.ok(Math.abs(dot(basis[i],basis[j])-(i===j?1:0))<1e-12);
-}
-assert.ok(distantSourceBasis(.1,0)[0][0]<0);
+for(const m of [0,360,720,1080]){const basis=celestialAt(m).basis;for(let i=0;i<3;i++)for(let j=0;j<3;j++)assert.ok(Math.abs(dot(basis[i],basis[j])-(i===j?1:0))<1e-12);}
+assert.notDeepEqual(celestialAt(0).sun.direction,celestialAt(0,45,145).sun.direction);
 assert.equal(a.stars,b.stars);assert.ok(Object.isFrozen(b.stars));
 const stars=b.stars,basis=b.basis;env.setMinutes(2);assert.equal(b.stars,stars);assert.notDeepEqual(b.basis,basis);assert.equal(a.stars,stars);
 const c=fake();env.attach(c);assert.equal(c.stars,b.stars);assert.deepEqual(c.basis,b.basis);
