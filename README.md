@@ -73,3 +73,5 @@ Step 6: 地図座標と天体固定直交座標を `positionAt` / `chartAt` で�
 旧照明の分離: 時計と月姿勢をcelestial-clock.jsへ分離。物理ビューは初回attachから旧照明を適用せず、Workerの結果でのみ更新。旧照明は互換ビュー・障害時の明示的フォールバックに限定し、必要時だけ計算する。物理モードのgetLightingは最初の結果までnull、以降は最後に公開された物理照明。通常Playは未切替。旧APIの最終削除は実機確認後。
 
 HDR観測者接続準備: 物理フレームに上向き単位反射率Lambert面の未露出RGB白色基準を追加。直接光は既存RGB透過比、間接光は同じSHを使用。Workerから共通格納倍率と白色基準を送信。controllerの任意hdrObserver設定で完全なフレーム適用後にsetHdrObserverを呼ぶ。既定無効、失敗時・dispose時はHDR解除。World View/Play/Builderの有効化は別工程。物理計算の既存Engine固定参照を維持。実機未確認。
+
+World Viewの任意 `hdrObserver:true` を追加。物理照明必須。RendererをEngine 341f350ca85f7cf095bdd1c725d99e82c58b5ec0 に固定し、物理フレーム適用後にHDRを有効化。描画例外時はHDRのみ解除し従来物理描画へ復帰、明示診断を送信。観測状態を250ms間隔で通知。既定無効、実機未検証。

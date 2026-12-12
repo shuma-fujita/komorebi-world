@@ -2,8 +2,8 @@ import {createPhysicalRenderController} from './physical-render-controller.js';
 import {skyOccluderFor} from './sky-occluder.js';
 import {beginPerformanceFrame,markPerformance,renderMeasured,finishPerformanceFrame} from './performance-diagnostics.js';
 import {createMapLogoController} from './maps/map-logo-controller.js';
-import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/graphics/renderer/RendererFactory.js';
-import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/graphics/renderer/MeshRenderSnapshot.js';
+import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@341f350ca85f7cf095bdd1c725d99e82c58b5ec0/engine/graphics/renderer/RendererFactory.js';
+import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@341f350ca85f7cf095bdd1c725d99e82c58b5ec0/engine/graphics/renderer/MeshRenderSnapshot.js';
 import {loadMap} from './maps/map-loader.js';
 import {createMapBuildSteps} from './maps/map-builder.js?v=production-share-3';
 import {createMapFacadeTextureLayer} from './maps/map-facade-textures.js?v=startup-direct-20261207';
@@ -25,9 +25,18 @@ function sessionFor(environment){
 }
 const defaultYield=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
 // Play owns the canvas, camera, actor state and frame loop. World owns map and render resources.
-export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},onPhysicalDiagnostics=()=>{},makePhysicalWorker,yieldFrame=defaultYield}={}){
+export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},onPhysicalDiagnostics=()=>{},makePhysicalWorker,hdrObserver=false,yieldFrame=defaultYield}={}){
+ if(hdrObserver&&!environment.physicalLighting)throw Error('HDR requires physical lighting');
  if(!canvas)throw new TypeError('World requires a canvas');
- let physical=null;
+ let physical=null,hdrError=null,hdrReportAt=-Infinity;
+ function drawFrame(snapshot,surfaces,sample){
+  try{renderMeasured(renderer,snapshot,surfaces,sample);}catch(error){
+   if(!hdrObserver||!renderer.hdrObserver)throw error;
+   hdrError=String(error);renderer.setHdrObserver(null);onPhysicalDiagnostics({hdrOnly:true,hdr:{mode:'error',error:hdrError}});
+   renderMeasured(renderer,snapshot,surfaces,sample);
+  }
+  if(hdrObserver&&performance.now()-hdrReportAt>=250){hdrReportAt=performance.now();const state=renderer.getHdrObserverStatus?.();onPhysicalDiagnostics({hdrOnly:true,hdr:hdrError?{mode:'error',error:hdrError}:state?{mode:'active',...state}:{mode:'pending'}});}
+ }
  let forest=null,world=null,renderer=null,facades=null,detach=null,frame=0,disposed=false,busy=false,ready=false,controller=null;
  const session=sessionFor(environment);let detachMap=null;
  const poseState={x:0,z:0};
@@ -111,7 +120,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
    renderer=instance;await renderer.initialize({canvas});check();detach=environment.attach(renderer,{physical:Boolean(environment.physicalLighting)});
    if(environment.physicalLighting){
     const owned=renderer;environment.claimPhysical(owned);
-    physical=createPhysicalRenderController(owned,{...(makePhysicalWorker?{makeWorker:makePhysicalWorker}:{}),publishGeometry:g=>environment.publishPhysicalGeometry(owned,g),onFallback:()=>environment.releasePhysical(owned),onDiagnostics:onPhysicalDiagnostics,onError:e=>console.warn('Physical lighting unavailable',e)});
+    physical=createPhysicalRenderController(owned,{hdrObserver,...(makePhysicalWorker?{makeWorker:makePhysicalWorker}:{}),publishGeometry:g=>environment.publishPhysicalGeometry(owned,g),onFallback:()=>environment.releasePhysical(owned),onDiagnostics:d=>{if(hdrError)owned.setHdrObserver(null);onPhysicalDiagnostics(d);},onError:e=>console.warn('Physical lighting unavailable',e)});
    }
    if(kind==='forest'){const occluder=skyOccluderFor();renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);forest=createForestScene(createMeshGeometry);ready=true;status('森林生成完了');return {objects:forest.length};}
    facades=createMapFacadeTextureLayer(renderer,{workQueue});ready=true;
@@ -150,7 +159,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   isolatedGeometry.clear();for(const g of retained)isolatedGeometry.add(g);
   resize();
   const snapshot=createMeshRenderSnapshot({frameId:++frame,camera,objects:[...retained].map(g=>({id:g.id,geometry:g,position:[0,0,0],yaw:0,opacity:1,visible:true}))});
-  renderMeasured(renderer,snapshot,facades.prepare(texturedFaces),null);facades.releaseRetired();
+  drawFrame(snapshot,facades.prepare(texturedFaces),null);facades.releaseRetired();
   return true;
  }
  function resize(){const w=canvas.clientWidth*(globalThis.devicePixelRatio||1),h=canvas.clientHeight*(globalThis.devicePixelRatio||1);if(w!==lastWidth||h!==lastHeight){renderer.resize();lastWidth=w;lastHeight=h;}}
@@ -165,7 +174,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   const renderCamera=mapCameraRenderPose(world?.coordinates,camera,focus.x,focus.z);
   const pose={...renderCamera,far:camera.far??(forest?220:MATSUDO_FAR_M),near:camera.near??(forest? .1:matsudoCameraNear(camera,flightAltitude,protectedSphere))};
   if(physical){const observer=environment.getObserver();physical.request({...observer,minutes:environment.getMinutes(),moonGain:environment.getMoonGain(),heightM:Math.max(0,camera.eye[1])});}
-  if(forest){resize();const scene=forest.map(o=>({...o,...forestVisibility(o.name)}));const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...scene,...objects]});if(sample){sample.totalMeshes=scene.length;sample.visibleMeshes=scene.length;sample.excludedMeshes=0;markPerformance(sample,'snapshotMs');}renderMeasured(renderer,snapshot,[],sample);completed=true;return true;}
+  if(forest){resize();const scene=forest.map(o=>({...o,...forestVisibility(o.name)}));const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...scene,...objects]});if(sample){sample.totalMeshes=scene.length;sample.visibleMeshes=scene.length;sample.excludedMeshes=0;markPerformance(sample,'snapshotMs');}drawFrame(snapshot,[],sample);completed=true;return true;}
   try{logos.refresh();}catch(error){console.warn('Optional logo update failed',error);}
   if(sample)markPerformance(sample,'setupMs');
   const visible=visibleGeometry(pose,canvas.clientWidth/Math.max(1,canvas.clientHeight));
@@ -174,7 +183,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   resize();const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...objects.map(item=>mapObjectRenderPose(world?.coordinates,item))]});
   if(sample)markPerformance(sample,'snapshotMs');
   const surfaces=facades.prepare(world?.texturedFaces||[]);if(sample)markPerformance(sample,'facadeMs');
-  renderMeasured(renderer,snapshot,surfaces,sample);facades.releaseRetired();releaseRemovedGeometry();if(sample)markPerformance(sample,'cleanupMs');
+  drawFrame(snapshot,surfaces,sample);facades.releaseRetired();releaseRemovedGeometry();if(sample)markPerformance(sample,'cleanupMs');
   if(world){lastRenderPose=pose;lastChartCamera=camera;lastFocus=focus;}
   completed=true;return true;
   }finally{finishPerformanceFrame(renderer,sample,completed);}
