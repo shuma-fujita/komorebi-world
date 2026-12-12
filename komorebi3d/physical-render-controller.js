@@ -2,8 +2,8 @@
 // frame until its replacement is ready. No physics on the render thread.
 export function createPhysicalRenderController(renderer,{makeWorker=()=>new Worker(new URL('./physical-sky-worker.js',import.meta.url),{type:'module'}),onError=console.warn,publishGeometry=()=>{},onFallback=()=>{},onDiagnostics=()=>{}}={}){
  let worker=null,disposed=false,busy=false,desired=null,active=null,applied=null,serial=0,hasTransfer=false,failed=false;
- let calculated=0,committed=0,lastRequest=null,lastError=null,stage='worker-create';
- const report=()=>onDiagnostics({mode:failed?'legacy-fallback':committed?'physical':'initializing',pending:busy,stage,calculated,committed,lastRequest,lastError});
+ let calculated=0,committed=0,lastRequest=null,lastError=null,energy=null,stage='worker-create';
+ const report=()=>onDiagnostics({mode:failed?'legacy-fallback':committed?'physical':'initializing',pending:busy,stage,calculated,committed,lastRequest,lastError,energy});
  const key=r=>JSON.stringify(r);
  function fail(error){
   failed=true;busy=false;lastError=stage+': '+String(error??'unknown error');worker?.terminate();worker=null;
@@ -25,7 +25,7 @@ export function createPhysicalRenderController(renderer,{makeWorker=()=>new Work
   if(!busy||data.id!==active.id)return;
   busy=false;
   if(data.error){fail(data.error);return;}
-  calculated++;stage='renderer-apply';
+  calculated++;energy=data.diagnostics??null;stage='renderer-apply';
   try{
    // An obsolete result may still be displayed while the newest job runs;
    // never mix the illumination and sky from different requests.

@@ -52,3 +52,10 @@ assert.deepEqual(noMoon.discRadiance,boost.discRadiance);
 assert.deepEqual(noon.discRadiance.sun,night.discRadiance.sun);
 const doubled=createPhysicalEnvironment({exposure:.006}).frameAt({minutes:720});
 for(const body of ['sun','moon'])assert.deepEqual(doubled.discRadiance[body],noon.discRadiance[body].map(v=>v*2));
+
+const audit=noon.diagnose(sky,indirect);
+assert(audit.solarIrradianceWm2>1200&&audit.solarIrradianceWm2<1500);
+assert(audit.solarElevationDeg>0);
+assert(audit.transmission440550680.every(x=>x>=0&&x<=1));
+assert(audit.zenithExposedRgb.every(Number.isFinite));
+console.log('Physical energy audit noon',JSON.stringify(audit));

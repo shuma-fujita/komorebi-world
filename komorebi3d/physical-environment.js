@@ -1,6 +1,6 @@
 import {sphericalSurfaceHit,surfaceReflectedRadiance} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/world/radiation/surface-reflection.js';
 import {createRadiativeMedium} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/world/radiation/radiative-transfer.js';
-import {projectDiffuseIrradiance} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/graphics/renderer/DiffuseIrradiance.js';
+import {projectDiffuseIrradiance,evaluateDiffuseIrradiance} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/graphics/renderer/DiffuseIrradiance.js';
 import {prepareSkyRadiance,sampleSkyRadiance} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/graphics/renderer/PhysicalSky.js';
 import {SOLAR_EMITTER} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/universe/celestial/solar-emission.js';
 import {LUNAR_REFLECTOR} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/universe/celestial/lunar-reflection.js';
@@ -103,7 +103,21 @@ export function createPhysicalEnvironment({exposure=0.003,groundReflectance=0.2}
    }});
    return {coefficients,exposure};
   }
-  return {lighting,discRadiance,bakeSky,bakeIndirect,spectrumForDirection};
+  function diagnose(sky,indirect){
+   const rgb=spectrum=>clipNegativeRgb(xyzToLinearRgb(r.integrator.integrate(spectrum)));
+   const h=Math.min(heightM,r.columnTable.topHeightM),mu=sun.direction[1];
+   const trans=[440,550,680].map(n=>r.columnTable.transmission(h,mu,n*1e-9).transmittance);
+   const direct=rgb(w=>sun.unattenuated(w)*r.columnTable.transmission(h,mu,w).transmittance);
+   const vacuum=toRgb(sun);
+   const sampled=prepareSkyRadiance(sky);
+   const zenith=rgb(spectrumForDirection([0,1,0]));
+   const skyZenith=sampleSkyRadiance(sampled,[0,1,0]);
+   const skySun=sampleSkyRadiance(sampled,sun.direction);
+   const upward=evaluateDiffuseIrradiance(indirect.coefficients,[0,1,0]);
+   const downward=evaluateDiffuseIrradiance(indirect.coefficients,[0,-1,0]);
+   return {exposure,solarLuminosityW:emitter.luminosityW,solarDistanceM:sun.distanceM,solarIrradianceWm2:emitter.luminosityW/(4*Math.PI*sun.distanceM**2),solarElevationDeg:Math.asin(mu)*180/Math.PI,transmission440550680:trans,vacuumRgb:vacuum,directRgb:direct,directExposedRgb:direct.map(x=>x*exposure),lutRatio:r.transfer.table.sample(h,mu).map((x,i)=>x/r.transfer.vacuumRgb[i]),zenithRadianceRgb:zenith,zenithExposedRgb:skyZenith,sunwardExposedRgb:skySun,indirectUpRgb:upward.map(x=>x*exposure/Math.PI),indirectDownRgb:downward.map(x=>x*exposure/Math.PI),discSunRgb:discRadiance.sun};
+  }
+  return {lighting,discRadiance,bakeSky,bakeIndirect,spectrumForDirection,diagnose};
  }
  return {transfer:r.transfer,frameAt};
 }
