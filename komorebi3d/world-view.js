@@ -13,6 +13,7 @@ import {createMapGeometrySession,reusableBuilding,publishSharedBatch,shareLiveBu
 import {createMapCoordinates} from './maps/map-coordinates.js?v=wgs84-grid-20261210';
 import {mapObjectRenderPose,mapCameraRenderPose} from './maps/map-render-pose.js';
 import {updateMapElement} from './maps/map-building-update.js';
+import {selectMapBuilding} from './maps/map-building-selection.js';
 const sessions=new WeakMap();
 let geometrySerial=0;
 function sessionFor(environment){
@@ -33,6 +34,10 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
   const copyCamera=p=>({...p,eye:[...p.eye],target:[...p.target],...(p.up?{up:[...p.up]}:{})});
   return {source:world.mapSource,tileId:world.tileId,ready:world.ready,frameId:frame,
    camera:copyCamera(lastRenderPose),chartCamera:copyCamera(lastChartCamera),focus:{...lastFocus}};
+ }
+ function pickBuildingAt(x,y,width,height){
+  if(disposed||!world||!lastRenderPose)return null;
+  return selectMapBuilding(world,lastRenderPose,x,y,width,height);
  }
  function updateBuilding(request){
   if(request?.type!=='way')return {applied:false,reason:'invalid-building'};
@@ -102,6 +107,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
      world.texturedFaces.push(...(step.batch.texturedFaces||[]));
      // Publish minimap features as each geometry batch arrives, as upstream does.
      world.mapFeatures.push(...(step.batch.mapFeatures||[]));
+     world.labels.push(...(step.batch.labels||[]));
      logos.publishBatch(step.batch);
      status('地図生成 '+step.processed+' / '+step.total);
     }
@@ -135,5 +141,5 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   completed=true;return true;
   }finally{finishPerformanceFrame(renderer,sample,completed);}
  }
- return {load,render,environment,getMapViewState,updateBuilding,updateElement,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
+ return {load,render,environment,getMapViewState,updateBuilding,updateElement,pickBuildingAt,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
 }

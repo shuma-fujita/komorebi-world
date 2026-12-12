@@ -42,3 +42,22 @@ assert.equal(invoke(map,false,true)({source:'new',tileId:'0_0'}).reason,'map-not
 assert.deepEqual(invoke(map)({source:'new',tileId:'0_0'}),{applied:true,buildingKey:'way/1',buildingKeys:['way/1']});
 assert.deepEqual([updates,invalidates,publishes],[1,1,1]);
 console.log('World local building update view contract PASS');
+
+assert(view.includes('world.labels.push(...(step.batch.labels||[]))'));
+assert(view.includes('selectMapBuilding(world,lastRenderPose,x,y,width,height)'));
+const {selectMapBuilding}=await import('../komorebi3d/maps/map-building-selection.js');
+const feature={type:'building',osmType:'way',osmId:1,points:[[-2,-2],[2,-2],[2,2],[-2,2]],bounds:[-2,2,-2,2],height:10};
+Object.defineProperty(feature,'previewSource',{value:{id:1}});
+const other={...feature,osmId:2,points:[[20,20],[24,20],[24,24],[20,24]],bounds:[20,24,20,24]};
+const shop={kind:'poi',osmType:'node',osmId:9,x:0,z:0,name:'店舗',tags:{shop:'yes'}};
+const distant={...shop,osmId:10,x:22,z:22};
+const roof={kind:'building',osmType:'way',osmId:1,name:'対象'};
+const partial={ready:false,mapFeatures:[feature,other],labels:[shop,distant,roof]};
+const cam={eye:[0,5,15],target:[0,5,0],fovDegrees:45,far:100};
+const picked=selectMapBuilding(partial,cam,50,50,100,100);
+assert.equal(picked.key,'way:1');assert.equal(picked.building,feature);assert.equal(picked.building.previewSource.id,1);assert.equal(picked.label,roof);assert.deepEqual(picked.shops,[shop]);assert.equal(picked.complete,false);
+assert.equal(selectMapBuilding(partial,cam,0,0,100,100),null);
+assert.equal(selectMapBuilding(null,cam,50,50,100,100),null);
+assert.equal(selectMapBuilding(partial,null,50,50,100,100),null);
+partial.ready=true;assert.equal(selectMapBuilding(partial,cam,50,50,100,100).complete,true);
+console.log('World on-demand building selection PASS');
