@@ -2,7 +2,7 @@ import {registerHooks} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
-const refs=new Map([['b24b43d9a21ff757f4668384f1fd34f3d86b5cb9','.engine-physical-ci'],['5f76b841e3ebc3f6465798570c77acf02ee61e77','.engine-celestial-ci']]);
+const refs=new Map([['973b8d8351a3ff8e5c430fcbdc148461e1118e31','.engine-physical-ci'],['5f76b841e3ebc3f6465798570c77acf02ee61e77','.engine-celestial-ci']]);
 registerHooks({resolve(specifier,context,next){for(const [ref,dir] of refs){const prefix='https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@'+ref+'/';if(specifier.startsWith(prefix))return next(pathToFileURL(join(process.cwd(),dir,specifier.slice(prefix.length))).href,context);}return next(specifier,context);}});
 const {createPhysicalEnvironment}=await import('../komorebi3d/physical-environment.js');
 const a=createPhysicalEnvironment(),b=createPhysicalEnvironment();
@@ -23,7 +23,7 @@ console.log('Physical world composition PASS');
 
 const indirect=noon.bakeIndirect(sky,{azimuthCount:8,verticalCount:8});
 assert.equal(indirect.coefficients.length,9);assert(indirect.coefficients.flat().every(Number.isFinite));
-const {evaluateDiffuseIrradiance}=await import('https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@b24b43d9a21ff757f4668384f1fd34f3d86b5cb9/engine/graphics/renderer/DiffuseIrradiance.js');
+const {evaluateDiffuseIrradiance}=await import('https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/graphics/renderer/DiffuseIrradiance.js');
 const black=createPhysicalEnvironment({groundReflectance:0}).frameAt({minutes:720});
 const blackIndirect=black.bakeIndirect(sky,{azimuthCount:8,verticalCount:8});
 assert(evaluateDiffuseIrradiance(indirect.coefficients,[0,-1,0])[1]>evaluateDiffuseIrradiance(blackIndirect.coefficients,[0,-1,0])[1]);
@@ -41,3 +41,14 @@ const darkIndirect=noMoon.bakeIndirect(darkSky,{azimuthCount:8,verticalCount:8})
 const brightIndirect=boost.bakeIndirect(brightSky,{azimuthCount:8,verticalCount:8});
 assert(evaluateDiffuseIrradiance(brightIndirect.coefficients,[0,-1,0])[1]>evaluateDiffuseIrradiance(darkIndirect.coefficients,[0,-1,0])[1]);
 assert.throws(()=>a.frameAt({minutes:0,moonGain:-1}));
+
+// Resolved surface radiance, not unresolved flux or game illumination gain.
+for(const frame of [noon,night,noMoon,boost]){
+ assert(frame.discRadiance.sun.every(v=>Number.isFinite(v)&&v>0));
+ assert(frame.discRadiance.moon.every(v=>Number.isFinite(v)&&v>0));
+ assert(frame.discRadiance.sun[1]>frame.discRadiance.moon[1]);
+}
+assert.deepEqual(noMoon.discRadiance,boost.discRadiance);
+assert.deepEqual(noon.discRadiance.sun,night.discRadiance.sun);
+const doubled=createPhysicalEnvironment({exposure:.006}).frameAt({minutes:720});
+for(const body of ['sun','moon'])assert.deepEqual(doubled.discRadiance[body],noon.discRadiance[body].map(v=>v*2));

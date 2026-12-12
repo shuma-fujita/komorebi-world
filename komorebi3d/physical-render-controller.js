@@ -5,7 +5,7 @@ export function createPhysicalRenderController(renderer,{makeWorker=()=>new Work
  const key=r=>JSON.stringify(r);
  function fail(error){
   failed=true;busy=false;worker?.terminate();worker=null;
-  try{renderer.setSkyRadiance(null);renderer.setLightTransfer(null);renderer.setIndirectLight(null);}catch(cleanupError){onError(cleanupError);}
+  try{renderer.setSkyRadiance(null);renderer.setLightTransfer(null);renderer.setIndirectLight(null);renderer.setDiscRadiance(null);}catch(cleanupError){onError(cleanupError);}
   finally{onFallback();}
   onError(error);
  }
@@ -31,6 +31,7 @@ export function createPhysicalRenderController(renderer,{makeWorker=()=>new Work
    const {pixels,exposure,...meta}=data.sky;
    renderer.setSkyRadiance({table:{...meta,copyData:()=>pixels.slice()},exposure});
    renderer.setIndirectLight(data.indirect);
+   renderer.setDiscRadiance(data.discRadiance);
    renderer.setLighting(data.lighting);
    publishGeometry(data.geometry);
    applied=key(active.request);
