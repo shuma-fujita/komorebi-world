@@ -2,11 +2,11 @@
 // frame until its replacement is ready. No physics on the render thread.
 export function createPhysicalRenderController(renderer,{makeWorker=()=>new Worker(new URL('./physical-sky-worker.js',import.meta.url),{type:'module'}),onError=console.warn,publishGeometry=()=>{},onFallback=()=>{},onDiagnostics=()=>{}}={}){
  let worker=null,disposed=false,busy=false,desired=null,active=null,applied=null,serial=0,hasTransfer=false,failed=false;
- let calculated=0,committed=0,lastRequest=null,lastError=null;
- const report=()=>onDiagnostics({mode:failed?'legacy-fallback':committed?'physical':'initializing',pending:busy,calculated,committed,lastRequest,lastError});
+ let calculated=0,committed=0,lastRequest=null,lastError=null,stage='worker-create';
+ const report=()=>onDiagnostics({mode:failed?'legacy-fallback':committed?'physical':'initializing',pending:busy,stage,calculated,committed,lastRequest,lastError});
  const key=r=>JSON.stringify(r);
  function fail(error){
-  failed=true;busy=false;lastError=String(error);worker?.terminate();worker=null;
+  failed=true;busy=false;lastError=stage+': '+String(error??'unknown error');worker?.terminate();worker=null;
   try{renderer.setSkyRadiance(null);renderer.setLightTransfer(null);renderer.setIndirectLight(null);renderer.setDiscRadiance(null);}catch(cleanupError){onError(cleanupError);}
   finally{onFallback();}
   report();onError(error);
@@ -14,16 +14,18 @@ export function createPhysicalRenderController(renderer,{makeWorker=()=>new Work
  function pump(){
   if(disposed||failed||busy||!desired||key(desired)===applied)return;
   try{
-   if(!worker){worker=makeWorker();worker.onmessage=receive;worker.onerror=e=>fail(e.message);}
-   active={id:++serial,request:desired};busy=true;
+   if(!worker){worker=makeWorker();worker.onmessage=receive;worker.onerror=e=>fail(e.message||e.error?.message||('Worker error event ('+(e.type||'error')+'); details unavailable'));worker.onmessageerror=()=>fail('Worker message deserialization failed');}
+   active={id:++serial,request:desired};busy=true;stage=committed?'calculation':'worker-start';
    worker.postMessage({...active,needTransfer:!hasTransfer});report();
   }catch(e){fail(e);}
  }
  function receive({data}){
-  if(disposed||failed||!busy||data.id!==active.id)return;
+  if(disposed||failed)return;
+  if(data.stage){stage=data.stage;if(data.error){fail(data.error);return;}report();return;}
+  if(!busy||data.id!==active.id)return;
   busy=false;
   if(data.error){fail(data.error);return;}
-  calculated++;
+  calculated++;stage='renderer-apply';
   try{
    // An obsolete result may still be displayed while the newest job runs;
    // never mix the illumination and sky from different requests.
@@ -37,7 +39,7 @@ export function createPhysicalRenderController(renderer,{makeWorker=()=>new Work
    renderer.setDiscRadiance(data.discRadiance);
    renderer.setLighting(data.lighting);
    publishGeometry(data.geometry);
-   applied=key(active.request);committed++;lastRequest={...active.request};report();
+   applied=key(active.request);committed++;stage='applied';lastRequest={...active.request};report();
   }catch(e){fail(e);return;}
   pump();
  }

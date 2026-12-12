@@ -4,15 +4,15 @@ const diagnostics=[],sent=[],calls=[],worker={postMessage(x){sent.push(x);},term
 const renderer={setLightTransfer(x){calls.push('transfer');},setSkyRadiance(x){calls.push('sky');},setIndirectLight(x){calls.push('indirect');},setDiscRadiance(x){calls.push('disc');},setLighting(x){calls.push('light');}};
 const c=createPhysicalRenderController(renderer,{makeWorker:()=>worker,onDiagnostics:d=>diagnostics.push(d),publishGeometry:g=>calls.push('geometry'),onError:e=>{throw Error(e);}});
 const request=(minutes,heightM)=>c.request({minutes,heightM,latitude:35,longitude:139});
-request(720,0);request(720,3);assert.equal(sent.length,1);
+request(720,0);worker.onmessage({data:{stage:'module-import'}});assert.equal(diagnostics.at(-1).stage,'module-import');request(720,3);assert.equal(sent.length,1);
 request(721,500);request(722,510);assert.equal(sent.length,1);
 const reply=(i,transfer=false)=>worker.onmessage({data:{id:sent[i].id,lighting:{},indirect:{},discRadiance:{},sky:{width:2,height:2,basis:[],exposure:1,pixels:new Float32Array(16)},...(transfer?{transfer:{width:2,height:2,vacuumRgb:[1,1,1],pixels:new Float32Array(16)}}:{})}});
 reply(0,true);assert.deepEqual(calls,['transfer','sky','indirect','disc','light','geometry']);assert.equal(sent.length,2);assert.equal(sent[1].request.minutes,722);assert.equal(sent[1].request.heightM,500);assert.equal(sent[1].needTransfer,false);
 reply(1);request(722,501);assert.equal(sent.length,2);assert.equal(c.state,'ready');c.request({minutes:722,heightM:501,latitude:35,longitude:139,moonGain:100000});assert.equal(sent.length,3);assert.equal(sent[2].request.moonGain,100000);assert.equal(sent[2].needTransfer,false);reply(2);assert.equal(diagnostics.at(-1).mode,'physical');assert.equal(diagnostics.at(-1).committed,3);assert.equal(diagnostics.at(-1).lastRequest.moonGain,100000);c.dispose();assert(worker.closed);request(723,0);assert.equal(sent.length,3);
 console.log('Physical render scheduling PASS');
 
-const failureCalls=[],badWorker={postMessage(){},terminate(){failureCalls.push('terminate');}};
+const failureDiagnostics=[],failureCalls=[],badWorker={postMessage(){},terminate(){failureCalls.push('terminate');}};
 const badRenderer={setDiscRadiance(v){failureCalls.push(v===null?'clear disc':'disc');},setIndirectLight(v){failureCalls.push(v===null?'clear indirect':'indirect');},setSkyRadiance(v){failureCalls.push(v===null?'clear sky':'sky');},setLightTransfer(v){failureCalls.push(v===null?'clear transfer':'transfer');}};
-const bad=createPhysicalRenderController(badRenderer,{makeWorker:()=>badWorker,onFallback:()=>failureCalls.push('fallback'),onError:()=>failureCalls.push('error')});
-bad.request({minutes:0,heightM:0});badWorker.onerror({message:'test'});
-assert.deepEqual(failureCalls,['terminate','clear sky','clear transfer','clear indirect','clear disc','fallback','error']);assert.equal(bad.state,'failed');
+const bad=createPhysicalRenderController(badRenderer,{makeWorker:()=>badWorker,onDiagnostics:d=>failureDiagnostics.push(d),onFallback:()=>failureCalls.push('fallback'),onError:()=>failureCalls.push('error')});
+bad.request({minutes:0,heightM:0});badWorker.onerror({type:'error'});
+assert.deepEqual(failureCalls,['terminate','clear sky','clear transfer','clear indirect','clear disc','fallback','error']);assert.equal(bad.state,'failed');assert.match(failureDiagnostics.at(-1).lastError,/worker-start: Worker error event/);
