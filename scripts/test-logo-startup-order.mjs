@@ -30,7 +30,10 @@ assert.equal(camera.eye[0],1);assert.equal(chart.target[0],4);assert.equal(focus
 assert(view.includes('if(world){lastRenderPose=pose;lastChartCamera=camera;lastFocus=focus;}'));
 console.log('World map view state checks PASS');
 
-assert(view.includes('getMapViewState,getElementState,updateBuilding,'));
+const publicApi=view.slice(view.lastIndexOf(' return {load,render,environment,'));
+for(const name of ['getMapViewState','getElementState','updateBuilding','updateElement','preloadLogo','getLogoDiagnostics','renderIsolatedScene','clearIsolatedScene']){
+ assert(new RegExp('(?:[,{]\\s*)'+name+'\\s*(?=[:,}])').test(publicApi),`Missing public API: ${name}`);
+}
 const updateStart=view.indexOf(' function updateElement(request){');
 const updateEnd=view.indexOf('\n }',updateStart)+3;
 const update=new Function('world','disposed','busy','updateMapElement','createMeshGeometry','logos','getElementState',view.slice(updateStart,updateEnd)+'\nreturn updateElement;');
@@ -67,7 +70,6 @@ assert.equal(selectMapBuilding(partial,null,50,50,100,100),null);
 partial.ready=true;assert.equal(selectMapBuilding(partial,cam,50,50,100,100).complete,true);
 console.log('World on-demand building selection PASS');
 
-assert(view.includes('renderIsolatedScene,clearIsolatedScene'));
 assert(view.includes('clearIsolatedScene();\n  lastRenderPose=null'));
 const sceneStart=view.indexOf(' const isolatedGeometry=new Set();'),sceneEnd=view.indexOf(' function resize()',sceneStart);
 const released=[],snapshots=[];
@@ -83,7 +85,6 @@ assert.equal(preload(true,true,logoStub)('registry:example:1'),false);
 assert.equal(preload(false,false,logoStub)('registry:example:1'),false);
 assert.equal(preload(false,true,logoStub)('registry:example:1'),true);
 assert.equal(preload(false,true,logoStub)('missing'),false);assert.equal(preloads,2);
-assert(view.includes('environment,preloadLogo,getLogoDiagnostics,getMapViewState'));
 console.log('Public per-view logo preload lifecycle PASS');
 
 const diagStart=view.indexOf(' function getLogoDiagnostics('),diagEnd=view.indexOf(' function preloadLogo(',diagStart);
