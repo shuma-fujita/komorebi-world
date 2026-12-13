@@ -2,8 +2,8 @@ import {createPhysicalRenderController} from './physical-render-controller.js';
 import {skyOccluderFor} from './sky-occluder.js';
 import {beginPerformanceFrame,markPerformance,renderMeasured,finishPerformanceFrame} from './performance-diagnostics.js';
 import {createMapLogoController} from './maps/map-logo-controller.js';
-import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@f28063822632001cb73503cccaefbdb52595138f/engine/graphics/renderer/RendererFactory.js';
-import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@f28063822632001cb73503cccaefbdb52595138f/engine/graphics/renderer/MeshRenderSnapshot.js';
+import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@50da336b0d6eaa83c680c817e9144906cb5b878a/engine/graphics/renderer/RendererFactory.js';
+import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@50da336b0d6eaa83c680c817e9144906cb5b878a/engine/graphics/renderer/MeshRenderSnapshot.js';
 import {loadMap} from './maps/map-loader.js';
 import {createMapBuildSteps} from './maps/map-builder.js?v=production-share-3';
 import {createMapFacadeTextureLayer} from './maps/map-facade-textures.js?v=startup-direct-20261207';
@@ -150,6 +150,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   }catch(error){release();throw error;}finally{busy=false;}
  }
  let lastWidth=-1,lastHeight=-1;
+ let solarCamera=null;
  const isolatedGeometry=new Set();
  function clearIsolatedScene(){for(const g of isolatedGeometry)renderer?.releaseGeometry(g);isolatedGeometry.clear();}
  function renderIsolatedScene(camera,{geometry=[],texturedFaces=[]}={}){
@@ -173,6 +174,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   poseState.x=focus.x;poseState.z=focus.z;
   const renderCamera=mapCameraRenderPose(world?.coordinates,camera,focus.x,focus.z);
   const pose={...renderCamera,far:camera.far??(forest?220:MATSUDO_FAR_M),near:camera.near??(forest? .1:matsudoCameraNear(camera,flightAltitude,protectedSphere))};
+  solarCamera=pose;
   if(physical){const observer=environment.getObserver();physical.request({...observer,minutes:environment.getMinutes(),moonGain:environment.getMoonGain(),heightM:Math.max(0,camera.eye[1])});}
   if(forest){resize();const scene=forest.map(o=>({...o,...forestVisibility(o.name)}));const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...scene,...objects]});if(sample){sample.totalMeshes=scene.length;sample.visibleMeshes=scene.length;sample.excludedMeshes=0;markPerformance(sample,'snapshotMs');}drawFrame(snapshot,[],sample);completed=true;return true;}
   try{logos.refresh();}catch(error){console.warn('Optional logo update failed',error);}
@@ -197,5 +199,5 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   return {applied,pending,faces,failed:[...new Set([...ids,...applied,...pending])].filter(id=>facades?.genericFailure(id))};
  }
  function preloadLogo(id){return !disposed&&ready&&logos.preload(id);}
- return {load,render,environment,preloadLogo,getLogoDiagnostics,getMapViewState,getElementState,updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
+ return {load,render,environment,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,preloadLogo,getLogoDiagnostics,getMapViewState,getElementState,updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
 }

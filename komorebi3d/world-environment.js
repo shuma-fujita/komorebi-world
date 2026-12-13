@@ -12,10 +12,10 @@ export function createWorldEnvironment({latitude=OBSERVER_LATITUDE,longitude=OBS
  let legacyGain=MOONLIGHT_MULTIPLIER,legacyCache=null;
  function legacyLighting(){return legacyCache??=daylightAt(clock.getMinutes(),legacyGain,clock.getState());}
  let publishedLighting=null;
- let guides=true,sunHalo=1,starGain=1,physicalMoonGain=1,time=worldTimeAt(clock.getMinutes(),longitude),tracks=createSolarPathTracks(latitude,longitude);
+ let guides=true,sunHalo=1,sunHaloRadius=4.2,starGain=1,physicalMoonGain=1,time=worldTimeAt(clock.getMinutes(),longitude),tracks=createSolarPathTracks(latitude,longitude);
  const physicalOwners=new Set();
  function apply(renderer){if(physicalOwners.has(renderer))return;renderer.setLighting(legacyLighting());renderer.setMoon(moonAt(clock.getMinutes(),clock.getState()));renderer.setDistantPoints(STAR_FIELD,clock.getState().basis);}
- function applyDisplay(renderer){renderer.setSunHaloGain(sunHalo);renderer.setStarGain(starGain);}
+ function applyDisplay(renderer){renderer.setSunHaloGain(sunHalo);renderer.setSunHaloRadius?.(sunHaloRadius);renderer.setStarGain(starGain);}
  return {
   physicalLighting,getMoonGain:()=>physicalMoonGain,getObserver:()=>({latitude,longitude}),getMinutes:clock.getMinutes,getLighting:()=>physicalLighting?publishedLighting:legacyLighting(),getTime:()=>time,
   claimPhysical(renderer){
@@ -31,10 +31,11 @@ export function createWorldEnvironment({latitude=OBSERVER_LATITUDE,longitude=OBS
   setMinutes(value){if(!clock.setMinutes(value))return false;legacyCache=null;time=worldTimeAt(clock.getMinutes(),longitude);for(const renderer of renderers)apply(renderer);return true;},
   setStarObserver(lat,lon){validate(lat,lon);if(lat===latitude&&lon===longitude)return false;latitude=lat;longitude=lon;time=worldTimeAt(clock.getMinutes(),longitude);clock.setObserver(lat,lon);legacyCache=null;tracks=createSolarPathTracks(lat,lon);for(const renderer of renderers){apply(renderer);renderer.setSkyGuideTracks(guides?tracks:[]);}return true;},
   setUniverseSettings(settings){
-   const {guides:nextGuides,sunHalo:nextSun,moonGain,starGain:nextStar}=settings;
+   const {guides:nextGuides,sunHalo:nextSun,sunHaloRadius:nextRadius=4.2,moonGain,starGain:nextStar}=settings;
    if(typeof nextGuides!=='boolean'||![nextSun,moonGain,nextStar].every(v=>Number.isFinite(v)&&v>=0))throw new TypeError('Invalid universe settings');
-   const guideChanged=nextGuides!==guides,displayChanged=nextSun!==sunHalo||nextStar!==starGain;
-   physicalMoonGain=moonGain;const moonChanged=legacyGain!==moonGain;legacyGain=moonGain;if(moonChanged)legacyCache=null;guides=nextGuides;sunHalo=nextSun;starGain=nextStar;
+   if(!Number.isFinite(nextRadius)||nextRadius<1||nextRadius>8)throw new RangeError('Invalid halo radius');
+   const guideChanged=nextGuides!==guides,displayChanged=nextSun!==sunHalo||nextRadius!==sunHaloRadius||nextStar!==starGain;
+   physicalMoonGain=moonGain;const moonChanged=legacyGain!==moonGain;legacyGain=moonGain;if(moonChanged)legacyCache=null;guides=nextGuides;sunHalo=nextSun;sunHaloRadius=nextRadius;starGain=nextStar;
    for(const renderer of renderers){if(guideChanged)renderer.setSkyGuideTracks(guides?tracks:[]);if(displayChanged)applyDisplay(renderer);if(moonChanged&&!physicalOwners.has(renderer))apply(renderer);}
   },
   setGuides(value){guides=Boolean(value);for(const renderer of renderers)renderer.setSkyGuideTracks(guides?tracks:[]);}
