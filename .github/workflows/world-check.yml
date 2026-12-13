@@ -52,6 +52,7 @@ jobs:
           path: .sp2-world-ci
           persist-credentials: false
       - run: node --experimental-default-type=module scripts/compare-sp2-lighting.mjs
+      - run: node --experimental-default-type=module scripts/research-visible-spectrum.mjs
       - run: node --experimental-default-type=module scripts/test-sky-occluder.mjs
       - run: node --experimental-default-type=module scripts/test-world-environment.mjs
       - run: node --experimental-default-type=module scripts/test-map-build.mjs
