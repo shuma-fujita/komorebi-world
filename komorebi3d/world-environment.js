@@ -5,13 +5,13 @@ import {OBSERVER_LATITUDE,OBSERVER_LONGITUDE} from './celestial.js';
 import {worldTimeAt} from './world-time.js';
 import {createSolarPathTracks} from './solar-path-guide.js';
 // A single world clock shared by every attached renderer. No DOM or game state.
-export function createWorldEnvironment({latitude=OBSERVER_LATITUDE,longitude=OBSERVER_LONGITUDE,physicalLighting=false,skyFusionFrame=null,solarLightColor=null}={}){
+export function createWorldEnvironment({latitude=OBSERVER_LATITUDE,longitude=OBSERVER_LONGITUDE,physicalLighting=false,skyFusionFrame=null,solarLightColor=null,skyAmbient=null}={}){
  function validate(lat,lon){if(!Number.isFinite(lat)||Math.abs(lat)>90||!Number.isFinite(lon)||Math.abs(lon)>180)throw new RangeError('Invalid observer coordinates');}
  validate(latitude,longitude);
  const clock=createCelestialClock(latitude,longitude),renderers=new Set();
  let legacyGain=MOONLIGHT_MULTIPLIER,legacyCache=null;
  const fusionKeys=new WeakMap();
- function legacyLighting(){return legacyCache??=daylightAt(clock.getMinutes(),legacyGain,clock.getState(),solarLightColor);}
+ function legacyLighting(){if(!legacyCache){const lighting=daylightAt(clock.getMinutes(),legacyGain,clock.getState(),solarLightColor);legacyCache=skyAmbient?{...lighting,ambient:skyAmbient(lighting.directional.direction)}:lighting;}return legacyCache;}
  let publishedLighting=null;
  let guides=true,sunHalo=1,sunHaloRadius=4.2,starGain=1,physicalMoonGain=1,time=worldTimeAt(clock.getMinutes(),longitude),tracks=createSolarPathTracks(latitude,longitude);
  const physicalOwners=new Set();
