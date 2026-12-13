@@ -2,8 +2,8 @@ import {createPhysicalRenderController} from './physical-render-controller.js';
 import {skyOccluderFor} from './sky-occluder.js';
 import {beginPerformanceFrame,markPerformance,renderMeasured,finishPerformanceFrame} from './performance-diagnostics.js';
 import {createMapLogoController} from './maps/map-logo-controller.js';
-import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@c333e9fe76490cf83977e67e14d5a196885b97b8/engine/graphics/renderer/RendererFactory.js';
-import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@c333e9fe76490cf83977e67e14d5a196885b97b8/engine/graphics/renderer/MeshRenderSnapshot.js';
+import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@7270ed3144f5e687e8c2713780fdd4704e59d76e/engine/graphics/renderer/RendererFactory.js';
+import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@7270ed3144f5e687e8c2713780fdd4704e59d76e/engine/graphics/renderer/MeshRenderSnapshot.js';
 import {loadMap} from './maps/map-loader.js';
 import {createMapBuildSteps} from './maps/map-builder.js?v=production-share-3';
 import {createMapFacadeTextureLayer} from './maps/map-facade-textures.js?v=startup-direct-20261207';
@@ -25,7 +25,7 @@ function sessionFor(environment){
 }
 const defaultYield=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
 // Play owns the canvas, camera, actor state and frame loop. World owns map and render resources.
-export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},onPhysicalDiagnostics=()=>{},makePhysicalWorker,hdrObserver=false,humanLighting=false,legacyFog=true,sunDiscRadiusDegrees,yieldFrame=defaultYield}={}){
+export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},onPhysicalDiagnostics=()=>{},makePhysicalWorker,hdrObserver=false,humanLighting=false,legacyFog=true,sunDiscRadiusDegrees,rawStarDisplay=false,yieldFrame=defaultYield}={}){
  if(hdrObserver&&!environment.physicalLighting)throw Error('HDR requires physical lighting');
  if(!canvas)throw new TypeError('World requires a canvas');
  let physical=null,hdrError=null,hdrReportAt=-Infinity;
@@ -117,7 +117,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
    if(kind!=='forest')logos.start();
    const instance=await createRenderer(backend,{profile:'mesh',settings:{background:{color:'#c0d6c5'},fog:{enabled:legacyFog,mode:'linear',color:'#c0d6c5',start:kind==='forest'?120:1000,end:kind==='forest'?220:2200}}});
    if(disposed){instance.dispose();check();}
-   renderer=instance;if(sunDiscRadiusDegrees!==undefined)renderer.setSunDiscRadiusDegrees(sunDiscRadiusDegrees);await renderer.initialize({canvas});check();detach=environment.attach(renderer,{physical:Boolean(environment.physicalLighting)});
+   renderer=instance;renderer.setRawStarDisplay(rawStarDisplay);if(sunDiscRadiusDegrees!==undefined)renderer.setSunDiscRadiusDegrees(sunDiscRadiusDegrees);await renderer.initialize({canvas});check();detach=environment.attach(renderer,{physical:Boolean(environment.physicalLighting)});
    if(environment.physicalLighting){
     const owned=renderer;environment.claimPhysical(owned);
     physical=createPhysicalRenderController(owned,{hdrObserver,humanLighting:humanLighting&&backend==='A'&&!hdrObserver,...(makePhysicalWorker?{makeWorker:makePhysicalWorker}:{}),publishGeometry:g=>environment.publishPhysicalGeometry(owned,g),onFallback:()=>environment.releasePhysical(owned),onDiagnostics:d=>{if(hdrError)owned.setHdrObserver(null);onPhysicalDiagnostics(d);},onError:e=>console.warn('Physical lighting unavailable',e)});
