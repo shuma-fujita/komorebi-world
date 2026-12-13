@@ -64,3 +64,9 @@ pure.setMinutes(120);assert.equal(pr.lighting,undefined);
 pure.publishPhysicalGeometry(pr,{moon:{},basis:[[1,0,0],[0,1,0],[0,0,1]],lighting:{physical:true}});
 assert.deepEqual(pure.getLighting(),{physical:true});
 pure.releasePhysical(pr);assert.ok(pr.lighting.directional.intensity>0);
+
+// No artificial ambient floor when the sun is well below the horizon.
+assert.equal(daylightAt(0,0).ambient.intensity,0);
+assert.equal(daylightAt(0,0).reflected.intensity,0);
+assert.ok(daylightAt(720,0).ambient.intensity>0);
+for(let m=0;m<1440;m+=5){const l=daylightAt(m,0);assert.ok(l.ambient.intensity>=0&&l.ambient.intensity<=.60);if(celestialAt(m).sun.direction[1]<=-.20)assert.equal(l.ambient.intensity,0);}

@@ -46,7 +46,8 @@ export function daylightAt(minutes,moonGain=MOONLIGHT_MULTIPLIER,state=celestial
  const warmth=smooth(height/.23);
  return {reflected:moonlightAt(minutes,moonGain,state),ambient:{
   color:color([150,173,220],[255,255,255],skyLight),
-  intensity:mix(.14,.60,skyLight)
+  // Solar-driven diffuse approximation: no light-independent floor.
+  intensity:.60*skyLight
  },directional:{
   color:color([255,155,87],[255,242,223],warmth),
   intensity:.55*transmission,
