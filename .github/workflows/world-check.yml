@@ -42,12 +42,6 @@ jobs:
           ref: 973b8d8351a3ff8e5c430fcbdc148461e1118e31
           path: .engine-physical-ci
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: shuma-fujita/komorebi-engine
-          ref: 9ade9bf2295cec59bae277cad0a4af3c18e9d76a
-          path: .engine-sky-ci
-          persist-credentials: false
       - run: node scripts/check-world.mjs
       - run: node --experimental-default-type=module scripts/test-physical-render-controller.mjs
       - run: node --experimental-default-type=module scripts/test-physical-environment.mjs

@@ -5,8 +5,7 @@ import {join} from 'node:path';
 import assert from 'node:assert/strict';
 const refs=new Map([
  ['973b8d8351a3ff8e5c430fcbdc148461e1118e31','.engine-physical-ci'],
- ['5f76b841e3ebc3f6465798570c77acf02ee61e77','.engine-celestial-ci'],
- ['9ade9bf2295cec59bae277cad0a4af3c18e9d76a','.engine-sky-ci']
+ ['5f76b841e3ebc3f6465798570c77acf02ee61e77','.engine-celestial-ci']
 ]);
 registerHooks({resolve(specifier,context,next){for(const [ref,dir] of refs){const prefix='https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@'+ref+'/';if(specifier.startsWith(prefix))return next(pathToFileURL(join(process.cwd(),dir,specifier.slice(prefix.length))).href,context);}return next(specifier,context);}});
 async function worker(path){
@@ -24,6 +23,13 @@ for(const heightM of [25,500])for(const minutes of [0,720,960,1020]){
  const a=old(request),b=now(request);
  assert.deepEqual(a.lighting,b.lighting);
  assert.deepEqual(a.discRadiance,b.discRadiance);
+ assert.deepEqual(a.sky,b.sky);
+ assert.deepEqual(a.indirect,b.indirect);
+ assert.deepEqual(a.observer,b.observer);
+ assert.deepEqual(a.geometry,b.geometry);
+ const {workerMs:oldMs,...oldDiagnostics}=a.diagnostics;
+ const {workerMs:newMs,...newDiagnostics}=b.diagnostics;
+ assert.deepEqual(oldDiagnostics,newDiagnostics);
  const summarize=p=>({white:p.observer.white,referenceCd:683*.18*Y(p.observer.white),zenith:p.diagnostics.zenithRadianceRgb,indirectUp:p.diagnostics.indirectUpRgb,indirectDown:p.diagnostics.indirectDownRgb,moon:p.lighting.reflected,solarElevation:p.diagnostics.solarElevationDeg});
  console.log('SP2_COMPARE '+JSON.stringify({request,sp2:summarize(a),current:summarize(b),relativeWhite:Y(b.observer.white)/Math.max(Y(a.observer.white),1e-30)}));
 }
