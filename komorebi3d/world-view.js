@@ -2,8 +2,8 @@ import {createPhysicalRenderController} from './physical-render-controller.js';
 import {skyOccluderFor} from './sky-occluder.js';
 import {beginPerformanceFrame,markPerformance,renderMeasured,finishPerformanceFrame} from './performance-diagnostics.js';
 import {createMapLogoController} from './maps/map-logo-controller.js';
-import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@13edd9959b961b93a9acfbc451ecea345dafa491/engine/graphics/renderer/RendererFactory.js';
-import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@13edd9959b961b93a9acfbc451ecea345dafa491/engine/graphics/renderer/MeshRenderSnapshot.js';
+import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@224945e76e5a3aa4fbfc0f6fa23260adf7c3689f/engine/graphics/renderer/RendererFactory.js';
+import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@224945e76e5a3aa4fbfc0f6fa23260adf7c3689f/engine/graphics/renderer/MeshRenderSnapshot.js';
 import {loadMap} from './maps/map-loader.js';
 import {createMapBuildSteps} from './maps/map-builder.js?v=production-share-3';
 import {createMapFacadeTextureLayer} from './maps/map-facade-textures.js?v=startup-direct-20261207';
@@ -25,7 +25,7 @@ function sessionFor(environment){
 }
 const defaultYield=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
 // Play owns the canvas, camera, actor state and frame loop. World owns map and render resources.
-export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},onPhysicalDiagnostics=()=>{},makePhysicalWorker,hdrObserver=false,humanLighting=false,legacyFog=true,disableSkyPale=false,yieldFrame=defaultYield}={}){
+export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},onPhysicalDiagnostics=()=>{},makePhysicalWorker,hdrObserver=false,humanLighting=false,legacyFog=true,disableSkyPale=true,yieldFrame=defaultYield}={}){
  if(hdrObserver&&!environment.physicalLighting)throw Error('HDR requires physical lighting');
  if(!canvas)throw new TypeError('World requires a canvas');
  let physical=null,hdrError=null,hdrReportAt=-Infinity;
