@@ -29,7 +29,7 @@ export function moonlightAt(minutes,multiplier=MOONLIGHT_MULTIPLIER,state=celest
  const ratio=.12*(MOON_RADIUS_KM/moon.distanceKm)**2*(sun.distanceKm/distance)**2;
  return {color:'#ffffff',direction:moon.direction,intensity:Math.min(16,.55*ratio*phaseFactor*transmission*multiplier)};
 }
-export function daylightAt(minutes,moonGain=MOONLIGHT_MULTIPLIER,state=celestialAt(minutes)){
+export function daylightAt(minutes,moonGain=MOONLIGHT_MULTIPLIER,state=celestialAt(minutes),solarLightColor=null){
  const direction=state.sun.direction,height=direction[1];
  // The sun emits in every direction at constant source strength.
  // Approximate atmospheric transmission along its ray, not clock-hour dimming.
@@ -49,7 +49,7 @@ export function daylightAt(minutes,moonGain=MOONLIGHT_MULTIPLIER,state=celestial
   // Solar-driven diffuse approximation: no light-independent floor.
   intensity:.60*skyLight
  },directional:{
-  color:color([255,155,87],[255,242,223],warmth),
+  ...(solarLightColor?{linearRgb:solarLightColor(height)}:{color:color([255,155,87],[255,242,223],warmth)}),
   intensity:.55*transmission,
   direction
  }};

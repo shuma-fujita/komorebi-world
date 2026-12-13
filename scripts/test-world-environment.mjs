@@ -70,3 +70,5 @@ assert.equal(daylightAt(0,0).ambient.intensity,0);
 assert.equal(daylightAt(0,0).reflected.intensity,0);
 assert.ok(daylightAt(720,0).ambient.intensity>0);
 for(let m=0;m<1440;m+=5){const l=daylightAt(m,0);assert.ok(l.ambient.intensity>=0&&l.ambient.intensity<=.60);if(celestialAt(m).sun.direction[1]<=-.20)assert.equal(l.ambient.intensity,0);}
+
+const lutEnv=createWorldEnvironment({solarLightColor:mu=>[1,.5+Math.max(0,mu)*.5,.25]});const lutRenderer=fake();lutEnv.attach(lutRenderer);assert.equal(lutRenderer.lighting.directional.linearRgb[0],1);assert.equal(lutRenderer.lighting.directional.linearRgb[2],.25);assert.equal(lutRenderer.lighting.directional.intensity,daylightAt(720).directional.intensity);lutEnv.setMinutes(0);assert.deepEqual(lutRenderer.lighting.directional.linearRgb,[1,.5,.25]);
