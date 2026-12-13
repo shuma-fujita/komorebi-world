@@ -41,23 +41,24 @@ export function daylightAt(minutes,moonGain=MOONLIGHT_MULTIPLIER,state=celestial
  const noonElevation=Math.asin(noon[1])*180/Math.PI;
  const noonAirMass=1/(noon[1]+.50572*Math.pow(noonElevation+6.07995,-1.6364));
  const transmission=Math.min(1,Math.exp(-.035*(airMass-noonAirMass)));
- // Direct light is not switched off at the reference horizon.
- const skyLight=smooth((height+.20)/.27);
- // Display-oriented approximation, NOT additional incident light or a
- // calibrated human chromatic-adaptation model. Keep ordinary daylight
- // visually near-neutral while retaining a warm low-sun appearance.
- // 2026-12-13: direct use of the solar transmission LUT (Play 10d0eb5)
- // made the city look yellow/late-afternoon-like at 12:00 on device.
- // Restored in Play c65e202. Do not remove this as an artificial light
- // floor: it changes the existing direct light's color, not its intensity.
- // Replace only with a validated common observer/display model that
- // preserves natural daytime appearance and the lightweight render path.
- const daylightNeutralBlend=smooth(height/.23);
- const directSunDisplayColor=color([255,155,87],[255,242,223],daylightNeutralBlend);
+ // Paired daylight appearance approximations for direct and diffuse light.
+ // Neither is a calibrated human chromatic-adaptation model.
+ // Direct sunlight: LUT trial (Play 10d0eb5, 2026-12-13) made noon
+ // look yellow/late-afternoon-like; reverted in c65e202.
+ // Diffuse skylight: raw sky-radiance trial (Play c16009a) made the
+ // daytime city excessively blue; reverted in 0f19c17.
+ // Keep both together until a validated common observer/display model
+ // preserves natural daylight and the lightweight render path.
+ // Direct color adds no light; diffuse intensity is solar-driven and
+ // must remain zero without sunlight (no artificial night floor).
+ const directSunNeutralBlend=smooth(height/.23);
+ const directSunDisplayColor=color([255,155,87],[255,242,223],directSunNeutralBlend);
+ const diffuseSkyNeutralBlend=smooth((height+.20)/.27);
+ const diffuseSkyDisplayColor=color([150,173,220],[255,255,255],diffuseSkyNeutralBlend);
+ const diffuseSkyIntensity=.60*diffuseSkyNeutralBlend;
  return {reflected:moonlightAt(minutes,moonGain,state),ambient:{
-  color:color([150,173,220],[255,255,255],skyLight),
-  // Solar-driven diffuse approximation: no light-independent floor.
-  intensity:.60*skyLight
+  color:diffuseSkyDisplayColor,
+  intensity:diffuseSkyIntensity
  },directional:{
   ...(solarLightColor?{linearRgb:solarLightColor(height)}:{color:directSunDisplayColor}),
   intensity:.55*transmission,
