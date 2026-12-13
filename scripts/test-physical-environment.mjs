@@ -68,5 +68,5 @@ white.white.forEach((v,k)=>assert.ok(Math.abs(v-expected[k]/Math.PI)<1e-8));
 assert.deepEqual(doubled.observerInput(indirect).white,white.white);
 console.log('Observer neutral radiance reference PASS');
 
-assert.equal(sky.table.horizonMu,0);
+assert.ok(sky.table.horizonMu===0);
 assert.ok(high.table.horizonMu<0);
