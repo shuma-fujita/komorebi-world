@@ -2,8 +2,8 @@ import {createPhysicalRenderController} from './physical-render-controller.js';
 import {skyOccluderFor} from './sky-occluder.js';
 import {beginPerformanceFrame,markPerformance,renderMeasured,finishPerformanceFrame} from './performance-diagnostics.js';
 import {createMapLogoController} from './maps/map-logo-controller.js';
-import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@341f350ca85f7cf095bdd1c725d99e82c58b5ec0/engine/graphics/renderer/RendererFactory.js';
-import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@341f350ca85f7cf095bdd1c725d99e82c58b5ec0/engine/graphics/renderer/MeshRenderSnapshot.js';
+import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5cc4b43851874fec77568a2bfcaf1881b857c731/engine/graphics/renderer/RendererFactory.js';
+import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5cc4b43851874fec77568a2bfcaf1881b857c731/engine/graphics/renderer/MeshRenderSnapshot.js';
 import {loadMap} from './maps/map-loader.js';
 import {createMapBuildSteps} from './maps/map-builder.js?v=production-share-3';
 import {createMapFacadeTextureLayer} from './maps/map-facade-textures.js?v=startup-direct-20261207';
@@ -25,7 +25,7 @@ function sessionFor(environment){
 }
 const defaultYield=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
 // Play owns the canvas, camera, actor state and frame loop. World owns map and render resources.
-export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},onPhysicalDiagnostics=()=>{},makePhysicalWorker,hdrObserver=false,yieldFrame=defaultYield}={}){
+export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},onPhysicalDiagnostics=()=>{},makePhysicalWorker,hdrObserver=false,humanLighting=false,yieldFrame=defaultYield}={}){
  if(hdrObserver&&!environment.physicalLighting)throw Error('HDR requires physical lighting');
  if(!canvas)throw new TypeError('World requires a canvas');
  let physical=null,hdrError=null,hdrReportAt=-Infinity;
@@ -120,7 +120,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
    renderer=instance;await renderer.initialize({canvas});check();detach=environment.attach(renderer,{physical:Boolean(environment.physicalLighting)});
    if(environment.physicalLighting){
     const owned=renderer;environment.claimPhysical(owned);
-    physical=createPhysicalRenderController(owned,{hdrObserver,...(makePhysicalWorker?{makeWorker:makePhysicalWorker}:{}),publishGeometry:g=>environment.publishPhysicalGeometry(owned,g),onFallback:()=>environment.releasePhysical(owned),onDiagnostics:d=>{if(hdrError)owned.setHdrObserver(null);onPhysicalDiagnostics(d);},onError:e=>console.warn('Physical lighting unavailable',e)});
+    physical=createPhysicalRenderController(owned,{hdrObserver,humanLighting:humanLighting&&backend==='A'&&!hdrObserver,...(makePhysicalWorker?{makeWorker:makePhysicalWorker}:{}),publishGeometry:g=>environment.publishPhysicalGeometry(owned,g),onFallback:()=>environment.releasePhysical(owned),onDiagnostics:d=>{if(hdrError)owned.setHdrObserver(null);onPhysicalDiagnostics(d);},onError:e=>console.warn('Physical lighting unavailable',e)});
    }
    if(kind==='forest'){const occluder=skyOccluderFor();renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);forest=createForestScene(createMeshGeometry);ready=true;status('森林生成完了');return {objects:forest.length};}
    facades=createMapFacadeTextureLayer(renderer,{workQueue});ready=true;

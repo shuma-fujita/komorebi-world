@@ -25,3 +25,11 @@ const observer={inputExposure:.003,white:[1,2,3]};
 hdrWorker.onmessage({data:{id:hdrSent[0].id,observer,indirect:{exposure:.003},discRadiance:{},lighting:{},sky:{exposure:.003,pixels:new Float32Array(16)}}});
 assert.equal(hdr.state,'ready');assert.deepEqual(hdrCalls.at(-1),['setHdrObserver',observer]);
 hdr.request({minutes:721,heightM:25});hdrWorker.onmessage({data:{id:hdrSent[1].id,observer,indirect:{exposure:.006},sky:{exposure:.003,pixels:new Float32Array(16)}}});assert.equal(hdr.state,'failed');assert.ok(hdrCalls.some(([k,v])=>k==='setHdrObserver'&&v===null));
+
+const humanCalls=[],humanSent=[],humanWorker={postMessage(v){humanSent.push(v)},terminate(){}};
+const humanRenderer=Object.fromEntries(['setLightTransfer','setSkyRadiance','setIndirectLight','setDiscRadiance','setLighting'].map(k=>[k,v=>humanCalls.push([k,v])]));
+const human=createPhysicalRenderController(humanRenderer,{humanLighting:true,makeWorker:()=>humanWorker,onError:()=>{}});
+human.request({minutes:720,heightM:25});
+humanWorker.onmessage({data:{id:humanSent[0].id,observer,indirect:{exposure:.003},discRadiance:{},lighting:{},sky:{exposure:.003,pixels:new Float32Array(16)}}});
+assert.equal(human.state,'ready');assert.deepEqual(humanCalls.find(([k])=>k==='setSkyRadiance')[1].humanWhite,observer.white);
+human.request({minutes:721,heightM:25});humanWorker.onmessage({data:{id:humanSent[1].id,observer,indirect:{exposure:.006},sky:{exposure:.003,pixels:new Float32Array(16)}}});assert.equal(human.state,'failed');

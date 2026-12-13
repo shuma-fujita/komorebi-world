@@ -1,6 +1,6 @@
 // Latest-request coalescing. One job in flight; retain the previous complete
 // frame until its replacement is ready. No physics on the render thread.
-export function createPhysicalRenderController(renderer,{makeWorker=()=>new Worker(new URL('./physical-sky-worker.js',import.meta.url),{type:'module'}),onError=console.warn,publishGeometry=()=>{},onFallback=()=>{},onDiagnostics=()=>{},hdrObserver=false}={}){
+export function createPhysicalRenderController(renderer,{makeWorker=()=>new Worker(new URL('./physical-sky-worker.js',import.meta.url),{type:'module'}),onError=console.warn,publishGeometry=()=>{},onFallback=()=>{},onDiagnostics=()=>{},hdrObserver=false,humanLighting=false}={}){
  let worker=null,disposed=false,busy=false,desired=null,active=null,applied=null,serial=0,hasTransfer=false,failed=false;
  let calculated=0,committed=0,lastRequest=null,lastError=null,energy=null,stage='worker-create';
  const report=()=>onDiagnostics({mode:failed?'legacy-fallback':committed?'physical':'initializing',pending:busy,stage,calculated,committed,lastRequest,lastError,energy});
@@ -34,7 +34,8 @@ export function createPhysicalRenderController(renderer,{makeWorker=()=>new Work
     renderer.setLightTransfer({table:{...meta,copyData:()=>pixels.slice()},vacuumRgb});hasTransfer=true;
    }
    const {pixels,exposure,...meta}=data.sky;
-   renderer.setSkyRadiance({table:{...meta,copyData:()=>pixels.slice()},exposure});
+   if(humanLighting&&(!data.observer||data.observer.inputExposure!==exposure||data.indirect.exposure!==exposure))throw Error('Human physical frame exposure mismatch');
+   renderer.setSkyRadiance({table:{...meta,copyData:()=>pixels.slice()},exposure,...(humanLighting?{humanWhite:data.observer.white}:{})});
    renderer.setIndirectLight(data.indirect);
    renderer.setDiscRadiance(data.discRadiance);
    renderer.setLighting(data.lighting);
