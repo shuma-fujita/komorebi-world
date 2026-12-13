@@ -2,7 +2,7 @@ import {registerHooks} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
-const refs=new Map([['973b8d8351a3ff8e5c430fcbdc148461e1118e31','.engine-physical-ci'],['5f76b841e3ebc3f6465798570c77acf02ee61e77','.engine-celestial-ci']]);
+const refs=new Map([['94f1cb772e7f382b4cb98ccc397029da43278cc2','.engine-spectrum-ci'],['973b8d8351a3ff8e5c430fcbdc148461e1118e31','.engine-physical-ci'],['5f76b841e3ebc3f6465798570c77acf02ee61e77','.engine-celestial-ci']]);
 registerHooks({resolve(specifier,context,next){for(const [ref,dir] of refs){const prefix='https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@'+ref+'/';if(specifier.startsWith(prefix))return next(pathToFileURL(join(process.cwd(),dir,specifier.slice(prefix.length))).href,context);}return next(specifier,context);}});
 const {createPhysicalEnvironment}=await import('../komorebi3d/physical-environment.js');
 const a=createPhysicalEnvironment(),b=createPhysicalEnvironment();

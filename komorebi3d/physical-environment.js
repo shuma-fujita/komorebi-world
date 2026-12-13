@@ -5,7 +5,7 @@ import {prepareSkyRadiance,sampleSkyRadiance} from 'https://cdn.jsdelivr.net/gh/
 import {SOLAR_EMITTER} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/universe/celestial/solar-emission.js';
 import {LUNAR_REFLECTOR} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/universe/celestial/lunar-reflection.js';
 import {spectralLuminosityAt} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/universe/celestial/thermal-emission.js';
-import {EARTH_CLEAR_ATMOSPHERE} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/universe/celestial/earth-atmosphere.js';
+import {EARTH_CLEAR_ATMOSPHERE} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@94f1cb772e7f382b4cb98ccc397029da43278cc2/engine/universe/celestial/earth-atmosphere.js';
 import {WGS84} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/universe/coordinates/earth-wgs84.js';
 import {createColumnDensityTable} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/world/radiation/column-density-table.js';
 import {opticalCoefficientAt} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/world/radiation/medium-properties.js';
@@ -22,7 +22,7 @@ let shared;
 function resources(){
  if(shared)return shared;
  const radiusM=WGS84.semiMajorAxis,medium=EARTH_CLEAR_ATMOSPHERE;
- const integrator=createSpectralIntegrator(),wavelengthsM=integrator.samples.map(s=>s.wavelengthM);
+ const integrator=createSpectralIntegrator({minNm:360,maxNm:830,bands:24}),wavelengthsM=integrator.samples.map(s=>s.wavelengthM);
  const table=createColumnDensityTable({radiusM,medium});
  // Normalize the spectral shape to a fixed reference distance only for
  // numerical conditioning. Per-source irradiance uses the real distance.
