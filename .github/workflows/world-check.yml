@@ -51,6 +51,13 @@ jobs:
       - run: node scripts/check-world.mjs
       - run: node --experimental-default-type=module scripts/test-physical-render-controller.mjs
       - run: node --experimental-default-type=module scripts/test-physical-environment.mjs
+      - uses: actions/checkout@v4
+        with:
+          repository: shuma-fujita/komorebi-world
+          ref: f319fdbc2512d9776c73eb769e4e8f397310a3d4
+          path: .sp2-world-ci
+          persist-credentials: false
+      - run: node --experimental-default-type=module scripts/compare-sp2-lighting.mjs
       - run: node --experimental-default-type=module scripts/test-sky-occluder.mjs
       - run: node --experimental-default-type=module scripts/test-world-environment.mjs
       - run: node --experimental-default-type=module scripts/test-map-build.mjs
