@@ -5,16 +5,17 @@ import {OBSERVER_LATITUDE,OBSERVER_LONGITUDE} from './celestial.js';
 import {worldTimeAt} from './world-time.js';
 import {createSolarPathTracks} from './solar-path-guide.js';
 // A single world clock shared by every attached renderer. No DOM or game state.
-export function createWorldEnvironment({latitude=OBSERVER_LATITUDE,longitude=OBSERVER_LONGITUDE,physicalLighting=false}={}){
+export function createWorldEnvironment({latitude=OBSERVER_LATITUDE,longitude=OBSERVER_LONGITUDE,physicalLighting=false,skyFusionFrame=null}={}){
  function validate(lat,lon){if(!Number.isFinite(lat)||Math.abs(lat)>90||!Number.isFinite(lon)||Math.abs(lon)>180)throw new RangeError('Invalid observer coordinates');}
  validate(latitude,longitude);
  const clock=createCelestialClock(latitude,longitude),renderers=new Set();
  let legacyGain=MOONLIGHT_MULTIPLIER,legacyCache=null;
+ const fusionKeys=new WeakMap();
  function legacyLighting(){return legacyCache??=daylightAt(clock.getMinutes(),legacyGain,clock.getState());}
  let publishedLighting=null;
  let guides=true,sunHalo=1,sunHaloRadius=4.2,starGain=1,physicalMoonGain=1,time=worldTimeAt(clock.getMinutes(),longitude),tracks=createSolarPathTracks(latitude,longitude);
  const physicalOwners=new Set();
- function apply(renderer){if(physicalOwners.has(renderer))return;renderer.setLighting(legacyLighting());renderer.setMoon(moonAt(clock.getMinutes(),clock.getState()));renderer.setDistantPoints(STAR_FIELD,clock.getState().basis);}
+ function apply(renderer){if(physicalOwners.has(renderer))return;const lighting=legacyLighting();renderer.setLighting(lighting);if(skyFusionFrame){const sun=lighting.directional.direction,key=sun.join(',');if(fusionKeys.get(renderer)!==key){renderer.setSkyRadiance(skyFusionFrame(sun));fusionKeys.set(renderer,key);}}renderer.setMoon(moonAt(clock.getMinutes(),clock.getState()));renderer.setDistantPoints(STAR_FIELD,clock.getState().basis);}
  function applyDisplay(renderer){renderer.setSunHaloGain(sunHalo);renderer.setSunHaloRadius?.(sunHaloRadius);renderer.setStarGain(starGain);}
  return {
   physicalLighting,getMoonGain:()=>physicalMoonGain,getObserver:()=>({latitude,longitude}),getMinutes:clock.getMinutes,getLighting:()=>physicalLighting?publishedLighting:legacyLighting(),getTime:()=>time,
