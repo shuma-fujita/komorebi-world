@@ -43,13 +43,23 @@ export function daylightAt(minutes,moonGain=MOONLIGHT_MULTIPLIER,state=celestial
  const transmission=Math.min(1,Math.exp(-.035*(airMass-noonAirMass)));
  // Direct light is not switched off at the reference horizon.
  const skyLight=smooth((height+.20)/.27);
- const warmth=smooth(height/.23);
+ // Display-oriented approximation, NOT additional incident light or a
+ // calibrated human chromatic-adaptation model. Keep ordinary daylight
+ // visually near-neutral while retaining a warm low-sun appearance.
+ // 2026-12-13: direct use of the solar transmission LUT (Play 10d0eb5)
+ // made the city look yellow/late-afternoon-like at 12:00 on device.
+ // Restored in Play c65e202. Do not remove this as an artificial light
+ // floor: it changes the existing direct light's color, not its intensity.
+ // Replace only with a validated common observer/display model that
+ // preserves natural daytime appearance and the lightweight render path.
+ const daylightNeutralBlend=smooth(height/.23);
+ const directSunDisplayColor=color([255,155,87],[255,242,223],daylightNeutralBlend);
  return {reflected:moonlightAt(minutes,moonGain,state),ambient:{
   color:color([150,173,220],[255,255,255],skyLight),
   // Solar-driven diffuse approximation: no light-independent floor.
   intensity:.60*skyLight
  },directional:{
-  ...(solarLightColor?{linearRgb:solarLightColor(height)}:{color:color([255,155,87],[255,242,223],warmth)}),
+  ...(solarLightColor?{linearRgb:solarLightColor(height)}:{color:directSunDisplayColor}),
   intensity:.55*transmission,
   direction
  }};
