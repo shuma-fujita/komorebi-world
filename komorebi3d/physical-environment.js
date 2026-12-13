@@ -1,7 +1,7 @@
 import {sphericalSurfaceHit,surfaceReflectedRadiance} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/world/radiation/surface-reflection.js';
 import {createRadiativeMedium} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/world/radiation/radiative-transfer.js';
 import {projectDiffuseIrradiance,evaluateDiffuseIrradiance} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/graphics/renderer/DiffuseIrradiance.js';
-import {prepareSkyRadiance,sampleSkyRadiance} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/graphics/renderer/PhysicalSky.js';
+import {prepareSkyRadiance,sampleSkyRadiance} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@3f9f3fbfb751b7823bb4fe3b070cd00de7952f85/engine/graphics/renderer/PhysicalSky.js';
 import {SOLAR_EMITTER} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/universe/celestial/solar-emission.js';
 import {LUNAR_REFLECTOR} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/universe/celestial/lunar-reflection.js';
 import {spectralLuminosityAt} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/universe/celestial/thermal-emission.js';
@@ -13,7 +13,7 @@ import {directRadiation,reflectedRadiation} from 'https://cdn.jsdelivr.net/gh/sh
 import {createCachedScattering} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/world/radiation/cached-scattering.js';
 import {createSpectralIntegrator,xyzToLinearRgb,clipNegativeRgb} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/graphics/renderer/SpectralColor.js';
 import {bakeSpectralTransmission} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/graphics/renderer/SpectralTransmission.js';
-import {bakeSkyRadiance} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/graphics/renderer/PhysicalSky.js';
+import {bakeSkyRadiance} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@3f9f3fbfb751b7823bb4fe3b070cd00de7952f85/engine/graphics/renderer/PhysicalSky.js';
 import {radiometricLight} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@973b8d8351a3ff8e5c430fcbdc148461e1118e31/engine/graphics/renderer/RadiometricLight.js';
 import {celestialAt} from './celestial.js';
 // Composition boundary: engines never import one another. Clear atmosphere
@@ -63,7 +63,7 @@ export function createPhysicalEnvironment({exposure=0.003,groundReflectance=0.2}
    return w=>values[r.wavelengthsM.indexOf(w)];
   }
   function bakeSky({width=64,height=32}={}){
-   return {table:bakeSkyRadiance({integrator:r.integrator,spectrumForDirection,width,height}),exposure};
+   return {table:bakeSkyRadiance({integrator:r.integrator,spectrumForDirection,width,height,horizonMu:-Math.sqrt(Math.max(0,1-(r.radiusM/(r.radiusM+heightM))**2))}),exposure};
   }
   // Ground is a homogeneous gray Lambert surface for now. Evaluate
   // incident sky once at the local ground reference; direct incidence
