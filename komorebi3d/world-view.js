@@ -199,5 +199,5 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   return {applied,pending,faces,failed:[...new Set([...ids,...applied,...pending])].filter(id=>facades?.genericFailure(id))};
  }
  function preloadLogo(id){return !disposed&&ready&&logos.preload(id);}
- return {load,render,environment,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,preloadLogo,getLogoDiagnostics,getMapViewState,getElementState,updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
+ return {load,render,environment,preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState,updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
 }
