@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: shuma-fujita/komorebi-engine
-          ref: 32670688bb7a89b30abb0f76566146b65d34232b
+          ref: 017111601ca5a63ab19f97de1f2d9236aa9612ed
           path: .engine-graphics-ci
           persist-credentials: false
       - uses: actions/checkout@v4
