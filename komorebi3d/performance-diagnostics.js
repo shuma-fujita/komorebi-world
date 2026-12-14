@@ -1,6 +1,7 @@
 import {beginGpuTiming,endGpuTiming} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@396cc0a8b9ed0c19948e972df481989b8d17b975/engine/graphics/renderer/RenderPerformance.js';
 // Temporary opt-in capture, outside the game panels. No persistent settings.
-const enabled=typeof document!=='undefined'&&new URLSearchParams(location.search).get('perf')==='1';
+const auto=typeof document!=='undefined'&&new URLSearchParams(location.search).get('visibilityBench')==='1';
+const enabled=typeof document!=='undefined'&&(auto||new URLSearchParams(location.search).get('perf')==='1');
 let capture=null,report=null,button=null,shadowButton=null,shadowMode='full';
 let optimizeRelight=false,relightButton=null;
 const modes=['full','off','volume'];
@@ -79,7 +80,7 @@ function mount(){
  relightButton.onclick=e=>{e.stopPropagation();if(capture||report)return;optimizeRelight=!optimizeRelight;relightButton.textContent=optimizeRelight?'影反映:試験':'影反映:現行';};
  bar.append(shadowButton,relightButton,button);document.body.appendChild(bar);
 }
-if(enabled){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();}
+if(enabled&&!auto){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();}
 export function beginPerformanceFrame(renderer,context){
  if(!enabled||!capture?.active||document.hidden)return null;
  let group=capture.groups.get(renderer);
@@ -116,3 +117,7 @@ export function finishPerformanceFrame(renderer,sample,completed){
  sample.totalDraws=(sample.backgroundDraws??0)+sample.normalDraws+sample.shadowDraws+sample.relightDraws+sample.alphaDraws;
  const group=sample.group;delete sample.group;group.push(sample);
 }
+
+// Programmatic capture for Play's sequential A/B trial; no manual debug controls.
+export function startVisibilityCapture(){if(!auto||capture)throw Error('Capture unavailable');capture={start:performance.now(),groups:new Map(),active:true};}
+export function stopVisibilityCapture(){if(!capture)return [];const current=capture;current.active=false;capture=null;return Array.from(current.groups.values()).filter(s=>s.length).map(summarize);}
