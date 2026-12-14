@@ -355,6 +355,20 @@
         "background": "auto",
         "reversed": false
       }
+    },
+    "松戸郵便局": {
+      "domain": "post.japanpost.jp",
+      "match": [
+        "name"
+      ],
+      "horizontal": {
+        "background": "#CC0000",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
     }
   },
   "stores": {
