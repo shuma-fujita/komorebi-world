@@ -2,8 +2,8 @@ import {createPhysicalRenderController} from './physical-render-controller.js';
 import {skyOccluderFor} from './sky-occluder.js';
 import {beginPerformanceFrame,markPerformance,renderMeasured,finishPerformanceFrame} from './performance-diagnostics.js';
 import {createMapLogoController} from './maps/map-logo-controller.js';
-import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@7270ed3144f5e687e8c2713780fdd4704e59d76e/engine/graphics/renderer/RendererFactory.js';
-import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@7270ed3144f5e687e8c2713780fdd4704e59d76e/engine/graphics/renderer/MeshRenderSnapshot.js';
+import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@057cadb0edf30748a46fbd788f7c2bde0895dc82/engine/graphics/renderer/RendererFactory.js';
+import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@057cadb0edf30748a46fbd788f7c2bde0895dc82/engine/graphics/renderer/MeshRenderSnapshot.js';
 import {loadMap} from './maps/map-loader.js';
 import {createMapBuildSteps} from './maps/map-builder.js?v=production-share-3';
 import {createMapFacadeTextureLayer} from './maps/map-facade-textures.js?v=startup-direct-20261207';
@@ -136,7 +136,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
     if(result.done){world.ready=true;world.mapFeatures=result.value.mapFeatures;world.labels=result.value.labels;status('地図生成完了: '+result.value.counts.buildings+' 建物');return result.value.counts;}
     const step=result.value;
     if(step.type==='batch'){
-     publishSharedBatch(session,world,step.batch,mesh=>createMeshGeometry({id:'world:'+ ++geometrySerial,positions:mesh.positions,normals:mesh.normals,colors:mesh.colors,side:mesh.side}));
+     publishSharedBatch(session,world,step.batch,mesh=>createMeshGeometry({id:'world:'+ ++geometrySerial,positions:mesh.positions,normals:mesh.normals,colors:mesh.colors,side:mesh.side,backOpacity:mesh.backOpacity}));
      world.texturedFaces.push(...(step.batch.texturedFaces||[]));
      // Publish minimap features as each geometry batch arrives, as upstream does.
      world.mapFeatures.push(...(step.batch.mapFeatures||[]));

@@ -1,3 +1,4 @@
+import {GROUND_SURFACE_RENDER} from '../ground-surface.js';
 import {objectPose,placeObjectPoint,placeObjectGeometry} from './object-placement.js';
 import {withStoreFootprintReuse} from '../objects/buildings/store-matching.js?v=dual-tag-store-levels-20261206';
 import {measureStartup} from './startup-profile.js?v=registry-batch-20261207';
@@ -163,7 +164,7 @@ export function* createMapBuildSteps(map,{latitude=35.78444,longitude=139.90061,
 const color=c=>[(c>>16&255)/255,(c>>8&255)/255,(c&255)/255];
 const palette=[0xc9bba8,0x9baeb8,0xb7b0a8,0xdbbfaa,0xabae9e,0xc4a99d];
 function builder(){return {positions:[],normals:[],colors:[]};}
-function groundBuilder(){return {...builder(),side:'front'};}
+function groundBuilder(){return {...builder(),...GROUND_SURFACE_RENDER};}
 function tri(mesh,a,b,c,tint){
  const u=b.map((v,i)=>v-a[i]),v=c.map((w,i)=>w-a[i]);
  const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
@@ -250,7 +251,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
  let genericLogoCandidates=[]; // Defer only unknown-QID signage; normal walls remain.
  let texturedFaces=[]; // UV-mapped facade surfaces live outside the fixed Engine mesh contract.
  const roofRemoteOwners=new Map(); // The one accepted remote facade owning a replaced cap.
- const floor=groundBuilder(),waterAndBanks=builder(),labels=[],mapFeatures=[],poiLabels=[];
+ const floor=groundBuilder(),waterAndBanks=groundBuilder(),labels=[],mapFeatures=[],poiLabels=[];
  const facilityKeys=['shop','amenity','tourism','office','leisure','healthcare'];
  // Step 1: prioritize complete OSM features nearest the helicopter.
  // Step 2: group completed feature geometries for gradual display.
@@ -288,7 +289,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
    for(let i=batchStart;i<=end;i++)completedBatchByIndex[processedIndices[i]]=batch;
   }
   lastLabelIndex=labels.length;lastFeatureIndex=mapFeatures.length;lastPoiIndex=poiLabels.length;
-  buildings=palette.map(builder);roads=builder();walks=builder();rails=builder();parkings=groundBuilder();terrain=groundBuilder();
+  buildings=palette.map(builder);roads=groundBuilder();walks=groundBuilder();rails=groundBuilder();parkings=groundBuilder();terrain=groundBuilder();
   transportMeshes=[];buildingSlices=[];genericLogoCandidates=[];texturedFaces=[];
   batchStart=end+1;
   return batch;
@@ -370,7 +371,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
    // retain the existing clipping against this map's own water polygons.
    const kind=independentSurfaces?terrainKind(e.tags):null;
    if(independentSurfaces&&kind&&kind!=='water'){
-    const mesh=builder();
+    const mesh=groundBuilder();
     paintTerrain(mesh,e,gridXY,HALF,gridTri,waterPolygons);
     if(mesh.positions.length)transportMeshes.push({mesh,key:'terrain:'+e.type+'/'+e.id});
    }else if(!independentSurfaces)paintTerrain(terrain,e,gridXY,HALF,gridTri,waterPolygons);

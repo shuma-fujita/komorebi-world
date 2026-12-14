@@ -50,12 +50,12 @@ for(const generation of ['tiles-2km-geofabrik-previous','tiles-2km-geofabrik']){
    if(step.value.type==='feature'&&step.value.processed%200===0)control={flush:true,playerX:0,playerZ:0};
    if(step.value.type!=='batch')continue;
    const b=step.value.batch;
-   if(b.start===-1){assert.equal(b.meshes[0].side,'front');for(const m of b.meshes.slice(1))assert.equal(m.side,undefined);}
+   if(b.start===-1){for(const m of b.meshes){assert.equal(m.side,'front');assert(m.backOpacity>0&&m.backOpacity<1);}}
    progressiveFeatures.push(...b.mapFeatures);
    for(const feature of b.mapFeatures)assert(Array.isArray(feature.points)&&feature.points.length>=2);
-   for(const m of b.meshes){if(!m.positions.length)continue;const g=createMeshGeometry({id:'test:'+count++,positions:m.positions,normals:m.normals,colors:m.colors,side:m.side});assert.equal(g.side,m.side);if(m.side==='front')for(let i=1;i<m.normals.length;i+=3)assert(m.normals[i]>0,'Ground winding must face upward');vertices+=g.vertexCount;}
+   for(const m of b.meshes){if(!m.positions.length)continue;const g=createMeshGeometry({id:'test:'+count++,positions:m.positions,normals:m.normals,colors:m.colors,side:m.side,backOpacity:m.backOpacity});assert.equal(g.side,m.side);assert.equal(g.backOpacity,m.backOpacity);if(m.side==='front'&&!(b.start===-1&&m!==b.meshes[0]))for(let i=1;i<m.normals.length;i+=3)assert(m.normals[i]>0,'Ground winding must face upward');vertices+=g.vertexCount;}
    for(const s of b.buildingSlices||[]){
-    assert(ids.has(s.osmKey));const m=b.meshes[s.meshIndex];assert(m);
+    assert(ids.has(s.osmKey));const m=b.meshes[s.meshIndex];assert(m);assert.equal(m.backOpacity,undefined,'Buildings must not inherit ground transparency');
     assert(s.start>=0&&s.end>s.start&&s.end<=m.positions.length);
     assert.equal(s.start%9,0);assert.equal(s.end%9,0);
    }

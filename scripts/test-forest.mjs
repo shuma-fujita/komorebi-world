@@ -9,7 +9,7 @@ for(const name of ['ground','roof','cafe-roof','forest-understory','forest-rocks
 assert.equal(new Set(objects.map(o=>o.id)).size,objects.length);
 assert(!objects.some(o=>['avatar','hamster','ghost-helicopter'].includes(o.name)));
 const ground=objects.find(o=>o.name==='ground').geometry;
-assert.equal(ground.side,'front');assert.equal(ground.vertexCount,6);
+assert.equal(ground.side,'front');assert(ground.backOpacity>0&&ground.backOpacity<1);assert.equal(ground.vertexCount,6);
 for(let i=1;i<ground.normals.length;i+=3)assert.equal(ground.normals[i],1);
-assert.equal(tree.geometry.side,undefined);
+assert.equal(tree.geometry.side,undefined);assert.equal(tree.geometry.backOpacity,undefined);assert(objects.filter(o=>o.name!=='ground').every(o=>o.geometry.backOpacity===undefined));
 console.log('Forest geometry PASS: '+objects.length+' objects');
