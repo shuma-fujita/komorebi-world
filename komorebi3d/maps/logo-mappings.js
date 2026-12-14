@@ -1,11 +1,12 @@
 // Public mapping data belongs to Komorebi. No Devkit JS or storage dependency.
 const EMPTY=()=>({version:2,logos:{},stores:{}});
 const DOMAIN=/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-const REPO_API='https://api.github.com/repos/shuma-fujita/komorebi';
+const REPO_API='https://api.github.com/repos/shuma-fujita/komorebi-world';
 const FILE='komorebi3d/maps/logo-mappings.json';
 export const LOGO_PICKER_URL='https://shuma-fujita.github.io/chappy-devkit/logo-registry/index.html';
 export const LOGO_PICKER_ORIGIN=new URL(LOGO_PICKER_URL).origin;
-export const logoMappingUrl=new URL('./logo-mappings.json',import.meta.url).href;
+// Code stays pinned; mutable mapping data always follows World main.
+export const logoMappingUrl='https://raw.githubusercontent.com/shuma-fujita/komorebi-world/main/'+FILE;
 
 export function validLogoDomain(domain){
  return typeof domain==='string'&&domain.length<=253&&DOMAIN.test(domain);
