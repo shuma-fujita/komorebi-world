@@ -1,0 +1,16 @@
+import {registerHooks} from 'node:module';
+import {pathToFileURL} from 'node:url';
+import {join} from 'node:path';
+import assert from 'node:assert/strict';
+const prefix='https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@1d77480632514d0aaf201b623e218d5b29bf04ac/';
+registerHooks({resolve(specifier,context,next){if(specifier.startsWith(prefix))return next(pathToFileURL(join(process.cwd(),'.engine-near-ci',specifier.slice(prefix.length))).href,context);return next(specifier,context);}});
+const {matsudoCameraNear}=await import('../komorebi3d/maps/matsudo-camera-depth.js');
+const pose=h=>({eye:[0,h,20],target:[0,0,0]});
+assert.equal(matsudoCameraNear(pose(5),0),.1);
+assert.ok(matsudoCameraNear(pose(20),0)>.1);
+assert.equal(matsudoCameraNear(pose(80),0),4);
+assert.equal(matsudoCameraNear(pose(80),500),4);
+assert.equal(matsudoCameraNear(pose(500),0),6);
+assert.equal(matsudoCameraNear(pose(-1),0),.1);
+assert.ok(matsudoCameraNear(pose(80),0,{center:[0,79,20],radius:.1,clearance:.1})<1);
+console.log('Camera-height adaptive near plane PASS');
