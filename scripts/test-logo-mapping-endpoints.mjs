@@ -33,3 +33,26 @@ for(const key of ['amenity','amenity=',' =post_office','__proto__=x'])assert.thr
 assert.throws(()=>mapping.parseLogoMappings({version:3,logos:{},stores:{}}));
 assert.throws(()=>mapping.parseLogoMappings({...data,tags:{'amenity=post_office':post}}));
 console.log('Logo v3 tag exact matching, priority, validation and v2 migration PASS');
+
+// Verify a domain that exists only in tags is actually fetched and renderable.
+const registry=await import('../komorebi3d/maps/logo-registry-source.js');
+const tagOnly={version:3,logos:{},stores:{},tags:{'amenity=post_office':{...post,emission:{enabled:true,mode:'logo',color:'original',intensity:1}}}};
+const requests=[];
+globalThis.fetch=async input=>{
+ const url=String(input);requests.push(url);
+ if(url.includes('logo-mappings.json'))return {ok:true,json:async()=>tagOnly};
+ if(url.endsWith('/index.json'))return {ok:true,json:async()=>({brands:[{domain:post.domain}]})};
+ if(url.endsWith('/metadata.json'))return {ok:true,json:async()=>({domain:post.domain,logos:{horizontal:{ext:'svg',width:200,height:60}}})};
+ throw Error('Unexpected request '+url);
+};
+try{
+ const ready=new Promise(resolve=>{const off=registry.subscribeLogoRegistryEntries(domain=>{if(domain===post.domain){off();resolve();}});});
+ const catalog=await registry.loadLogoRegistryCatalog();
+ assert(catalog.maskedDomains.has(post.domain));
+ await Promise.race([ready,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('tag-only metadata not published')),1000);timer.unref();})]);
+ assert(requests.some(url=>url.includes('/logos/'+post.domain+'/metadata.json')));
+ assert.equal(registry.resolveMappedLogoDomain({amenity:'post_office'}),post.domain);
+ assert.equal(registry.resolveMappedLogoDisplay({amenity:'post_office'}).horizontal.background,'#CC0000');
+ assert.equal(registry.registryLogoChoice(post.domain).type,'horizontal');
+ console.log('Tag-only registry catalog and emission coverage PASS');
+}finally{globalThis.fetch=original;}

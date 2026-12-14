@@ -43,7 +43,7 @@ function publishRegistryEntry(domain,entries){
   }
  }
 }
-const domainList=data=>new Set([...Object.values(data.logos),...Object.values(data.stores)].map(entry=>entry.domain));
+const domainList=data=>new Set([...Object.values(data.logos),...Object.values(data.stores),...Object.values(data.tags??{})].map(entry=>entry.domain));
 async function readRegistryIndex(){
  const controller=new AbortController();
  const timer=setTimeout(()=>controller.abort(),6000);
@@ -76,7 +76,7 @@ export function loadLogoRegistryCatalog(){
   const mapped=domainList(mappings),records=new Map();
   const rows=mapped.size?(await readRegistryIndex())
    .filter(row=>row&&validLogoDomain(row.domain)&&mapped.has(row.domain)):[];
-  const maskedDomains=new Set([...Object.values(mappings.logos),...Object.values(mappings.stores)]
+  const maskedDomains=new Set([...Object.values(mappings.logos),...Object.values(mappings.stores),...Object.values(mappings.tags??{})]
    .filter(entry=>entry.emission?.enabled&&entry.emission.mode==='logo'&&entry.emission.intensity>0).map(entry=>entry.domain));
   catalog={mappings,records,maskedDomains};
   // There is no final Promise.all barrier: each result becomes visible and
