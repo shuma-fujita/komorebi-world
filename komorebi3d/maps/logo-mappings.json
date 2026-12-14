@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "logos": {
     "鳥貴族": {
       "domain": "torikizoku.co.jp",
@@ -355,14 +355,13 @@
         "background": "auto",
         "reversed": false
       }
-    },
-    "松戸郵便局": {
-      "domain": "post.japanpost.jp",
-      "match": [
-        "name"
-      ],
+    }
+  },
+  "stores": {
+    "node/11887851453": {
+      "domain": "jp.toridoll.com",
       "horizontal": {
-        "background": "#CC0000",
+        "background": "auto",
         "reversed": false
       },
       "symbol": {
@@ -371,11 +370,11 @@
       }
     }
   },
-  "stores": {
-    "node/11887851453": {
-      "domain": "jp.toridoll.com",
+  "tags": {
+    "amenity=post_office": {
+      "domain": "post.japanpost.jp",
       "horizontal": {
-        "background": "auto",
+        "background": "#CC0000",
         "reversed": false
       },
       "symbol": {
