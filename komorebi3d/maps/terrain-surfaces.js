@@ -11,7 +11,7 @@ export const TERRAIN_STYLES=Object.freeze({
  farmland:Object.freeze({color:0xb5b27c,y:LAND_Y+.08}),
  forest:Object.freeze({color:0x63865c,y:LAND_Y+.12}),
  sand:Object.freeze({color:0xd9c7a0,y:LAND_Y+.16}),
- water:Object.freeze({color:0x6caccb,y:WATER_Y})
+ water:Object.freeze({color:0x72dceb,y:WATER_Y})
 });
 export function terrainKind(tags={}){
  if(tags.area==='no')return null;
