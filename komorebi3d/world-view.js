@@ -2,8 +2,9 @@ import {createPhysicalRenderController} from './physical-render-controller.js';
 import {skyOccluderFor} from './sky-occluder.js';
 import {beginPerformanceFrame,markPerformance,renderMeasured,finishPerformanceFrame} from './performance-diagnostics.js';
 import {createMapLogoController} from './maps/map-logo-controller.js';
-import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@017111601ca5a63ab19f97de1f2d9236aa9612ed/engine/graphics/renderer/RendererFactory.js';
-import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@017111601ca5a63ab19f97de1f2d9236aa9612ed/engine/graphics/renderer/MeshRenderSnapshot.js';
+import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5786e46b7d544fbfe42b3d88ba405d84e97ccac3/engine/graphics/renderer/RendererFactory.js';
+import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5786e46b7d544fbfe42b3d88ba405d84e97ccac3/engine/graphics/renderer/MeshRenderSnapshot.js';
+import {createMeshVisibility} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5786e46b7d544fbfe42b3d88ba405d84e97ccac3/engine/graphics/renderer/MeshVisibility.js';
 import {loadMap} from './maps/map-loader.js';
 import {createMapBuildSteps} from './maps/map-builder.js?v=production-share-3';
 import {createMapFacadeTextureLayer} from './maps/map-facade-textures.js?v=startup-direct-20261207';
@@ -25,7 +26,7 @@ function sessionFor(environment){
 }
 const defaultYield=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
 // Play owns the canvas, camera, actor state and frame loop. World owns map and render resources.
-export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},onPhysicalDiagnostics=()=>{},makePhysicalWorker,hdrObserver=false,humanLighting=false,legacyFog=true,sunDiscRadiusDegrees,rawStarDisplay=false,yieldFrame=defaultYield}={}){
+export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},onPhysicalDiagnostics=()=>{},makePhysicalWorker,hdrObserver=false,humanLighting=false,legacyFog=true,sunDiscRadiusDegrees,rawStarDisplay=false,yieldFrame=defaultYield,visibilityMode='legacy'}={}){
  if(hdrObserver&&!environment.physicalLighting)throw Error('HDR requires physical lighting');
  if(!canvas)throw new TypeError('World requires a canvas');
  let physical=null,hdrError=null,hdrReportAt=-Infinity;
@@ -83,6 +84,7 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
  const workQueue=createLogoWorkQueue(work=>requestAnimationFrame(()=>setTimeout(work,0)));
  const status=onStatus;
  const boundsCache=new WeakMap();
+ const selector=visibilityMode==='fast'?createMeshVisibility():null;
 let uploadedCandidates=new Set();
 function visibleGeometry(pose,aspect){
  const [ex,ey,ez]=pose.eye,dx=pose.target[0]-ex,dy=pose.target[1]-ey,dz=pose.target[2]-ez;
@@ -104,7 +106,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
 
 
  function release(){
-  physical?.dispose();physical=null;
+  selector?.reset();physical?.dispose();physical=null;
   detachMap?.();detachMap=null;detach?.();detach=null;facades?.dispose();facades=null;renderer?.dispose();renderer=null;uploadedCandidates.clear();world=null;forest=null;ready=false;lastRenderPose=null;lastChartCamera=null;lastFocus=null;
  }
  async function load({source='new',tileId='0_0',backend='A',kind='map'}={}){
@@ -168,7 +170,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   if(disposed||!ready||!renderer)return false;
   clearIsolatedScene();
   lastRenderPose=null;lastChartCamera=null;lastFocus=null;
-  const sample=beginPerformanceFrame(renderer,()=>({app:'Play',screen:canvas.parentElement?.id,ready:Boolean(forest||world?.ready),source:world?.mapSource,tile:world?.tileId??'forest',focus,camera,minutes:environment.getMinutes(),pixels:[canvas.width,canvas.height]}));
+  const sample=beginPerformanceFrame(renderer,()=>({app:'Play',visibilityMode,screen:canvas.parentElement?.id,ready:Boolean(forest||world?.ready),source:world?.mapSource,tile:world?.tileId??'forest',focus,camera,minutes:environment.getMinutes(),pixels:[canvas.width,canvas.height]}));
   let completed=false;
   try{
   poseState.x=focus.x;poseState.z=focus.z;
@@ -179,12 +181,21 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   if(forest){resize();const scene=forest.map(o=>({...o,...forestVisibility(o.name)}));const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...scene,...objects]});if(sample){sample.totalMeshes=scene.length;sample.visibleMeshes=scene.length;sample.excludedMeshes=0;markPerformance(sample,'snapshotMs');}drawFrame(snapshot,[],sample);completed=true;return true;}
   try{logos.refresh();}catch(error){console.warn('Optional logo update failed',error);}
   if(sample)markPerformance(sample,'setupMs');
-  const visible=visibleGeometry(pose,canvas.clientWidth/Math.max(1,canvas.clientHeight));
-  const meshes=world?[...world.meshes,...world.liveMeshes.values()].filter(g=>g&&visible(g)).map(g=>({id:g.id,geometry:g,position:[0,0,0],yaw:0,opacity:1,visible:true})):[];
-  if(sample){sample.totalMeshes=(world?.meshes.length??0)+(world?.liveMeshes.size??0);sample.visibleMeshes=meshes.length;sample.excludedMeshes=sample.totalMeshes-meshes.length;markPerformance(sample,'visibilityMs');}
-  resize();const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...objects.map(item=>mapObjectRenderPose(world?.coordinates,item))]});
-  if(sample)markPerformance(sample,'snapshotMs');
-  const surfaces=facades.prepare(world?.texturedFaces||[]);if(sample)markPerformance(sample,'facadeMs');
+  const aspect=canvas.clientWidth/Math.max(1,canvas.clientHeight),visible=visibleGeometry(pose,aspect);
+  const all=world?[...world.meshes,...world.liveMeshes.values()].filter(Boolean):[];
+  const meshes=all.filter(g=>selector||visible(g)).map(g=>({id:g.id,geometry:g,position:[0,0,0],yaw:0,opacity:1,visible:true}));
+  resize();const actors=objects.map(item=>mapObjectRenderPose(world?.coordinates,item));
+  const surfaces=facades.prepare(world?.texturedFaces||[]);
+  let snapshot;
+  if(selector){
+   // Static map and moving actors are both included in the current frame.
+   // Facades stay on the legacy surface path and disable receiver restriction.
+   const input=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...actors]});
+   const selected=selector.select({objects:input.objects,camera:input.camera,aspect,width:canvas.width,height:canvas.height,sources:[renderer.lighting.directional,renderer.lighting.reflected],extraReceivers:surfaces});
+   snapshot=createMeshRenderSnapshot({frameId:input.frameId,camera:pose,objects:selected.objects,shadowObjects:selected.shadowObjects});
+   if(sample){sample.visibilityChecks=selected.checks;sample.visibilityCacheHit=selected.cacheHit;sample.gridCovered=selected.gridCovered;sample.selectedShadow0=selected.shadowObjects[0].length;sample.selectedShadow1=selected.shadowObjects[1].length;}
+  }else snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...actors]});
+  if(sample){sample.totalMeshes=all.length;sample.visibleMeshes=selector?(()=>{const ids=new Set(all.map(g=>g.id));return snapshot.objects.filter(o=>ids.has(o.id)).length;})():meshes.length;sample.excludedMeshes=sample.totalMeshes-sample.visibleMeshes;markPerformance(sample,'visibilityMs');}
   drawFrame(snapshot,surfaces,sample);facades.releaseRetired();releaseRemovedGeometry();if(sample)markPerformance(sample,'cleanupMs');
   if(world){lastRenderPose=pose;lastChartCamera=camera;lastFocus=focus;}
   completed=true;return true;
