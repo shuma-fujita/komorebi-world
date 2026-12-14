@@ -340,6 +340,21 @@
         "lineHeight": 0.3,
         "color": "#0055CC"
       }
+    },
+    "chocoZAP": {
+      "domain": "lp.chocozap.jp",
+      "match": [
+        "brand",
+        "name"
+      ],
+      "horizontal": {
+        "background": "auto",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
     }
   },
   "stores": {
