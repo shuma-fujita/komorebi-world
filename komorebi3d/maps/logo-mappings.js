@@ -1,5 +1,5 @@
 // Read-only World mapping schema, lookup and public data loading. Editing belongs to Builder.
-const EMPTY=()=>({version:2,logos:{},stores:{}});
+const EMPTY=()=>({version:3,logos:{},stores:{},tags:{}});
 const DOMAIN=/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const FILE='komorebi3d/maps/logo-mappings.json';
 // Code stays pinned; mutable mapping data always follows World main.
@@ -93,13 +93,13 @@ function entryFrom(value,store=false){
  if(Object.hasOwn(value,'facade'))entry.facade=parseFacadeLines(value.facade);
  return entry;
 }
-// Read legacy v1 without dropping mappings, but always return canonical v2.
+// Read legacy v1 without dropping mappings, but always return canonical v3.
 // In v1 a brand mapping also matched brand-less POIs with the same name.
 export function parseLogoMappings(value){
- if(!isPlain(value)||![1,2].includes(value.version))
+ if(!isPlain(value)||![1,2,3].includes(value.version))
   throw Error('ロゴ設定JSONのversionが不正です');
  const result=EMPTY();
- if(value.version===2){
+ if(value.version===2||value.version===3){
   if(!isPlain(value.logos)||!isPlain(value.stores))throw Error('ロゴ設定JSONの構造が不正です');
   for(const [key,record] of Object.entries(value.logos)){
    if(!safeKey(key))throw Error('ロゴ設定JSONの登録名が不正です');
@@ -109,6 +109,15 @@ export function parseLogoMappings(value){
    if(!/^(node|way|relation)\/[1-9]\d*$/.test(key))throw Error('ロゴ設定JSONのOSM IDが不正です');
    put(result.stores,key,entryFrom(record,true));
   }
+  if(value.version===3){
+   if(!isPlain(value.tags))throw Error('ロゴ設定JSONのtagsが不正です');
+   for(const [key,record] of Object.entries(value.tags)){
+    const sep=key.indexOf('='),tag=key.slice(0,sep),val=key.slice(sep+1);
+    if(sep<=0||!safeKey(tag)||tag.trim()!==tag||/\s/.test(tag)||!val.trim()||val.trim()!==val)
+     throw Error('ロゴ設定JSONのタグ条件が不正です');
+    put(result.tags,key,entryFrom(record,true));
+   }
+  }else if(Object.hasOwn(value,'tags'))throw Error('タグ紐付けにはversion 3が必要です');
   return result;
  }
  for(const part of ['brands','names','stores']){
@@ -159,14 +168,19 @@ export function resolveLogoMappingEntry(data,item){
   const entry=scope==='store'?data?.stores?.[key]:data?.logos?.[key];
   if(entry&&(scope==='store'||entry.match?.includes(scope)))return entry;
  }
- return null;
+ // Stable priority for multiple tag matches: lexicographically smallest key.
+ // Iterate only this POI's tags, not the mapping catalog.
+ let best=null;
+ for(const [key,value] of Object.entries(item?.tags??{})){
+  if(typeof value!=='string'||key.includes('='))continue;
+  const match=key+'='+value;
+  if(Object.hasOwn(data?.tags??{},match)&&(best===null||match<best))best=match;
+ }
+ return best===null?null:data.tags[best];
 }
-// O(1) key access per POI; no per-store traversal of the logo catalog.
-// Store override > exact brand > exact name only when brand is absent.
+// Store override > exact brand > exact name (brand absent) > exact tag.
 export function resolveLogoMapping(data,item){
- return getLogoMapping(data,item,'store')||
-  getLogoMapping(data,item,'brand')||
-  getLogoMapping(data,item,'name');
+ return resolveLogoMappingEntry(data,item)?.domain??'';
 }
 export async function loadPublicLogoMappings(){
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8000);
