@@ -2,9 +2,9 @@ import {createPhysicalRenderController} from './physical-render-controller.js';
 import {skyOccluderFor} from './sky-occluder.js';
 import {beginPerformanceFrame,markPerformance,renderMeasured,finishPerformanceFrame} from './performance-diagnostics.js';
 import {createMapLogoController} from './maps/map-logo-controller.js';
-import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5786e46b7d544fbfe42b3d88ba405d84e97ccac3/engine/graphics/renderer/RendererFactory.js';
-import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5786e46b7d544fbfe42b3d88ba405d84e97ccac3/engine/graphics/renderer/MeshRenderSnapshot.js';
-import {createMeshVisibility} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@5786e46b7d544fbfe42b3d88ba405d84e97ccac3/engine/graphics/renderer/MeshVisibility.js';
+import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@32670688bb7a89b30abb0f76566146b65d34232b/engine/graphics/renderer/RendererFactory.js';
+import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@32670688bb7a89b30abb0f76566146b65d34232b/engine/graphics/renderer/MeshRenderSnapshot.js';
+import {createMeshVisibility} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@32670688bb7a89b30abb0f76566146b65d34232b/engine/graphics/renderer/MeshVisibility.js';
 import {loadMap} from './maps/map-loader.js';
 import {createMapBuildSteps} from './maps/map-builder.js?v=production-share-3';
 import {createMapFacadeTextureLayer} from './maps/map-facade-textures.js?v=startup-direct-20261207';
@@ -189,11 +189,11 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   let snapshot;
   if(selector){
    // Static map and moving actors are both included in the current frame.
-   // Facades stay on the legacy surface path and disable receiver restriction.
+   // Facades remain on the legacy draw path; their bounds constrain mesh casters.
    const input=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...actors]});
-   const selected=selector.select({objects:input.objects,camera:input.camera,aspect,width:canvas.width,height:canvas.height,sources:[renderer.lighting.directional,renderer.lighting.reflected],extraReceivers:surfaces});
+   const selected=selector.select({objects:input.objects,staticCount:meshes.length,camera:input.camera,aspect,width:canvas.width,height:canvas.height,sources:[renderer.lighting.directional,renderer.lighting.reflected],extraReceivers:surfaces});
    snapshot=createMeshRenderSnapshot({frameId:input.frameId,camera:pose,objects:selected.objects,shadowObjects:selected.shadowObjects});
-   if(sample){sample.visibilityChecks=selected.checks;sample.visibilityCacheHit=selected.cacheHit;sample.gridCovered=selected.gridCovered;sample.selectedShadow0=selected.shadowObjects[0].length;sample.selectedShadow1=selected.shadowObjects[1].length;}
+   if(sample){sample.staticTreeRebuilt=selected.staticRebuilt;sample.dynamicTreeRebuilt=selected.dynamicRebuilt;sample.visibilityChecks=selected.checks;sample.visibilityCacheHit=selected.cacheHit;sample.gridCovered=selected.gridCovered;sample.selectedShadow0=selected.shadowObjects[0].length;sample.selectedShadow1=selected.shadowObjects[1].length;}
   }else snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...actors]});
   if(sample){sample.totalMeshes=all.length;sample.visibleMeshes=selector?(()=>{const ids=new Set(all.map(g=>g.id));return snapshot.objects.filter(o=>ids.has(o.id)).length;})():meshes.length;sample.excludedMeshes=sample.totalMeshes-sample.visibleMeshes;markPerformance(sample,'visibilityMs');}
   drawFrame(snapshot,surfaces,sample);facades.releaseRetired();releaseRemovedGeometry();if(sample)markPerformance(sample,'cleanupMs');
