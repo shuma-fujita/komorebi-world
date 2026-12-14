@@ -74,3 +74,14 @@ for(let m=0;m<1440;m+=5){const l=daylightAt(m,0);assert.ok(l.ambient.intensity>=
 const lutEnv=createWorldEnvironment({solarLightColor:mu=>[1,.5+Math.max(0,mu)*.5,.25]});const lutRenderer=fake();lutEnv.attach(lutRenderer);assert.equal(lutRenderer.lighting.directional.linearRgb[0],1);assert.equal(lutRenderer.lighting.directional.linearRgb[2],.25);assert.equal(lutRenderer.lighting.directional.intensity,daylightAt(720).directional.intensity);lutEnv.setMinutes(0);assert.deepEqual(lutRenderer.lighting.directional.linearRgb,[1,.5,.25]);
 
 const ambientEnv=createWorldEnvironment({skyAmbient:sun=>({linearRgb:[.2,.5,1],intensity:Math.max(0,sun[1])})});const ambientRenderer=fake();ambientEnv.attach(ambientRenderer);assert.deepEqual(ambientRenderer.lighting.ambient.linearRgb,[.2,.5,1]);assert.deepEqual(ambientRenderer.lighting.directional,daylightAt(720).directional);assert.deepEqual(ambientRenderer.lighting.reflected,daylightAt(720).reflected);ambientEnv.setMinutes(0);assert.equal(ambientRenderer.lighting.ambient.intensity,0);
+
+// Both guides are closed, contain the actual sightline and preserve declination.
+const guideEnv=createWorldEnvironment(),guideRenderer=fake();guideEnv.attach(guideRenderer);
+for(const minute of [0,360,720,1080,1439]){
+ guideEnv.setMinutes(minute);const state=celestialAt(minute);
+ for(const [i,body] of [state.sun,state.moon].entries()){
+  const arcs=guideRenderer.tracks[i].arcs;assert.equal(arcs.length,1);
+  const points=arcs[0];assert.deepEqual(points[0],body.direction);assert.deepEqual(points.at(-1),points[0]);
+  for(const p of points){assert.ok(Math.abs(Math.hypot(...p)-1)<1e-10);assert.ok(Math.abs(dot(p,state.basis[1])-dot(body.direction,state.basis[1]))<1e-10);}
+ }
+}
