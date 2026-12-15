@@ -354,6 +354,12 @@
       "symbol": {
         "background": "auto",
         "reversed": false
+      },
+      "emission": {
+        "enabled": true,
+        "mode": "logo",
+        "color": "original",
+        "intensity": 1.5
       }
     }
   },
