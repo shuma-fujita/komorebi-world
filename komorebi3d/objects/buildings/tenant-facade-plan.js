@@ -114,3 +114,30 @@ export function tenantRoofParts(plan,height,acceptedKeys=[]){
  }
  return {owned,plain};
 }
+
+// A building cap is partitioned once, from final top-height occupancy.
+// A material claim identifies the tenant and image source; the same decision
+// is used for initial generation, candidate geometry and accepted shell.
+export function planBuildingRoof(polygon,height,plan,claims=[]){
+ const topClaims=claims.filter(c=>Math.abs(c.top-height)<1e-6);
+ const shared=plan?.sharedFloors.find(f=>Math.abs(f.top-height)<1e-6);
+ const plain=[],owned=[];
+ if(shared){
+  if(!shared.ok)return {plain:[polygon],owned};
+  plain.push(...shared.unassigned);
+  for(const region of shared.regions){
+   const claim=topClaims.find(c=>c.tenantKey===region.key);
+   if(claim)owned.push({key:region.key,claim,pieces:region.pieces});
+   else plain.push(...region.pieces);
+  }
+ }else{
+  const exclusive=plan?.exclusiveFloors?.find(f=>Math.abs(f.top-height)<1e-6&&f.keys.length===1);
+  // Unsplit legacy claims have no tenant key. A scoped claim can own the
+  // entire roof only if the top floor actually belongs to that tenant.
+  const claim=topClaims.find(c=>!c.tenantKey||exclusive?.keys[0]===c.tenantKey);
+  if(claim)owned.push({key:exclusive?.keys[0]??null,claim,pieces:[polygon]});
+  else plain.push(polygon);
+ }
+ return {plain,owned};
+}
+export function roofMaterialKey(claim){return JSON.stringify([claim.tenantKey??null,claim.remoteLogoId??null]);}

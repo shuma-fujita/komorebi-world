@@ -51,10 +51,10 @@ export function rebuildOne(map,building,origin,enabledGenericLogos=null,remoteLo
   return {data:{positions:m.positions.slice(slice.start,slice.end),
    normals:m.normals.slice(slice.start,slice.end),
    colors:m.colors.slice(slice.start,slice.end)},feature,label,texturedFaces,genericLogoCandidates,
-   roofRemoteOwner:result.roofRemoteOwners?.get(id)??null};
+   roofMaterialOwners:result.roofMaterialOwners?.get(id)??[]};
  }
  return {data:null,feature,label,texturedFaces,genericLogoCandidates,
-  roofRemoteOwner:result.roofRemoteOwners?.get(id)??null};
+  roofMaterialOwners:result.roofMaterialOwners?.get(id)??[]};
  });
 }
 // Copy-on-write replacement of a building range; shared peer geometry is immutable.
@@ -98,7 +98,7 @@ export function refreshRemoteLogoBuilding(world,id,ids,createMeshGeometry){
   world.sourceMap,building,origin,null,candidate,coveredDomains,null,context,swapPreparation,world.tenantFacades);
  const keyDomain=candidate=>candidate.slice('registry:'.length,candidate.lastIndexOf(':'));
  const valid=(part,candidate)=>part.texturedFaces.some(face=>
-  face.remoteLogoId===candidate&&face.positions.length);
+  face.remoteLogoId===candidate&&(face.positions.length||face.backgroundPositions.length||face.roofCandidatePositions?.length));
  const incoming=new Map();
  // Validate Registry candidates first, so a failed Registry image never
  // suppresses a working Commons logo in the same tenant.
@@ -156,7 +156,7 @@ export function refreshRemoteLogoBuilding(world,id,ids,createMeshGeometry){
  // forces A and B to recreate GPU buffers if remote ownership changes.
  world.texturedFaces=world.texturedFaces.map(face=>{
   if(face.ownerKey!==id||!face.remoteLogoId)return face;
-  const owned=(face.tenantRoof?accepted.has(face.remoteLogoId):face.remoteLogoId===shell.roofRemoteOwner)&&
+  const owned=shell.roofMaterialOwners.includes(face.roofMaterialKey)&&
    Array.isArray(face.roofCandidatePositions)&&face.roofCandidatePositions.length>0;
   if(Boolean(face.roofPositions?.length)===owned)return face;
   return {...face,roofPositions:owned?face.roofCandidatePositions:[]};

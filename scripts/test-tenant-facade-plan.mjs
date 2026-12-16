@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {matchStoreBuildings,collectBuildingTenants} from '../komorebi3d/objects/buildings/store-matching.js?v=dual-tag-store-levels-20261206';
-import {planTenantFacades,tenantFacadeGroups,excludeSharedFloors,plannedLogoGroups,tenantRoofParts} from '../komorebi3d/objects/buildings/tenant-facade-plan.js';
+import {planTenantFacades,tenantFacadeGroups,excludeSharedFloors,plannedLogoGroups,tenantRoofParts,planBuildingRoof,roofMaterialKey} from '../komorebi3d/objects/buildings/tenant-facade-plan.js';
 const polygon=[[0,0],[20,0],[20,10],[0,10]];
 const tags={'building:levels':'3'};
 const brand={id:'same-brand'};
@@ -56,3 +56,20 @@ assert.ok(Math.abs(sum(roof.plain)-100)<1e-7);
 assert.equal(tenantRoofParts(roofPlan,12,['node/a']),null);
 assert.ok(Math.abs(sum(tenantRoofParts(roofPlan,8,[]).plain)-200)<1e-7);
 assert.equal(tenantRoofParts(roofPlan,8,['node/a','node/b']).plain.length,0);
+
+// Shared, exclusive, legacy and unresolved floors use one cap policy.
+const topA={tenantKey:'node/a',top:8,remoteLogoId:'wiki-a'};
+const topB={tenantKey:'node/b',top:8,remoteLogoId:'wiki-b'};
+const cap=planBuildingRoof(polygon,8,roofPlan,[topA,topB]);
+assert.equal(cap.owned.length,2);
+assert.equal(cap.plain.length,0);
+assert.ok(Math.abs(sum(cap.owned.flatMap(r=>r.pieces))-200)<1e-7);
+const partial=planBuildingRoof(polygon,8,roofPlan,[topA]);
+assert.ok(Math.abs(sum(partial.plain)-100)<1e-7);
+const exclusivePlan={sharedFloors:[{bottom:0,top:4,ok:true}],exclusiveFloors:[{bottom:4,top:8,keys:['node/a']}]};
+assert.equal(planBuildingRoof(polygon,8,exclusivePlan,[topA]).owned[0].pieces[0],polygon);
+assert.equal(planBuildingRoof(polygon,8,exclusivePlan,[topB]).owned.length,0);
+assert.equal(planBuildingRoof(polygon,8,null,[{top:8,remoteLogoId:'wiki-a'}]).owned.length,1);
+assert.equal(planBuildingRoof(polygon,8,null,[{top:4}]).owned.length,0);
+assert.equal(planBuildingRoof(polygon,8,{sharedFloors:[{top:8,ok:false}]},[topA]).plain[0],polygon);
+assert.notEqual(roofMaterialKey(topA),roofMaterialKey(topB));

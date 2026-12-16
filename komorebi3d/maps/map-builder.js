@@ -1,6 +1,6 @@
 import {GROUND_SURFACE_RENDER} from '../ground-surface.js';
 import {objectPose,placeObjectPoint,placeObjectGeometry} from './object-placement.js';
-import {normalizeTenantFacades,planTenantFacades,plannedLogoGroups,facadeWallSlices,tenantRoofParts} from '../objects/buildings/tenant-facade-plan.js';
+import {normalizeTenantFacades,planTenantFacades,plannedLogoGroups,facadeWallSlices,planBuildingRoof,roofMaterialKey} from '../objects/buildings/tenant-facade-plan.js';
 import {withStoreFootprintReuse,collectBuildingTenants} from '../objects/buildings/store-matching.js?v=dual-tag-store-levels-20261206';
 import {measureStartup} from './startup-profile.js?v=registry-batch-20261207';
 import {estimateBuildingHeight,validBuildingHeight} from './building-height.js?v=storey-height-20261206';
@@ -210,14 +210,24 @@ function top(m,p,h,t,emit=tri){
 // Reuse the building's original cap triangulation for a facade-owned roof.
 // Its original cap is OMITTED when the facade receives these triangles.
 function roofPositions(p,h){const mesh=builder();top(mesh,p,h,0xffffff);return mesh.positions;}
-function tenantRoofPositions(region,h){return region.pieces.flatMap(piece=>roofPositions(piece,h));}
-function attachTenantRoof(face,plan,height){
- if(!face.tenantKey||Math.abs(face.top-height)>=1e-6)return;
- const region=tenantRoofParts(plan,height,[face.tenantKey])?.owned[0];
- if(!region)return;
- face.tenantRoof=true;
- face.roofCandidatePositions=tenantRoofPositions(region,height);
- face.roofPositions=face.roofCandidatePositions;
+// All facade routes publish material claims into this one building-cap rule.
+// Candidate roof geometry is retained for asynchronous material arbitration.
+function applyBuildingRoof(m,p,h,plan,claims,faces,tint,emitPlain=true){
+ const roof=planBuildingRoof(p,h,plan,claims);
+ const assigned=new Set();
+ for(const {claim,pieces} of roof.owned){
+  const key=roofMaterialKey(claim);
+  const face=faces.find(f=>Math.abs(f.top-h)<1e-6&&roofMaterialKey(f)===key&&!assigned.has(f));
+  if(face){
+   assigned.add(face);
+   face.roofMaterialKey=key;
+   face.roofCandidatePositions=pieces.flatMap(piece=>roofPositions(piece,h));
+   // Copy arrays: object placement transforms both arrays independently.
+   face.roofPositions=face.roofCandidatePositions.slice();
+  }
+ }
+ if(emitPlain)for(const piece of roof.plain)top(m,piece,h,tint);
+ return roof.owned.map(({claim})=>roofMaterialKey(claim));
 }
 // Step 1: remove the original opaque wall only where the accepted image
 // facade generates its own solid background. The shared image painter skips
@@ -268,7 +278,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
  let buildingSlices=[]; // Per-building spans inside existing grouped batch meshes.
  let genericLogoCandidates=[]; // Defer only unknown-QID signage; normal walls remain.
  let texturedFaces=[]; // UV-mapped facade surfaces live outside the fixed Engine mesh contract.
- const roofRemoteOwners=new Map(); // The one accepted remote facade owning a replaced cap.
+ const roofMaterialOwners=new Map(); // Accepted cap material keys per building.
  const floor=groundBuilder(),waterAndBanks=groundBuilder(),labels=[],mapFeatures=[],poiLabels=[];
  const facilityKeys=['shop','amenity','tourism','office','leisure','healthcare'];
  // Step 1: prioritize complete OSM features nearest the helicopter.
@@ -483,12 +493,10 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
      facadeAssessment,new Set([remoteLogoOnly]),remoteLogoOnly,coveredRegistryDomains,tenantPlan);
     for(const face of texturedFaces)if(face.ownerKey===e.type+'/'+e.id){
      face.remoteLogoId=remoteLogoOnly;
-     attachTenantRoof(face,tenantPlan,height);
-     if(!face.tenantWallSpans&&Math.abs(face.top-height)<1e-6){
-      face.roofCandidatePositions=roofPositions(p,height);
-      face.roofPositions=face.roofCandidatePositions;
-     }
+
     }
+    const faces=texturedFaces.slice(faceStart);
+    applyBuildingRoof(buildingMesh,p,height,tenantPlan,faces,faces,tint,false);
    }else{
     if(candidate&&!wallShellReadyLogos)genericLogoCandidates.push(candidate);
     // Local PNGs are a temporary source adapter. They always use the same
@@ -521,19 +529,11 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
     // One common wall-generation rule for local PNG and remote Wiki/Registry:
     // occupied image regions are CUT OUT of the normal wall, never overlaid.
     const ownerKey=e.type+'/'+e.id;
-    const roofParts=tenantRoofParts(tenantPlan,height,paintedGroups.filter(g=>Math.abs(g.top-height)<1e-6&&g.tenantKey).map(g=>g.tenantKey));
-    if(roofParts)for(const face of texturedFaces.slice(faceStart))attachTenantRoof(face,tenantPlan,height);
-    const localRoofFace=texturedFaces.find(face=>face.ownerKey===ownerKey&&!face.tenantWallSpans&&Math.abs(face.top-height)<1e-6);
-    const remoteRoofGroup=paintedGroups.find(group=>group.remoteLogoId&&!group.tenantWallSpans&&Math.abs(group.top-height)<1e-6);
-    if(localRoofFace){
-     localRoofFace.roofCandidatePositions=roofPositions(p,height);
-     localRoofFace.roofPositions=localRoofFace.roofCandidatePositions;
-    }else if(remoteRoofGroup)roofRemoteOwners.set(ownerKey,remoteRoofGroup.remoteLogoId);
     const plainRoofTint=pinkSpans.some(span=>Math.abs(span.top-height)<1e-6)?LOVE_HOTEL_COLOR:tint;
-    const roofTint=localRoofFace||remoteRoofGroup||roofParts?null:plainRoofTint;
-    if(roofParts)for(const piece of roofParts.plain)top(buildingMesh,piece,height,plainRoofTint);
+    const roofKeys=applyBuildingRoof(buildingMesh,p,height,tenantPlan,paintedGroups,texturedFaces.slice(faceStart),plainRoofTint);
+    roofMaterialOwners.set(ownerKey,roofKeys);
     building(buildingMesh,p,height,tint,[],frontEdge,tags,pinkSpans,foodSpans,
-     blockedWalls,paintedGroups,texturedFaces,ownerKey,roofTint);
+     blockedWalls,paintedGroups,texturedFaces,ownerKey,null);
    }
    placeObjectGeometry(pose,buildingMesh,buildingStart,texturedFaces.slice(faceStart).flatMap(face=>[face.positions,face.backgroundPositions,face.roofPositions,face.roofCandidatePositions,face.facadeLine?.positions,...(face.colorBands||[]).map(b=>b.positions)]));
    }
@@ -613,7 +613,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
  if(profile){profile.record('final-batches',performance.now()-finalClock);finalClock=performance.now();}
  const meshes=displayBatches.flatMap(batch=>batch.meshes);
  if(profile)profile.record('final-meshes',performance.now()-finalClock);
- return {meshes,displayBatches,labels,mapFeatures,roofRemoteOwners,
+ return {meshes,displayBatches,labels,mapFeatures,roofMaterialOwners,
   texturedFaces:displayBatches.flatMap(batch=>batch.texturedFaces||[]),
   counts:{buildings:buildingCount,roads:roadCount,rails:railCount}};
 }
