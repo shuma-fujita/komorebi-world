@@ -5,7 +5,7 @@ export function createMapGeometrySession(){
  const members=new Set();
  return {
   attach(world){members.add(world);return ()=>members.delete(world);},
-  peers(world){return [...members].filter(other=>other!==world&&other.tileId===world.tileId);}
+  peers(world){return [...members].filter(other=>other!==world&&other.tileId===world.tileId&&Boolean(other.tenantFacades)===Boolean(world.tenantFacades));}
  };
 }
 export function reusableBuilding(session,world,key,input){

@@ -48,7 +48,7 @@ export function updateMapElement(world,{type,id,tags,version}={},createMeshGeome
  for(const key of affected){
  const building=staged.sourceMap.elements.find(e=>e.type+'/'+e.id===key);
  if(!building)throw Error('Building source missing: '+key);
- const replacement=rebuildOne(staged.sourceMap,building,world.coordinates);
+ const replacement=rebuildOne(staged.sourceMap,building,world.coordinates,null,null,null,null,null,null,world.tenantFacades===true);
  const mesh=replacement.data?.positions.length?createMeshGeometry({id:'world:building:'+key+':'+ ++serial,...replacement.data}):null;
  const readyBefore=[...(staged.genericReady.get(key)||[])];
  removeOriginalTriangles(staged,key,createMeshGeometry);

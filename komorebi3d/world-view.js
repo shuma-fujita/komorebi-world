@@ -107,7 +107,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   physical?.dispose();physical=null;
   detachMap?.();detachMap=null;detach?.();detach=null;facades?.dispose();facades=null;renderer?.dispose();renderer=null;uploadedCandidates.clear();world=null;forest=null;ready=false;lastRenderPose=null;lastChartCamera=null;lastFocus=null;
  }
- async function load({source='new',tileId='0_0',backend='A',kind='map'}={}){
+ async function load({source='new',tileId='0_0',backend='A',kind='map',tenantFacades=false}={}){
   if(disposed||busy||renderer)throw Error('Create a new World view for another map or backend');
   busy=true;controller=new AbortController();
   const check=()=>{if(disposed||controller.signal.aborted)throw new Error('World load cancelled');};
@@ -126,10 +126,10 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
    facades=createMapFacadeTextureLayer(renderer,{workQueue});ready=true;
    const map=await loadMap({source,tileId,signal:controller.signal,onLog:status});check();
    onMapLoaded(map);check();
-   world={mapSource:source,sourceMap:map,coordinates:createMapCoordinates(map.tile),tileId,transportIndices:new Map(),ready:false,meshes:[],texturedFaces:[],buildingSlices:new Map(),liveMeshes:new Map(),genericReady:new Map(),genericPending:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},mapFeatures:[],labels:[]};
+   world={tenantFacades:tenantFacades===true,mapSource:source,sourceMap:map,coordinates:createMapCoordinates(map.tile),tileId,transportIndices:new Map(),ready:false,meshes:[],texturedFaces:[],buildingSlices:new Map(),liveMeshes:new Map(),genericReady:new Map(),genericPending:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},mapFeatures:[],labels:[]};
    const occluder=skyOccluderFor(world.coordinates);renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);
    detachMap=session.attach(world);
-   const steps=createMapBuildSteps(map,{halfSize:1000,priorityX:poseState.x,priorityZ:poseState.z,timeBatched:true,splitPreparation:true,independentPlainBuildings:true,independentTransport:true,independentSurfaces:true,plainBuildingReuse:(key,input)=>reusableBuilding(session,world,key,input)});
+   const steps=createMapBuildSteps(map,{tenantFacades:world.tenantFacades,halfSize:1000,priorityX:poseState.x,priorityZ:poseState.z,timeBatched:true,splitPreparation:true,independentPlainBuildings:true,independentTransport:true,independentSurfaces:true,plainBuildingReuse:(key,input)=>reusableBuilding(session,world,key,input)});
    let control,started=performance.now();
    for(;;){
     check();const result=steps.next(control);control=undefined;

@@ -110,11 +110,11 @@ export function describeRemoteLogoCandidate(stores,tags,height,inferredLevels,os
 // Snapshot currently available Registry-to-OSM matches once per metadata
 // notification. A building can use this index as soon as its OWN batch is
 // published, even if the rest of the map is still streaming.
-export function createLateLogoCandidateIndex(map,halfSize=1000){
+export function createLateLogoCandidateIndex(map,halfSize=1000,tenantFacades=false){
  if(!getLogoRegistryCatalog()?.records.size||!map?.elements?.length)return null;
  const {xy}=createMapCoordinates(map.tile);
  const matches=measureStartup("registry:match","",()=>matchLogoBuildings(map.elements,xy,halfSize));
- const tenants=collectBuildingTenants(map.elements,xy,halfSize);
+ const tenants=tenantFacades?collectBuildingTenants(map.elements,xy,halfSize):null;
   const matched=new Map([...matches].map(([id,stores])=>[String(id),stores]));
  const inferred=measureStartup("registry:levels","",()=>inferBuildingLevelsFromTenants(map.elements,xy,halfSize));
  return {
@@ -129,7 +129,7 @@ export function createLateLogoCandidateIndex(map,halfSize=1000){
     const missing=!Number.isFinite(Number(b.tags?.height))&&
      !Number.isFinite(Number(b.tags?.['building:levels']));
     const inferredLevels=missing?inferred.get(b.osmId)||null:null;
-     const tenantPlan=planTenantFacades(b.points,tenants.get(b.osmId)||[],b.tags,b.height,inferredLevels);
+     const tenantPlan=tenants?planTenantFacades(b.points,tenants.get(b.osmId)||[],b.tags,b.height,inferredLevels):null;
      const candidate=describeRemoteLogoCandidate(stores,b.tags,b.height,
      missing?inferred.get(b.osmId)||null:null,b.osmType+'/'+b.osmId,
      (bounds[0]+bounds[1])/2,(bounds[2]+bounds[3])/2,tenantPlan);
@@ -142,8 +142,8 @@ export function createLateLogoCandidateIndex(map,halfSize=1000){
 }
 // Compatibility for callers needing a one-shot lookup. The live map reuses
 // an index instead of rescanning all OSM features at each building batch.
-export function collectLateLogoCandidates(map,features,halfSize=1000){
- return createLateLogoCandidateIndex(map,halfSize)?.candidates(features)||[];
+export function collectLateLogoCandidates(map,features,halfSize=1000,tenantFacades=false){
+ return createLateLogoCandidateIndex(map,halfSize,tenantFacades)?.candidates(features)||[];
 }
 
 // Door selection and road rendering share the same category and width.
@@ -156,7 +156,7 @@ function roadStyle(highway){
 // Defaults preserve the original Matsudo 500m test snapshot.
 // One geometry implementation feeds both the legacy synchronous builder and
 // the time-budgeted Step 3 renderer. Each yield occurs AFTER a whole OSM item.
-export function* createMapBuildSteps(map,{latitude=35.78444,longitude=139.90061,halfSize=250,priorityX=0,priorityZ=0,timeBatched=false,splitPreparation=false,profile=null,enabledGenericLogos=null,remoteLogoOnly=null,coveredRegistryDomains=null,wallShellReadyLogos=null,swapPreparation=null,remoteTargetKey=null,plainBuildingReuse=null,independentPlainBuildings=false,independentTransport=false,independentSurfaces=false,onWikiSkip=null}={}){
+export function* createMapBuildSteps(map,{latitude=35.78444,longitude=139.90061,halfSize=250,priorityX=0,priorityZ=0,timeBatched=false,splitPreparation=false,profile=null,enabledGenericLogos=null,remoteLogoOnly=null,coveredRegistryDomains=null,wallShellReadyLogos=null,swapPreparation=null,remoteTargetKey=null,plainBuildingReuse=null,independentPlainBuildings=false,independentTransport=false,independentSurfaces=false,onWikiSkip=null,tenantFacades=false}={}){
  // Legacy snapshots keep their exact origin; indexed 2km tiles derive it
  // from the immutable EPSG:6677 grid rather than caller-supplied coordinates.
  const coordinates=createMapCoordinates(map.tile,{latitude,longitude});
@@ -306,7 +306,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
  const [foodBuildings,logoBuildings,buildingTenants]=reuse('stores',()=>withStoreFootprintReuse(xy,()=>[
   measurePreparation('飲食店紐付け',()=>matchFoodBuildings(map.elements,xy,HALF)),
   measurePreparation('ロゴ紐付け',()=>matchLogoBuildings(map.elements,xy,HALF,onWikiSkip)),
-   measurePreparation('テナント情報',()=>collectBuildingTenants(map.elements,xy,HALF))
+   tenantFacades?measurePreparation('テナント情報',()=>collectBuildingTenants(map.elements,xy,HALF)):null
  ]));
  if(splitPreparation)yield {type:'preparation',phase:'stores'};
  const loveHotelBuildings=reuse('hotel',()=>measurePreparation('ラブホテル紐付け',()=>matchLoveHotelBuildings(map.elements,xy,HALF)));
@@ -421,7 +421,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
    const pinkSpans=resolveLoveHotelFloorSpans(e.id,loveHotelBuildings,tags,height,inferredLevels)||[];
    const foodSpans=resolveFoodPaint(foodBuildings.get(e.id),tags,height,inferredLevels);
    const logoStores=logoBuildings.get(e.id)||[];
-    const tenantPlan=logoStores.length?planTenantFacades(p,buildingTenants.get(e.id)||[],tags,height,inferredLevels):null;
+    const tenantPlan=tenantFacades&&logoStores.length?planTenantFacades(p,buildingTenants.get(e.id)||[],tags,height,inferredLevels):null;
    // Plain walls and cap only: no image, tenant paint or hotel overlays.
    // Compare projected footprint, resolved height/color and raw OSM identity.
    // The plain wall painter ignores front/blocked/side when no exclusions exist.
