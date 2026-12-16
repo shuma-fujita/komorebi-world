@@ -61,7 +61,7 @@ export function contiguousLogoGroups(spans){
  }
  return groups;
 }
-export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredLevels,texturedFaces,ownerKey,occupied=[],entranceEdgeIndex=null,blockedWalls=null,logoWallIndices=null,paintedGroups=null,facadeAssessment=null,enabledGenericLogos=null,remoteOnlyId=null,coveredRegistryDomains=null,tenantPlan=null,diagnose=null){
+export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredLevels,texturedFaces,ownerKey,occupied=[],entranceEdgeIndex=null,blockedWalls=null,logoWallIndices=null,paintedGroups=null,facadeAssessment=null,enabledGenericLogos=null,remoteOnlyId=null,coveredRegistryDomains=null,tenantPlan=null){
  let count=0;
  const genericIds=[...new Set((stores||[]).map(s=>s.brand?.wikidataId).filter(id=>id&&enabledGenericLogos?.has(id)))];
  const registryEntries=registryLogoTargets(stores).map(target=>({
@@ -112,11 +112,10 @@ export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredL
   const ground=legacy.find(span=>Math.abs(span.bottom)<1e-8);
   const groups=[...contiguousLogoGroups(legacy).map(group=>({...group,groundGlassTop:!placement&&group.bottom<1e-8&&ground?ground.top:null})),...shared];
   for(const group of groups){
-   if(occupied.some(other=>facadeGroupsOverlap(group,other))){diagnose?.({stage:'occupied',brand:brand.id,tenant:group.tenantKey,bottom:group.bottom,top:group.top});continue;}
+   if(occupied.some(other=>facadeGroupsOverlap(group,other)))continue;
    const {groundGlassTop,tenantWallSpans}=group;
-   const report=diagnose?data=>diagnose({...data,brand:brand.id,tenant:group.tenantKey,bottom:group.bottom,top:group.top}):null;
    if(paint(quad,mesh,polygon,{bottom:group.bottom,top:group.top,texturedFaces,ownerKey,
-    groundGlassTop,entranceEdgeIndex,blockedWalls,logoWallIndices,facadeAssessment,tenantWallSpans,diagnose:report})){
+    groundGlassTop,entranceEdgeIndex,blockedWalls,logoWallIndices,facadeAssessment,tenantWallSpans})){
     occupied.push(group);count++;
     // Report only successfully generated image facades, never speculative
     // occupancy or groups rejected by the painter / floor conflict check.

@@ -156,7 +156,7 @@ function roadStyle(highway){
 // Defaults preserve the original Matsudo 500m test snapshot.
 // One geometry implementation feeds both the legacy synchronous builder and
 // the time-budgeted Step 3 renderer. Each yield occurs AFTER a whole OSM item.
-export function* createMapBuildSteps(map,{latitude=35.78444,longitude=139.90061,halfSize=250,priorityX=0,priorityZ=0,timeBatched=false,splitPreparation=false,profile=null,enabledGenericLogos=null,remoteLogoOnly=null,coveredRegistryDomains=null,wallShellReadyLogos=null,swapPreparation=null,remoteTargetKey=null,plainBuildingReuse=null,independentPlainBuildings=false,independentTransport=false,independentSurfaces=false,onWikiSkip=null,tenantFacades=false,tenantDiagnostic=null}={}){
+export function* createMapBuildSteps(map,{latitude=35.78444,longitude=139.90061,halfSize=250,priorityX=0,priorityZ=0,timeBatched=false,splitPreparation=false,profile=null,enabledGenericLogos=null,remoteLogoOnly=null,coveredRegistryDomains=null,wallShellReadyLogos=null,swapPreparation=null,remoteTargetKey=null,plainBuildingReuse=null,independentPlainBuildings=false,independentTransport=false,independentSurfaces=false,onWikiSkip=null,tenantFacades=false}={}){
  // Legacy snapshots keep their exact origin; indexed 2km tiles derive it
  // from the immutable EPSG:6677 grid rather than caller-supplied coordinates.
  const coordinates=createMapCoordinates(map.tile,{latitude,longitude});
@@ -455,8 +455,6 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
    // zero-based 'level' owns placement; no station/building/floor IDs here.
    // Only actual rendered storefront spans can reserve a floor against a PNG logo.
    const otherStoreSpans=[...foodSpans];
-   const diagnose=tenantDiagnostic?.key===e.type+'/'+e.id?data=>tenantDiagnostic.emit({...data,building:e.type+'/'+e.id,mode:normalizeTenantFacades(tenantFacades),phase:remoteLogoOnly|| (wallShellReadyLogos?'shell':'initial')}):null;
-   if(diagnose)diagnose({stage:'plan',stores:logoStores.map(s=>({key:s.key,name:s.name,brand:s.brand?.id,level:s.level})),floors:tenantPlan?.sharedFloors.map(f=>({bottom:f.bottom,top:f.top,ok:f.ok,reason:f.reason,keys:f.keys,walls:f.walls.map(w=>({key:w.tenantKey,i:w.wallIndex,start:w.start,end:w.end,width:w.width}))})),frontEdge,logoWallIndices,blocked:[...blockedWalls],foodSpans});
    // First generate actual branded surfaces, then fill only the remaining
    // original wall intervals. The fallback solid color is still present even
    // while PNGs are loading or unavailable in the isolated editor preview.
@@ -470,10 +468,10 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
     // Opaque wall exclusions are handled by the same painter in the shell.
     const occupied=[...otherStoreSpans];
     paintLogoBuilding(quad,builder(),p,logoStores,tags,height,inferredLevels,[],
-     e.type+'/'+e.id,occupied,frontEdge,blockedWalls,logoWallIndices,[],facadeAssessment,null,null,null,tenantPlan,diagnose);
+     e.type+'/'+e.id,occupied,frontEdge,blockedWalls,logoWallIndices,[],facadeAssessment,null,null,null,tenantPlan);
     paintLogoBuilding(quad,buildingMesh,p,logoStores,tags,height,inferredLevels,
      texturedFaces,e.type+'/'+e.id,occupied,frontEdge,blockedWalls,logoWallIndices,[],
-     facadeAssessment,new Set([remoteLogoOnly]),remoteLogoOnly,coveredRegistryDomains,tenantPlan,diagnose);
+     facadeAssessment,new Set([remoteLogoOnly]),remoteLogoOnly,coveredRegistryDomains,tenantPlan);
     for(const face of texturedFaces)if(face.ownerKey===e.type+'/'+e.id){
      face.remoteLogoId=remoteLogoOnly;
      if(!face.tenantWallSpans&&Math.abs(face.top-height)<1e-6){
@@ -488,7 +486,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
     paintLogoBuilding(quad,buildingMesh,p,logoStores,tags,height,
      inferredLevels,texturedFaces,e.type+'/'+e.id,otherStoreSpans,frontEdge,
      blockedWalls,logoWallIndices,paintedGroups,facadeAssessment,
-     wallShellReadyLogos?null:enabledGenericLogos,null,null,tenantPlan,diagnose);
+     wallShellReadyLogos?null:enabledGenericLogos,null,null,tenantPlan);
     if(wallShellReadyLogos){
      // The initial batch was published with ordinary walls. When a remote
      // image succeeds, recompute ONLY its building's opaque wall shell.
@@ -506,7 +504,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
       paintLogoBuilding(quad,builder(),p,logoStores,
        tags,height,inferredLevels,[],e.type+'/'+e.id,occupied,frontEdge,
        blockedWalls,logoWallIndices,paintedGroups,facadeAssessment,
-       new Set([id]),id,covered,tenantPlan,diagnose);
+       new Set([id]),id,covered,tenantPlan);
       for(let k=start;k<paintedGroups.length;k++)paintedGroups[k].remoteLogoId=id;
      }
     }
