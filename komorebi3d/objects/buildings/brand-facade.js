@@ -54,7 +54,7 @@ export function imageFacadeMode({bottom,top,groundGlassTop}={}){
  return top>groundGlassTop+1e-8?'ground-and-upper':'ground-only';
 }
 
-export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=null,ownerKey=null,texture,backgroundColor,drawFallbackLogo=null,logoAspectRatio=1,backgroundUV=[.04,.04],backgroundSample='corners',groundGlassTop=null,entranceEdgeIndex=null,logoOnGroundFasciaOnly=false,blockedWalls=null,logoWallIndices=null,facadeAssessment=null,sideBands=null,logoVerticalRange=null,logoSidePadding=0,bandsAcrossLogo=false,fitUpperRegion=false,facadeLines=null,logoWallMode='upper',tenantWallSpans=null}={}){
+export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=null,ownerKey=null,texture,backgroundColor,drawFallbackLogo=null,logoAspectRatio=1,backgroundUV=[.04,.04],backgroundSample='corners',groundGlassTop=null,entranceEdgeIndex=null,logoOnGroundFasciaOnly=false,blockedWalls=null,logoWallIndices=null,facadeAssessment=null,sideBands=null,logoVerticalRange=null,logoSidePadding=0,bandsAcrossLogo=false,fitUpperRegion=false,facadeLines=null,logoWallMode='upper',tenantWallSpans=null,diagnose=null}={}){
  if(!Array.isArray(polygon)||polygon.length<4||
   !Number.isFinite(bottom)||!Number.isFinite(top)||bottom<0||top-bottom<1.5||
   !polygon.every(p=>p.length===2&&p.every(Number.isFinite))||
@@ -89,7 +89,7 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
   ?logoWallIndices:selectLogoWalls(polygon,[],[],blockedWalls);
  const allowedLogos=new Set(selectedIndices);
  const logoWalls=fullWalls.filter(w=>allowedLogos.has(w.i));
- if(!walls.length)return false;
+ if(!walls.length){diagnose?.({stage:'no-valid-wall',input:tenantWallSpans});return false;}
  const useTexture=Array.isArray(texturedFaces);
  const facadeMode=imageFacadeMode({bottom,top,groundGlassTop});
  const withGroundGlass=facadeMode!=='upper-only';
@@ -115,6 +115,7 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
  // Choose on the original footprint first; tenant ownership can only remove
  // candidates. For disconnected intervals on one original edge, keep one
  // longest interval (earliest along the edge on a tie), never add a sign.
+ const originalCandidates=diagnose?facadeLogoWalls.map(w=>w.i):null;
  if(limited){
   facadeLogoWalls=facadeLogoWalls.flatMap(original=>{
    const segments=walls.filter(w=>w.i===original.i).sort((a,b)=>b.length-a.length||a.start-b.start);
@@ -338,6 +339,7 @@ imageInlay(wall,left,right,logoBottom,logoTop,uv);
    }
   }
  }
+ diagnose?.({stage:'paint',texture,originalCandidates,retained:facadeLogoWalls.map(w=>({i:w.i,start:w.start??0,end:w.end??1,width:w.length})),validWalls:walls.map(w=>({i:w.i,start:w.start??0,end:w.end??1})),logoVertices:surface.positions.length/3,backgroundVertices:surface.backgroundPositions.length/3});
  if(limited)surface.tenantWallSpans=walls.map(w=>({wallIndex:w.i,start:w.start,end:w.end}));
  if(useTexture)texturedFaces.push(surface);
  return true;
