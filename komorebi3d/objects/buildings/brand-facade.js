@@ -54,7 +54,7 @@ export function imageFacadeMode({bottom,top,groundGlassTop}={}){
  return top>groundGlassTop+1e-8?'ground-and-upper':'ground-only';
 }
 
-export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=null,ownerKey=null,texture,backgroundColor,drawFallbackLogo=null,logoAspectRatio=1,backgroundUV=[.04,.04],backgroundSample='corners',groundGlassTop=null,entranceEdgeIndex=null,logoOnGroundFasciaOnly=false,blockedWalls=null,logoWallIndices=null,facadeAssessment=null,sideBands=null,logoVerticalRange=null,logoSidePadding=0,bandsAcrossLogo=false,fitUpperRegion=false,facadeLines=null,logoWallMode='upper'}={}){
+export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=null,ownerKey=null,texture,backgroundColor,drawFallbackLogo=null,logoAspectRatio=1,backgroundUV=[.04,.04],backgroundSample='corners',groundGlassTop=null,entranceEdgeIndex=null,logoOnGroundFasciaOnly=false,blockedWalls=null,logoWallIndices=null,facadeAssessment=null,sideBands=null,logoVerticalRange=null,logoSidePadding=0,bandsAcrossLogo=false,fitUpperRegion=false,facadeLines=null,logoWallMode='upper',tenantWallSpans=null}={}){
  if(!Array.isArray(polygon)||polygon.length<4||
   !Number.isFinite(bottom)||!Number.isFinite(top)||bottom<0||top-bottom<1.5||
   !polygon.every(p=>p.length===2&&p.every(Number.isFinite))||
@@ -68,11 +68,20 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
  }
  if(Math.abs(twiceArea)<.01)return false;
  const outward=Math.sign(twiceArea);
- const walls=polygon.map((a,i)=>{
+ const fullWalls=polygon.map((a,i)=>{
   const b=polygon[(i+1)%polygon.length];
   const dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
   return {a,dx,dz,length,i};
  }).filter(w=>w.length>.1);
+ // A tenant span retains the original wall orientation and index. Never construct
+ // a closed tenant polygon here: its internal partition edges are not facades.
+ const limited=Array.isArray(tenantWallSpans);
+ const walls=limited?tenantWallSpans.flatMap(span=>{
+  const w=fullWalls.find(w=>w.i===span.wallIndex);
+  if(!w||!Number.isFinite(span.start)||!Number.isFinite(span.end)||span.start<0||span.end>1||span.end<=span.start)return [];
+  const k=span.end-span.start;
+  return [{...w,a:[w.a[0]+w.dx*span.start,w.a[1]+w.dz*span.start],dx:w.dx*k,dz:w.dz*k,length:w.length*k,start:span.start,end:span.end}];
+ }).filter(w=>w.length>.1):fullWalls;
  // The shared wall selector groups contiguous road frontages and excludes
  // obstructed faces. Call it here too for editor previews
  // and direct painters which do not receive the map's road-aware selection.
@@ -89,12 +98,18 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
  // The glazing ends below it; logos occupy only fascia + contiguous upper walls.
  const glassTop=withGroundGlass?bottom+(groundGlassTop-bottom)*.8:bottom;
  // The existing fascia height is fixed. Fit the image inside the full door-width area.
- const hasEntrance=isGroundOnly&&walls.some(w=>w.i===entranceEdgeIndex&&w.length>=CONVENIENCE_DOOR_WIDTH_M-1e-7&&!blockedWalls?.has(w.i));
+ const entranceWall=walls.filter(w=>w.i===entranceEdgeIndex&&w.length>=CONVENIENCE_DOOR_WIDTH_M-1e-7&&!blockedWalls?.has(w.i)).sort((a,b)=>b.length-a.length)[0];
+ const hasEntrance=isGroundOnly&&!!entranceWall;
+ const isEntrance=w=>limited?w===entranceWall:w.i===entranceEdgeIndex;
  const logoAreaBottom=withGroundGlass?glassTop:bottom;
  let facadeLogoWalls=withGroundGlass&&Number.isInteger(entranceEdgeIndex)
   ?walls.filter(w=>w.i===entranceEdgeIndex)
   :logoOnGroundFasciaOnly&&withGroundGlass?[]:logoWalls;
- if(facadeMode==='upper-only'&&logoWallMode==='fourDirections'){
+ if(limited){
+  // Every exposed tenant segment is a candidate; preserve the common blockage
+  // rule and size each logo using its own physical width.
+  facadeLogoWalls=walls.filter(w=>!blockedWalls?.has(w.i));
+ }else if(facadeMode==='upper-only'&&logoWallMode==='fourDirections'){
   const chosen=new Set(selectFourDirectionLogoWalls(polygon,facadeAssessment));
   facadeLogoWalls=walls.filter(w=>chosen.has(w.i));
  }else if(facadeMode==='upper-only'){
@@ -107,7 +122,7 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
  const referenceFasciaOnly=logoOnGroundFasciaOnly&&isGroundOnly;
  const referenceTop=referenceFasciaOnly?groundGlassTop:top;
  const referenceEntranceSize=isGroundOnly&&bandReference
-  ?(hasEntrance&&bandReference.i===entranceEdgeIndex
+  ?(hasEntrance&&isEntrance(bandReference)
    ?{height:Math.min(groundGlassTop-logoAreaBottom,CONVENIENCE_DOOR_WIDTH_M/logoAspectRatio)}
    :entranceLogoSize(bandReference.length,groundGlassTop-logoAreaBottom,logoAspectRatio,{fit:true}))
   :null;
@@ -240,8 +255,8 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
      place(wall,u1,y1,.09+offset),place(wall,u0,y1,.09+offset),tint);
    };
    paintConvenienceGlazing(rect,{length:wall.length,bottom,top:glassTop,
-    side:wall.i===entranceEdgeIndex?'front':'side',grayEntranceSeams:isGroundOnly});
-   if(isGroundOnly&&wall.i===entranceEdgeIndex){
+    side:isEntrance(wall)?'front':'side',grayEntranceSeams:isGroundOnly});
+   if(isGroundOnly&&isEntrance(wall)){
     // The glass-frame seam must continue through the fascia above the
     // automatic doors, just as it does on Seven-Eleven / FamilyMart.
     // Keep separators slightly ahead of the shared flush UV image layer.
@@ -276,7 +291,7 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
   // Convenience-scale signs apply to ground-only occupancy; continuous
   // upper-storey branding restores the full-height logo above the door.
   const entranceSize=isGroundOnly
-   ?(hasEntrance&&wall.i===entranceEdgeIndex?{height:Math.min(availableImageHeight,CONVENIENCE_DOOR_WIDTH_M/logoAspectRatio),width:Math.min(CONVENIENCE_DOOR_WIDTH_M,availableImageHeight*logoAspectRatio)}:entranceLogoSize(wall.length,availableImageHeight,logoAspectRatio,{fit:true}))
+   ?(hasEntrance&&isEntrance(wall)?{height:Math.min(availableImageHeight,CONVENIENCE_DOOR_WIDTH_M/logoAspectRatio),width:Math.min(CONVENIENCE_DOOR_WIDTH_M,availableImageHeight*logoAspectRatio)}:entranceLogoSize(wall.length,availableImageHeight,logoAspectRatio,{fit:true}))
    :null;
   const imageHeight=entranceSize
    ?entranceSize.height
@@ -318,6 +333,7 @@ imageInlay(wall,left,right,logoBottom,logoTop,uv);
    }
   }
  }
+ if(limited)surface.tenantWallSpans=walls.map(w=>({wallIndex:w.i,start:w.start,end:w.end}));
  if(useTexture)texturedFaces.push(surface);
  return true;
 }
