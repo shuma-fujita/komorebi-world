@@ -54,11 +54,12 @@ export function imageFacadeMode({bottom,top,groundGlassTop}={}){
  return top>groundGlassTop+1e-8?'ground-and-upper':'ground-only';
 }
 
-export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=null,ownerKey=null,texture,backgroundColor,drawFallbackLogo=null,logoAspectRatio=1,backgroundUV=[.04,.04],backgroundSample='corners',groundGlassTop=null,entranceEdgeIndex=null,logoOnGroundFasciaOnly=false,blockedWalls=null,logoWallIndices=null,facadeAssessment=null,sideBands=null,logoVerticalRange=null,logoSidePadding=0,bandsAcrossLogo=false,fitUpperRegion=false,facadeLines=null,logoWallMode='upper',tenantWallSpans=null}={}){
+export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=null,ownerKey=null,texture,backgroundColor,drawFallbackLogo=null,logoAspectRatio=1,backgroundUV=[.04,.04],backgroundSample='corners',groundGlassTop=null,entranceEdgeIndex=null,logoOnGroundFasciaOnly=false,blockedWalls=null,logoWallIndices=null,facadeAssessment=null,sideBands=null,logoVerticalRange=null,logoSidePadding=0,bandsAcrossLogo=false,fitUpperRegion=false,facadeLines=null,logoWallMode='upper',tenantWallSpans=null,tenantFloors=null,tenantLogoRectangles=null}={}){
  if(!Array.isArray(polygon)||polygon.length<4||
   !Number.isFinite(bottom)||!Number.isFinite(top)||bottom<0||top-bottom<1.5||
   !polygon.every(p=>p.length===2&&p.every(Number.isFinite))||
   typeof texture!=='string'||!texture||!Array.isArray(backgroundUV)||backgroundUV.length!==2||backgroundUV.some(v=>!Number.isFinite(v)||v<0||v>1)||!Number.isFinite(logoAspectRatio)||logoAspectRatio<=0||!Number.isInteger(backgroundColor)||backgroundColor<0||backgroundColor>0xffffff)return false;
+ if(Array.isArray(tenantFloors)&&tenantFloors.length>1)return paintContinuousTenant(quad,mesh,polygon,{bottom,top,texturedFaces,ownerKey,texture,backgroundColor,drawFallbackLogo,logoAspectRatio,backgroundUV,backgroundSample,groundGlassTop,entranceEdgeIndex,logoOnGroundFasciaOnly,blockedWalls,logoWallIndices,facadeAssessment,sideBands,logoVerticalRange,logoSidePadding,bandsAcrossLogo,fitUpperRegion,facadeLines,logoWallMode,tenantFloors});
  // Use the actual decoded PNG ratio; retain the configured ratio only if the image could not load.
  if(Array.isArray(texturedFaces))logoAspectRatio=getFacadeImageAspectRatio(texture,logoAspectRatio);
  let twiceArea=0;
@@ -276,7 +277,8 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
     });
    }
   }
-  const isLogoWall=facadeLogoWalls.includes(wall);
+  const customRect=Array.isArray(tenantLogoRectangles)?tenantLogoRectangles.find(r=>r.i===wall.i&&r.start>=wall.start-1e-8&&r.end<=wall.end+1e-8&&r.top>wallBottom+1e-8&&r.bottom<wallTop-1e-8):null;
+  const isLogoWall=Array.isArray(tenantLogoRectangles)?!!customRect:facadeLogoWalls.includes(wall);
   if(!isLogoWall){
    solid(wall,0,wall.length,wallBottom,wallTop);
    continue;
@@ -298,17 +300,17 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
   const entranceSize=isGroundOnly
    ?(hasEntrance&&isEntrance(wall)?{height:Math.min(availableImageHeight,CONVENIENCE_DOOR_WIDTH_M/logoAspectRatio),width:Math.min(CONVENIENCE_DOOR_WIDTH_M,availableImageHeight*logoAspectRatio)}:entranceLogoSize(wall.length,availableImageHeight,logoAspectRatio,{fit:true}))
    :null;
-  const imageHeight=entranceSize
+  const imageHeight=customRect?customRect.top-customRect.bottom:entranceSize
    ?entranceSize.height
    :Math.min(fitUpperRegion?Infinity:MAX_UPPER_LOGO_HEIGHT_M,availableImageHeight-.28,(wall.length-LOGO_WALL_MARGIN_M)/logoAspectRatio);
   if(imageHeight<=0){solid(wall,0,wall.length,wallBottom,wallTop);continue;}
-  const imageWidth=entranceSize?entranceSize.width:imageHeight*logoAspectRatio;
-  const left=(wall.length-imageWidth)/2,right=(wall.length+imageWidth)/2;
+  const imageWidth=customRect?(customRect.end-customRect.start)*wall.length/(wall.end-wall.start):entranceSize?entranceSize.width:imageHeight*logoAspectRatio;
+  const left=customRect?(customRect.start-wall.start)*wall.length/(wall.end-wall.start):(wall.length-imageWidth)/2,right=left+imageWidth;
   // Extend only the white center plate, never stretch or shrink the logo texture.
   const sidePadding=Number.isFinite(logoSidePadding)?Math.max(0,logoSidePadding):0;
   const bandLeft=Math.max(0,left-sidePadding),bandRight=Math.min(wall.length,right+sidePadding);
-  const logoBottom=(imageBottomLimit+imageTopLimit)/2-imageHeight/2;
-  const logoTop=(imageBottomLimit+imageTopLimit)/2+imageHeight/2;
+  const logoBottom=customRect?Math.max(wallBottom,customRect.bottom):(imageBottomLimit+imageTopLimit)/2-imageHeight/2;
+  const logoTop=customRect?Math.min(wallTop,customRect.top):(imageBottomLimit+imageTopLimit)/2+imageHeight/2;
   if(useTexture){
    // Four solid bands surround one inlaid PNG rectangle without overlap.
    // The same rectangle is rendered in solid color while its PNG is unavailable.
@@ -323,14 +325,17 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
 const uv=outward>0
  ? [[1,0],[0,0],[0,1],[1,1]]
  : [[0,0],[1,0],[1,1],[0,1]];
-imageInlay(wall,left,right,logoBottom,logoTop,uv);
+if(customRect){
+ const lo=(logoBottom-customRect.bottom)/imageHeight,hi=(logoTop-customRect.bottom)/imageHeight;
+ imageInlay(wall,left,right,logoBottom,logoTop,[[uv[0][0],lo],[uv[1][0],lo],[uv[2][0],hi],[uv[3][0],hi]]);
+}else imageInlay(wall,left,right,logoBottom,logoTop,uv);
   }else{
    solid(wall,0,wall.length,wallBottom,wallTop,left,right);
    // Direct non-textured painter fallback. McDonald's supplies its classic
    // arch painter; DAISO keeps the solid pink facade if PNG is unavailable.
-   if(typeof drawFallbackLogo==='function'){
-    const imagePoint=(x,y)=>place(wall,wall.length/2+x*imageWidth/2.25,
-     (logoAreaBottom+top)/2+y*imageHeight/3.1,WALL_IMAGE_OFFSET_M+.002);
+   if(typeof drawFallbackLogo==='function'&&(!customRect||customRect.bottom>=wallBottom-1e-8&&customRect.top<=wallTop+1e-8)){
+    const imagePoint=(x,y)=>place(wall,(left+right)/2+x*imageWidth/2.25,
+     (customRect?(customRect.bottom+customRect.top)/2:(logoAreaBottom+top)/2)+y*imageHeight/3.1,WALL_IMAGE_OFFSET_M+.002);
     const logoQuad=(p0,p1,p2,p3,color)=>quad(mesh,
      imagePoint(p0[0],p0[1]),imagePoint(p1[0],p1[1]),
      imagePoint(p2[0],p2[1]),imagePoint(p3[0],p3[1]),color);
@@ -341,4 +346,52 @@ imageInlay(wall,left,right,logoBottom,logoTop,uv);
  if(limited)surface.tenantWallSpans=walls.map(w=>({wallIndex:w.i,start:w.start,end:w.end}));
  if(useTexture)texturedFaces.push(surface);
  return true;
+}
+
+// Choose an aspect-preserving rectangle from the union of owned floor strips.
+// Only the sign rectangle is intersected; physical ownership never changes.
+export function continuousTenantLogoRectangles(polygon,floors,{logoAspectRatio=1,blockedWalls=null,facadeAssessment=null,logoWallMode='upper',fitUpperRegion=false,texturedFaces=null}={}){
+ const lengths=polygon.map((a,i)=>Math.hypot(polygon[(i+1)%polygon.length][0]-a[0],polygon[(i+1)%polygon.length][1]-a[1]));
+ const candidates=[];
+ for(let i=0;i<lengths.length;i++){
+  const length=lengths[i];if(length<=.1)continue;
+  let best=null;
+  for(let lo=0;lo<floors.length;lo++){
+   let common=[[0,1]];
+   for(let hi=lo;hi<floors.length;hi++){
+    const f=floors[hi];if(hi>lo&&Math.abs(floors[hi-1].top-f.bottom)>1e-8)break;
+    if(f.groundGlassTop!==null&&blockedWalls?.has(i))break;
+    common=common.flatMap(([a,b])=>f.tenantWallSpans.filter(w=>w.wallIndex===i).map(w=>[Math.max(a,w.start),Math.min(b,w.end)]).filter(([c,d])=>d>c+1e-8));
+    if(!common.length)break;
+    const first=floors[lo],bottom=first.groundGlassTop!==null?first.bottom+(first.groundGlassTop-first.bottom)*.8:first.bottom,top=f.top;
+    for(const [a,b] of common){
+     const h=Math.min(fitUpperRegion?Infinity:MAX_UPPER_LOGO_HEIGHT_M,top-bottom-.28,((b-a)*length-LOGO_WALL_MARGIN_M)/logoAspectRatio);
+     if(h<=0)continue;
+     const half=h*logoAspectRatio/length/2,mid=(a+b)/2,center=(bottom+top)/2;
+     const rect={i,start:mid-half,end:mid+half,bottom:center-h/2,top:center+h/2,height:h,length:(b-a)*length,rangeStart:a};
+     if(!best||h>best.height+1e-8||Math.abs(h-best.height)<=1e-8&&rect.top>best.top)best=rect;
+    }
+   }
+  }
+  if(best)candidates.push(best);
+ }
+ const ground=floors.find(f=>f.groundGlassTop!==null);
+ const groundWalls=ground?ground.tenantWallSpans.map(w=>({i:w.wallIndex,start:w.start,length:(w.end-w.start)*lengths[w.wallIndex]})):[];
+ const entrance=ground?selectTenantEntranceWall(polygon,groundWalls,blockedWalls,facadeAssessment,CONVENIENCE_DOOR_WIDTH_M):null;
+ if(entrance){const candidate=candidates.find(c=>c.i===entrance.i);if(candidate)return [candidate];}
+ const selected=selectTenantLogoWalls(polygon,candidates.map(c=>({...c,start:c.rangeStart})),blockedWalls,facadeAssessment,logoWallMode);
+ const widths=new Map(selected.map(w=>[w.i,w.length]));
+ const indices=logoWallMode==='fourDirections'?selected.map(w=>w.i):suppressDenseLogoWalls(polygon,selected.map(w=>w.i),logoAspectRatio,facadeAssessment,MAX_UPPER_LOGO_HEIGHT_M,widths);
+ return candidates.filter(c=>indices.includes(c.i));
+}
+function paintContinuousTenant(quad,mesh,polygon,options){
+ const {tenantFloors:floors,texture,texturedFaces}=options;
+ const ratio=Array.isArray(texturedFaces)?getFacadeImageAspectRatio(texture,options.logoAspectRatio):options.logoAspectRatio;
+ const rectangles=continuousTenantLogoRectangles(polygon,floors,{...options,logoAspectRatio:ratio});
+ let painted=false;
+ for(const floor of floors){
+  const ok=paintImageFacade(quad,mesh,polygon,{...options,tenantFloors:null,bottom:floor.bottom,top:floor.top,groundGlassTop:floor.groundGlassTop,tenantWallSpans:floor.tenantWallSpans,tenantLogoRectangles:rectangles});
+  painted=ok||painted;
+ }
+ return painted;
 }

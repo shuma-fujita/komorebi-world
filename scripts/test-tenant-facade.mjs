@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {paintImageFacade} from '../komorebi3d/objects/buildings/brand-facade.js';
+import {paintImageFacade,continuousTenantLogoRectangles} from '../komorebi3d/objects/buildings/brand-facade.js';
 const polygon=[[0,0],[20,0],[20,10],[0,10]];
 const faces=[],mesh={};
 const options={bottom:4,top:8,texture:'test',backgroundColor:0xffffff,logoAspectRatio:2,logoWallIndices:[0],texturedFaces:faces,tenantWallSpans:[{wallIndex:0,start:.4,end:.7}]};
@@ -62,3 +62,12 @@ assert.ok(short.positions.filter((_,i)=>i%3===0).every(x=>Math.abs(x+.012)<1e-6)
 const narrowFour=draw({logoWallMode:'fourDirections',tenantWallSpans:[{wallIndex:0,start:0,end:.02},allSpans[2]]});
 assert.equal(narrowFour.positions.length,18);
 assert.ok(narrowFour.positions.filter((_,i)=>i%3===2).every(z=>Math.abs(z-10.012)<1e-6));
+
+const levels=[{bottom:0,top:4,groundGlassTop:4,tenantWallSpans:[{wallIndex:0,start:0,end:.4}]},{bottom:4,top:8,groundGlassTop:null,tenantWallSpans:[{wallIndex:0,start:0,end:.7}]}];
+const rectangles=continuousTenantLogoRectangles(polygon,levels,{logoAspectRatio:2});
+assert.equal(rectangles.length,1);
+const stackFaces=[];
+assert.equal(paintImageFacade(()=>{},mesh,polygon,{...options,bottom:0,top:8,groundGlassTop:4,tenantFloors:levels,texturedFaces:stackFaces}),true);
+assert.equal(stackFaces.length,2);
+assert.equal(stackFaces[0].positions.length+stackFaces[1].positions.length,18);
+assert.ok(stackFaces[1].backgroundPositions.filter((_,i)=>i%3===0).some(x=>x>8));

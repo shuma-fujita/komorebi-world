@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {matchStoreBuildings,collectBuildingTenants} from '../komorebi3d/objects/buildings/store-matching.js?v=dual-tag-store-levels-20261206';
-import {planTenantFacades,tenantFacadeGroups,excludeSharedFloors} from '../komorebi3d/objects/buildings/tenant-facade-plan.js';
+import {planTenantFacades,tenantFacadeGroups,excludeSharedFloors,plannedLogoGroups} from '../komorebi3d/objects/buildings/tenant-facade-plan.js';
 const polygon=[[0,0],[20,0],[20,10],[0,10]];
 const tags={'building:levels':'3'};
 const brand={id:'same-brand'};
@@ -37,3 +37,10 @@ assert.equal(planTenantFacades(polygon,tenants,tags,12,null,'logo',logoStores.sl
 assert.equal(planTenantFacades(polygon,tenants,tags,12,null,'off',logoStores).sharedFloors.length,0);
 assert.deepEqual(planTenantFacades(polygon,tenants,tags,12,null,'all',logoStores),plan);
 assert.deepEqual(planTenantFacades(polygon,tenants,tags,12,null,true,logoStores),plan);
+
+const stacked=plannedLogoGroups([{key:'node/1',brand}],brand.id,null,plan,[{bottom:0,top:4,brand},{bottom:4,top:8,brand},{bottom:8,top:12,brand}]);
+assert.equal(stacked.legacy.length,0);
+assert.equal(stacked.shared.length,1);
+assert.equal(stacked.shared[0].tenantFloors.length,3);
+assert.equal(stacked.shared[0].tenantFloors[0].tenantWallSpans.find(w=>w.wallIndex===0).width,6);
+assert.equal(stacked.shared[0].tenantFloors[1].tenantWallSpans.find(w=>w.wallIndex===0).end,1);

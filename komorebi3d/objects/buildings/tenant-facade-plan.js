@@ -21,7 +21,7 @@ export function planTenantFacades(polygon,tenants,tags,height,inferredLevels=nul
   sharedFloors.push({bottom:floor.bottom,top:floor.top,
    keys:selected.map(t=>t.key),ok:layout.ok,reason:layout.reason??null,walls});
  }
- return {sharedFloors,unresolved};
+ return {sharedFloors,unresolved,exclusiveFloors:floors.filter(f=>!sharedFloors.some(s=>Math.abs(s.bottom-f.bottom)<1e-8)).map(f=>({bottom:f.bottom,top:f.top,keys:f.tenants.filter(t=>mode!=='logo'||logoKeys.has(t.key)).map(t=>t.key)})),wallCount:polygon.length};
 }
 
 // One entry per OSM tenant, even when multiple tenants use the same logo.
@@ -62,7 +62,7 @@ export function excludeSharedFloors(spans,plan){
 export function facadeGroupsOverlap(a,b){
  if(a.bottom>=b.top-1e-8||b.bottom>=a.top-1e-8)return false;
  if(!a.tenantWallSpans||!b.tenantWallSpans)return true;
- return a.tenantWallSpans.some(x=>b.tenantWallSpans.some(y=>x.wallIndex===y.wallIndex&&x.start<y.end-1e-8&&x.end>y.start+1e-8));
+ return a.tenantWallSpans.some(x=>b.tenantWallSpans.some(y=>x.wallIndex===y.wallIndex&&x.start<y.end-1e-8&&x.end>y.start+1e-8&&(x.bottom??a.bottom)<(y.top??b.top)-1e-8&&(x.top??a.top)>(y.bottom??b.bottom)+1e-8));
 }
 export function facadeWallSlices(groups,wallIndex){
  const boundaries=[0,1];
@@ -71,10 +71,33 @@ export function facadeWallSlices(groups,wallIndex){
  const ordered=[...new Set(boundaries)].sort((a,b)=>a-b);
  return ordered.slice(1).map((end,i)=>{
   const start=ordered[i],mid=(start+end)/2;
-  return {start,end,groups:groups.filter(g=>!g.tenantWallSpans||g.tenantWallSpans.some(s=>s.wallIndex===wallIndex&&mid>=s.start&&mid<=s.end))};
+  return {start,end,groups:groups.flatMap(g=>g.tenantFloors?g.tenantFloors.filter(f=>f.tenantWallSpans.some(s=>s.wallIndex===wallIndex&&mid>=s.start&&mid<=s.end)):!g.tenantWallSpans||g.tenantWallSpans.some(s=>s.wallIndex===wallIndex&&mid>=s.start&&mid<=s.end)?[g]:[])};
  });
 }
 export function plannedLogoGroups(stores,brandId,placement,plan,legacySpans){
- const legacy=excludeSharedFloors(legacySpans,plan);
- return {legacy,shared:placement?[]:tenantFacadeGroups(plan,stores,brandId)};
+ let legacy=excludeSharedFloors(legacySpans,plan);
+ if(placement)return {legacy,shared:[]};
+ const initial=tenantFacadeGroups(plan,stores,brandId),shared=[];
+ for(const key of new Set(initial.map(g=>g.tenantKey))){
+  const parts=initial.filter(g=>g.tenantKey===key);
+  for(const f of plan.exclusiveFloors||[]){
+   if(f.keys.length!==1||f.keys[0]!==key||!legacySpans.some(s=>s.bottom<=f.bottom+1e-8&&s.top>=f.top-1e-8))continue;
+   parts.push({tenantKey:key,bottom:f.bottom,top:f.top,groundGlassTop:f.bottom<1e-8?f.top:null,tenantWallSpans:Array.from({length:plan.wallCount},(_,wallIndex)=>({wallIndex,start:0,end:1}))});
+  }
+  parts.sort((a,b)=>a.bottom-b.bottom);
+  const runs=[];
+  for(const part of parts){
+   const last=runs.at(-1);
+   if(last&&Math.abs(last.at(-1).top-part.bottom)<1e-8)last.push(part);
+   else runs.push([part]);
+  }
+  for(const run of runs){
+   if(!run.some(part=>initial.includes(part)))continue;
+   legacy=excludeSharedFloors(legacy,{sharedFloors:run});
+   if(run.length===1){shared.push(run[0]);continue;}
+   shared.push({tenantKey:key,bottom:run[0].bottom,top:run.at(-1).top,groundGlassTop:run[0].groundGlassTop,
+    tenantWallSpans:run.flatMap(part=>part.tenantWallSpans.map(w=>({...w,bottom:part.bottom,top:part.top}))),tenantFloors:run});
+  }
+ }
+ return {legacy,shared};
 }
