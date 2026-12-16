@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {paintImageFacade} from '../komorebi3d/objects/buildings/brand-facade.js';
 const polygon=[[0,0],[20,0],[20,10],[0,10]];
 const faces=[],mesh={};
-const options={bottom:4,top:8,texture:'test',backgroundColor:0xffffff,logoAspectRatio:2,texturedFaces:faces,tenantWallSpans:[{wallIndex:0,start:.4,end:.7}]};
+const options={bottom:4,top:8,texture:'test',backgroundColor:0xffffff,logoAspectRatio:2,logoWallIndices:[0],texturedFaces:faces,tenantWallSpans:[{wallIndex:0,start:.4,end:.7}]};
 assert.equal(paintImageFacade(()=>{},mesh,polygon,options),true);
 assert.equal(faces.length,1);
 const face=faces[0];
@@ -21,3 +21,27 @@ const plain=[];
 assert.equal(paintImageFacade(()=>{},mesh,polygon,{...options,texturedFaces:plain,tenantWallSpans:null}),true);
 assert.ok(plain[0].backgroundPositions.length>face.backgroundPositions.length);
 console.log('Tenant facade segment geometry PASS');
+
+// Compare the actual emitted logo geometry against the original wall selection.
+function draw(overrides={}){
+ const output=[];
+ assert.equal(paintImageFacade(()=>{},mesh,polygon,{...options,tenantWallSpans:null,texturedFaces:output,...overrides}),true);
+ return output[0];
+}
+const allSpans=polygon.map((_,wallIndex)=>({wallIndex,start:0,end:1}));
+const all=draw({tenantWallSpans:allSpans});
+assert.deepEqual(all.positions,draw().positions);
+const removed=draw({tenantWallSpans:[allSpans[1],allSpans[2]]});
+assert.equal(removed.positions.length,0);
+assert.ok(removed.backgroundPositions.length>0);
+const disconnected=draw({tenantWallSpans:[{wallIndex:0,start:0,end:.2},{wallIndex:0,start:.4,end:.7},allSpans[1]]});
+assert.equal(disconnected.positions.length,draw().positions.length);
+assert.ok(disconnected.positions.filter((_,i)=>i%3===0).every(x=>x>=8-1e-6&&x<=14+1e-6));
+const ground={bottom:0,top:4,groundGlassTop:4,entranceEdgeIndex:1,logoWallIndices:[0,1,2,3]};
+assert.deepEqual(draw({...ground,tenantWallSpans:allSpans}).positions,draw(ground).positions);
+assert.equal(draw({...ground,tenantWallSpans:[allSpans[0]]}).positions.length,0);
+const four={logoWallMode:'fourDirections'};
+assert.deepEqual(draw({...four,tenantWallSpans:allSpans}).positions,draw(four).positions);
+const dense={logoAspectRatio:10,logoWallIndices:[0,1,2,3]};
+assert.deepEqual(draw({...dense,tenantWallSpans:allSpans}).positions,draw(dense).positions);
+console.log('Tenant logo candidates never expand PASS');

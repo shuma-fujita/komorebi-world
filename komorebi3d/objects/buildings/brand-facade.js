@@ -88,7 +88,7 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
  const selectedIndices=Array.isArray(logoWallIndices)
   ?logoWallIndices:selectLogoWalls(polygon,[],[],blockedWalls);
  const allowedLogos=new Set(selectedIndices);
- const logoWalls=walls.filter(w=>allowedLogos.has(w.i));
+ const logoWalls=fullWalls.filter(w=>allowedLogos.has(w.i));
  if(!walls.length)return false;
  const useTexture=Array.isArray(texturedFaces);
  const facadeMode=imageFacadeMode({bottom,top,groundGlassTop});
@@ -103,18 +103,23 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
  const isEntrance=w=>limited?w===entranceWall:w.i===entranceEdgeIndex;
  const logoAreaBottom=withGroundGlass?glassTop:bottom;
  let facadeLogoWalls=withGroundGlass&&Number.isInteger(entranceEdgeIndex)
-  ?walls.filter(w=>w.i===entranceEdgeIndex)
+  ?fullWalls.filter(w=>w.i===entranceEdgeIndex)
   :logoOnGroundFasciaOnly&&withGroundGlass?[]:logoWalls;
- if(limited){
-  // Every exposed tenant segment is a candidate; preserve the common blockage
-  // rule and size each logo using its own physical width.
-  facadeLogoWalls=walls.filter(w=>!blockedWalls?.has(w.i));
- }else if(facadeMode==='upper-only'&&logoWallMode==='fourDirections'){
+ if(facadeMode==='upper-only'&&logoWallMode==='fourDirections'){
   const chosen=new Set(selectFourDirectionLogoWalls(polygon,facadeAssessment));
-  facadeLogoWalls=walls.filter(w=>chosen.has(w.i));
+  facadeLogoWalls=fullWalls.filter(w=>chosen.has(w.i));
  }else if(facadeMode==='upper-only'){
   const retained=new Set(suppressDenseLogoWalls(polygon,facadeLogoWalls.map(w=>w.i),logoAspectRatio,facadeAssessment,fitUpperRegion?Math.max(0,top-bottom-.28):MAX_UPPER_LOGO_HEIGHT_M));
   facadeLogoWalls=facadeLogoWalls.filter(w=>retained.has(w.i));
+ }
+ // Choose on the original footprint first; tenant ownership can only remove
+ // candidates. For disconnected intervals on one original edge, keep one
+ // longest interval (earliest along the edge on a tie), never add a sign.
+ if(limited){
+  facadeLogoWalls=facadeLogoWalls.flatMap(original=>{
+   const segments=walls.filter(w=>w.i===original.i).sort((a,b)=>b.length-a.length||a.start-b.start);
+   return segments.length?[segments[0]]:[];
+  });
  }
  // Keep decorative bands at one absolute height on every eligible wall,
  // including walls without a logo. The entrance wall determines that height.
