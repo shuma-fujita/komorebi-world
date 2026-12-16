@@ -107,7 +107,7 @@ export function matchStoreBuildings(elements,project,halfSize,identifyBrand){
   facilityOwners.get(owner.id).add(element.type+'/'+element.id);
   if(!brand)continue;
   if(!matched.has(owner.id))matched.set(owner.id,[]);
-  matched.get(owner.id).push({brand,sameBuilding:owner.sameBuilding,facility:facility,level:element.tags?.level,wikidata:element.tags?.['brand:wikidata'],
+  matched.get(owner.id).push({key:element.type+'/'+element.id,brand,sameBuilding:owner.sameBuilding,facility:facility,level:element.tags?.level,wikidata:element.tags?.['brand:wikidata'],
    name:String(element.tags?.['name:ja']||element.tags?.name||element.tags?.['brand:ja']||element.tags?.brand||'').trim()});
  }
  for(const [id,stores] of matched)for(const store of stores)store.hasOtherFacilities=facilityOwners.get(id).size>1;
