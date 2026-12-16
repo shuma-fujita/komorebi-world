@@ -291,7 +291,7 @@ export function selectLogoWalls(polygon,roads=[],otherBuildings=[],blockedWalls=
 // Four building-relative directions, independent of street frontage and
 // ground-level obstruction. Upper signs must not inherit door-level blocking.
 // Length-weighted fourth angular harmonic identifies orthogonal facade axes.
-export function selectFourDirectionLogoWalls(polygon,assessment=null){
+export function selectFourDirectionLogoWalls(polygon,assessment=null,widths=null){
  if(!Array.isArray(polygon)||polygon.length<3||!polygon.every(p=>p?.length===2&&p.every(Number.isFinite)))return [];
  const area=polygon.reduce((s,a,i)=>{const b=polygon[(i+1)%polygon.length];return s+a[0]*b[1]-b[0]*a[1];},0);
  if(Math.abs(area)<1e-8)return [];
@@ -309,8 +309,10 @@ export function selectFourDirectionLogoWalls(polygon,assessment=null){
  const axis=Math.hypot(c,s)>total*.15?Math.atan2(s,c)/4:longest.angle;
  const ranks=new Map((assessment??[]).map(e=>[e.i,facadeRoadRank(e)]));
  const groups=[[],[],[],[]];
- for(const edge of edges){
-  if(edge.len<Math.max(1.2,longest.len*.12))continue;
+ const available=widths?edges.filter(edge=>widths.has(edge.i)).map(edge=>({...edge,len:widths.get(edge.i)})):edges;
+ const maxWidth=Math.max(0,...available.map(edge=>edge.len));
+ for(const edge of available){
+  if(edge.len<Math.max(1.2,maxWidth*.12))continue;
   const delta=edge.angle-axis,step=Math.round(delta/(Math.PI/2));
   if(Math.abs(delta-step*Math.PI/2)>Math.PI/6+1e-8)continue;
   groups[(step%4+4)%4].push(edge);
@@ -331,4 +333,19 @@ export function selectTenantEntranceWall(polygon,walls,blockedWalls=null,assessm
  }
  const scoped=structure.filter(edge=>byIndex.has(edge.i)).map(edge=>({...edge,len:byIndex.get(edge.i).length}));
  return byIndex.get(selectEntranceWall(polygon,[],[],doorWidth,blockedWalls,scoped))??null;
+}
+
+// The same frontage selector, with the actual owned interval widths and
+// original normals/road assessment. Keep one segment per original edge.
+export function selectTenantLogoWalls(polygon,walls,blockedWalls=null,assessment=null,mode='upper'){
+ const byIndex=new Map();
+ for(const wall of walls){
+  const previous=byIndex.get(wall.i);
+  if(!previous||wall.length>previous.length||wall.length===previous.length&&wall.start<previous.start)byIndex.set(wall.i,wall);
+ }
+ const widths=new Map([...byIndex].map(([i,w])=>[i,w.length]));
+ const structure=assessment??assessFacadeWalls(polygon,[],[],blockedWalls);
+ const scoped=structure.filter(edge=>byIndex.has(edge.i)&&!blockedWalls?.has(edge.i)).map(edge=>({...edge,len:widths.get(edge.i)}));
+ const indices=mode==='fourDirections'?selectFourDirectionLogoWalls(polygon,assessment,widths):selectLogoWalls(polygon,[],[],blockedWalls,scoped);
+ return indices.map(i=>byIndex.get(i)).filter(Boolean);
 }

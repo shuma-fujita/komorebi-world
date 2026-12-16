@@ -4,7 +4,7 @@
 import {paintConvenienceGlazing,entranceLogoSize,paintConvenienceFasciaDividers} from './facade-glazing.js';
 import {CONVENIENCE_DOOR_WIDTH_M} from './facade-glazing.js';
 import {getFacadeImageAspectRatio} from '../../maps/map-facade-textures.js?v=startup-direct-20261207';
-import {selectLogoWalls,facadeRoadRank,selectFourDirectionLogoWalls,selectTenantEntranceWall} from '../../maps/entrance-wall-selection.js?v=shared-facade-priority-v1-20261128';
+import {selectLogoWalls,facadeRoadRank,selectFourDirectionLogoWalls,selectTenantEntranceWall,selectTenantLogoWalls} from '../../maps/entrance-wall-selection.js?v=shared-facade-priority-v1-20261128';
 // All fascia colors and image UV rectangles are disjoint parts of ONE plane.
 // Local PNG, Wiki and Registry use the same wall-panel geometry.
 const WALL_IMAGE_OFFSET_M=.012;
@@ -16,10 +16,10 @@ const WALL_COLOR_OFFSET_M=WALL_IMAGE_OFFSET_M;
 const MAX_UPPER_LOGO_HEIGHT_M=2.65;
 const LOGO_WALL_MARGIN_M=.35;
 const DENSE_LOGO_FRACTION=.8;
-export function suppressDenseLogoWalls(polygon,indices,aspectRatio,assessment=null,maxHeight=MAX_UPPER_LOGO_HEIGHT_M){
+export function suppressDenseLogoWalls(polygon,indices,aspectRatio,assessment=null,maxHeight=MAX_UPPER_LOGO_HEIGHT_M,availableWidths=null){
  const n=polygon.length;
  if(indices.length<2||!Number.isFinite(aspectRatio)||aspectRatio<=0)return indices.slice();
- const widths=polygon.map((p,i)=>Math.hypot(polygon[(i+1)%n][0]-p[0],polygon[(i+1)%n][1]-p[1]));
+ const widths=polygon.map((p,i)=>availableWidths?availableWidths.get(i)??0:Math.hypot(polygon[(i+1)%n][0]-p[0],polygon[(i+1)%n][1]-p[1]));
  const dense=new Set(indices.filter(i=>widths[i]>0&&
   Math.min(maxHeight*aspectRatio,Math.max(0,widths[i]-LOGO_WALL_MARGIN_M))/widths[i]>=DENSE_LOGO_FRACTION));
  // Only contiguous dense selected walls compete. Separate or spacious
@@ -106,23 +106,20 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
  let facadeLogoWalls=withGroundGlass&&Number.isInteger(entranceEdgeIndex)
   ?fullWalls.filter(w=>w.i===entranceEdgeIndex)
   :logoOnGroundFasciaOnly&&withGroundGlass?[]:logoWalls;
- if(facadeMode==='upper-only'&&logoWallMode==='fourDirections'){
-  const chosen=new Set(selectFourDirectionLogoWalls(polygon,facadeAssessment));
-  facadeLogoWalls=fullWalls.filter(w=>chosen.has(w.i));
- }else if(facadeMode==='upper-only'){
-  const retained=new Set(suppressDenseLogoWalls(polygon,facadeLogoWalls.map(w=>w.i),logoAspectRatio,facadeAssessment,fitUpperRegion?Math.max(0,top-bottom-.28):MAX_UPPER_LOGO_HEIGHT_M));
-  facadeLogoWalls=facadeLogoWalls.filter(w=>retained.has(w.i));
- }
- // Choose on the original footprint first; tenant ownership can only remove
- // candidates. For disconnected intervals on one original edge, keep one
- // longest interval (earliest along the edge on a tie), never add a sign.
  if(limited&&withGroundGlass){
   facadeLogoWalls=entranceWall?[entranceWall]:[];
- }else if(limited){
-  facadeLogoWalls=facadeLogoWalls.flatMap(original=>{
-   const segments=walls.filter(w=>w.i===original.i).sort((a,b)=>b.length-a.length||a.start-b.start);
-   return segments.length?[segments[0]]:[];
-  });
+ }else if(facadeMode==='upper-only'){
+  if(limited){
+   facadeLogoWalls=selectTenantLogoWalls(polygon,walls,blockedWalls,facadeAssessment,logoWallMode);
+  }else if(logoWallMode==='fourDirections'){
+   const chosen=new Set(selectFourDirectionLogoWalls(polygon,facadeAssessment));
+   facadeLogoWalls=fullWalls.filter(w=>chosen.has(w.i));
+  }
+  if(logoWallMode!=='fourDirections'){
+   const widths=limited?new Map(facadeLogoWalls.map(w=>[w.i,w.length])):null;
+   const retained=new Set(suppressDenseLogoWalls(polygon,facadeLogoWalls.map(w=>w.i),logoAspectRatio,facadeAssessment,fitUpperRegion?Math.max(0,top-bottom-.28):MAX_UPPER_LOGO_HEIGHT_M,widths));
+   facadeLogoWalls=facadeLogoWalls.filter(w=>retained.has(w.i));
+  }
  }
  // Keep decorative bands at one absolute height on every eligible wall,
  // including walls without a logo. The entrance wall determines that height.

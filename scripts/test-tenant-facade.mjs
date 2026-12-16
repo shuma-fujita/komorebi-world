@@ -29,14 +29,16 @@ function draw(overrides={}){
  return output[0];
 }
 const allSpans=polygon.map((_,wallIndex)=>({wallIndex,start:0,end:1}));
-const all=draw({tenantWallSpans:allSpans});
-assert.deepEqual(all.positions,draw().positions);
-const removed=draw({tenantWallSpans:[allSpans[1],allSpans[2]]});
+const all=draw({tenantWallSpans:allSpans,logoWallIndices:null});
+assert.deepEqual(all.positions,draw({logoWallIndices:null}).positions);
+const removed=draw({tenantWallSpans:[allSpans[1],allSpans[2]],blockedWalls:new Set([1,2])});
 assert.equal(removed.positions.length,0);
 assert.ok(removed.backgroundPositions.length>0);
 const disconnected=draw({tenantWallSpans:[{wallIndex:0,start:0,end:.2},{wallIndex:0,start:.4,end:.7},allSpans[1]]});
-assert.equal(disconnected.positions.length,draw().positions.length);
-assert.ok(disconnected.positions.filter((_,i)=>i%3===0).every(x=>x>=8-1e-6&&x<=14+1e-6));
+const onFirst=[];
+for(let i=0;i<disconnected.positions.length;i+=3)if(Math.abs(disconnected.positions[i+2]+.012)<1e-6)onFirst.push(disconnected.positions[i]);
+assert.equal(onFirst.length,6);
+assert.ok(onFirst.every(x=>x>=8-1e-6&&x<=14+1e-6));
 const ground={bottom:0,top:4,groundGlassTop:4,entranceEdgeIndex:1,logoWallIndices:[0,1,2,3]};
 assert.ok(draw({...ground,tenantWallSpans:allSpans}).positions.length>0);
 const relocated=draw({...ground,tenantWallSpans:[allSpans[0]]});
@@ -50,4 +52,13 @@ const four={logoWallMode:'fourDirections'};
 assert.deepEqual(draw({...four,tenantWallSpans:allSpans}).positions,draw(four).positions);
 const dense={logoAspectRatio:10,logoWallIndices:[0,1,2,3]};
 assert.deepEqual(draw({...dense,tenantWallSpans:allSpans}).positions,draw(dense).positions);
-console.log('Tenant logo candidates never expand PASS');
+console.log('Tenant facade selection uses owned wall widths PASS');
+
+// Two adjacent dense signs compete on their *owned* widths, not full walls.
+const short=draw({logoAspectRatio:10,tenantWallSpans:[{wallIndex:0,start:0,end:.12},{wallIndex:3,start:0,end:.65}]});
+assert.equal(short.positions.length,18);
+assert.ok(short.positions.filter((_,i)=>i%3===0).every(x=>Math.abs(x+.012)<1e-6));
+// Four-direction placement keeps building axes but ranks owned intervals.
+const narrowFour=draw({logoWallMode:'fourDirections',tenantWallSpans:[{wallIndex:0,start:0,end:.02},allSpans[2]]});
+assert.equal(narrowFour.positions.length,18);
+assert.ok(narrowFour.positions.filter((_,i)=>i%3===2).every(z=>Math.abs(z-10.012)<1e-6));
