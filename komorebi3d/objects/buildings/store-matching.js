@@ -113,3 +113,37 @@ export function matchStoreBuildings(elements,project,halfSize,identifyBrand){
  for(const [id,stores] of matched)for(const store of stores)store.hasOtherFacilities=facilityOwners.get(id).size>1;
  return matched;
 }
+
+// Tenant layout input is independent of logo availability. Keep the original
+ // OSM identity and level, and use the same ownership policy as storefronts.
+export function collectBuildingTenants(elements,project,halfSize){
+ const {locate}=footprintContext(elements,project,halfSize);
+ const result=new Map(),seen=new Set();
+ for(const element of elements){
+  if(!['node','way'].includes(element.type)||!['shop','amenity','tourism','office','leisure','healthcare'].some(k=>element.tags?.[k]))continue;
+  const key=element.type+'/'+element.id;
+  if(seen.has(key))continue;
+  const owner=locate(element);
+  if(!owner)continue;
+  let point=null,polygon=null;
+  if(element.type==='node'){
+   const p=project(element);
+   if(p.every(Number.isFinite))point=p;
+  }else{
+   const geometry=element.geometry||[];
+   if(geometry.length>=4&&geometry.every(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon))){
+    const points=geometry.map(project);
+    if(points.every(p=>p.every(Number.isFinite))&&Math.hypot(points[0][0]-points.at(-1)[0],points[0][1]-points.at(-1)[1])<=.5){
+     points.pop();
+     const area=Math.abs(points.reduce((sum,p,i)=>{const q=points[(i+1)%points.length];return sum+p[0]*q[1]-q[0]*p[1];},0))/2;
+     if(area>1e-7)polygon=points;
+    }
+   }
+  }
+  seen.add(key);
+  if(!result.has(owner.id))result.set(owner.id,[]);
+  result.get(owner.id).push({key,type:element.type,id:element.id,level:element.tags?.level,
+   tags:{...element.tags},sameBuilding:owner.sameBuilding,point,polygon});
+ }
+ return result;
+}
