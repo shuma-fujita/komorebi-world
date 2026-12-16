@@ -1,5 +1,7 @@
 // Shared, brand-independent facade window, entrance and fascia geometry.
 export const CONVENIENCE_DOOR_WIDTH_M=4;
+export const GROUND_GLAZING_FRACTION=.75;
+export function groundGlazingTop(bottom,top){return bottom+(top-bottom)*GROUND_GLAZING_FRACTION;}
 const CONVENIENCE_TARGET_PANEL_WIDTH_M=2;
 export function conveniencePanelLayout(length,{entrance=false,doorWidth=CONVENIENCE_DOOR_WIDTH_M,targetWidth=CONVENIENCE_TARGET_PANEL_WIDTH_M}={}){
  if(!Number.isFinite(length)||length<=0)return {segments:[],entrance:false,door:null};

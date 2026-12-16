@@ -9,7 +9,7 @@ import {inferBuildingLevelsFromTenants} from './map-tenant-levels.js?v=storey-he
 import {matchLoveHotelBuildings,resolveLoveHotelColor,resolveLoveHotelFloorSpans} from '../objects/buildings/love-hotel/osm-adapter.js?v=brothel-floor5-20261119';
 import {paintLoveHotelWall} from '../objects/buildings/love-hotel/common.js?v=brothel-floor5-20261119';
 import {LOVE_HOTEL_COLOR} from '../objects/buildings/love-hotel/const.js?v=love-hotel-pink-20261119';
-import {CONVENIENCE_DOOR_WIDTH_M} from '../objects/buildings/facade-glazing.js';
+import {CONVENIENCE_DOOR_WIDTH_M,groundGlazingTop} from '../objects/buildings/facade-glazing.js';
 import {selectEntranceWall,blockedBuildingWalls,selectLogoWalls,assessFacadeWalls} from './entrance-wall-selection.js?v=entrance-road-priority-20261206';
 import {matchFoodBuildings,resolveFoodPaint} from '../objects/buildings/food/osm-adapter.js?v=storey-height-20261206';
 import {matchLogoBuildings,paintLogoBuilding,contiguousLogoGroups} from '../objects/buildings/logos/osm-adapter.js?v=remove-hidakaya-20261206';
@@ -232,12 +232,12 @@ function applyBuildingRoof(m,p,h,plan,claims,faces,tint,emitPlain=true){
 // Step 1: remove the original opaque wall only where the accepted image
 // facade generates its own solid background. The shared image painter skips
 // edges <= 0.1m, leaves blocked ground floors unpainted, and reserves the
-// bottom 80% for glazing. Keep the backing behind glazing until Step 3.
+// bottom 75% for glazing. Keep the backing behind glazing until Step 3.
 function imageWallExclusions(groups,length,blocked){
  if(length<=.1||!groups.length)return [];
  return groups.map(({bottom,top,groundGlassTop})=>{
   const ground=Number.isFinite(groundGlassTop)&&groundGlassTop>bottom+1e-8&&groundGlassTop<=top+1e-8;
-  return {bottom:ground?(blocked?groundGlassTop:bottom+(groundGlassTop-bottom)*.8):bottom,top};
+  return {bottom:ground?(blocked?groundGlassTop:groundGlazingTop(bottom,groundGlassTop)):bottom,top};
  }).filter(span=>span.top>span.bottom+1e-8).sort((a,b)=>a.bottom-b.bottom);
 }
 function building(m,p,h,t,spans,front,tags,pinkSpans=[],foodSpans=[],blockedWalls=new Set(),paintedGroups=[],texturedFaces=null,ownerKey=null,roofTint=t){

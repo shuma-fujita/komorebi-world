@@ -2,7 +2,7 @@
 // geometry is generated here; the fixed Komorebi Engine is left untouched.
 // Texture selection is handled by app-owned Renderer A/B facade layers.
 import {paintConvenienceGlazing,entranceLogoSize,paintConvenienceFasciaDividers} from './facade-glazing.js';
-import {CONVENIENCE_DOOR_WIDTH_M} from './facade-glazing.js';
+import {CONVENIENCE_DOOR_WIDTH_M,groundGlazingTop} from './facade-glazing.js';
 import {getFacadeImageAspectRatio} from '../../maps/map-facade-textures.js?v=startup-direct-20261207';
 import {selectLogoWalls,facadeRoadRank,selectFourDirectionLogoWalls,selectTenantEntranceWall,selectTenantLogoWalls} from '../../maps/entrance-wall-selection.js?v=shared-facade-priority-v1-20261128';
 // All fascia colors and image UV rectangles are disjoint parts of ONE plane.
@@ -95,9 +95,9 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
  const facadeMode=imageFacadeMode({bottom,top,groundGlassTop});
  const withGroundGlass=facadeMode!=='upper-only';
  const isGroundOnly=facadeMode==='ground-only';
- // A branded ground floor reserves its upper 20% as the fascia.
+ // A branded ground floor reserves its upper 25% as the fascia.
  // The glazing ends below it; logos occupy only fascia + contiguous upper walls.
- const glassTop=withGroundGlass?bottom+(groundGlassTop-bottom)*.8:bottom;
+ const glassTop=withGroundGlass?groundGlazingTop(bottom,groundGlassTop):bottom;
  // The existing fascia height is fixed. Fit the image inside the full door-width area.
  const buildingEntranceWall=walls.filter(w=>w.i===entranceEdgeIndex&&w.length>=CONVENIENCE_DOOR_WIDTH_M-1e-7&&!blockedWalls?.has(w.i)).sort((a,b)=>b.length-a.length)[0];
  const entranceWall=limited&&withGroundGlass?selectTenantEntranceWall(polygon,walls,blockedWalls,facadeAssessment,CONVENIENCE_DOOR_WIDTH_M):buildingEntranceWall;
@@ -364,7 +364,7 @@ export function continuousTenantLogoRectangles(polygon,floors,{logoAspectRatio=1
     if(f.groundGlassTop!==null&&blockedWalls?.has(i))break;
     common=common.flatMap(([a,b])=>f.tenantWallSpans.filter(w=>w.wallIndex===i).map(w=>[Math.max(a,w.start),Math.min(b,w.end)]).filter(([c,d])=>d>c+1e-8));
     if(!common.length)break;
-    const first=floors[lo],bottom=first.groundGlassTop!==null?first.bottom+(first.groundGlassTop-first.bottom)*.8:first.bottom,top=f.top;
+    const first=floors[lo],bottom=first.groundGlassTop!==null?groundGlazingTop(first.bottom,first.groundGlassTop):first.bottom,top=f.top;
     for(const [a,b] of common){
      const h=Math.min(fitUpperRegion?Infinity:MAX_UPPER_LOGO_HEIGHT_M,top-bottom-.28,((b-a)*length-LOGO_WALL_MARGIN_M)/logoAspectRatio);
      if(h<=0)continue;
