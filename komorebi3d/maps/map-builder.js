@@ -1,6 +1,6 @@
 import {GROUND_SURFACE_RENDER} from '../ground-surface.js';
 import {objectPose,placeObjectPoint,placeObjectGeometry} from './object-placement.js';
-import {normalizeTenantFacades,planTenantFacades,plannedLogoGroups,facadeWallSlices} from '../objects/buildings/tenant-facade-plan.js';
+import {normalizeTenantFacades,planTenantFacades,plannedLogoGroups,facadeWallSlices,tenantRoofParts} from '../objects/buildings/tenant-facade-plan.js';
 import {withStoreFootprintReuse,collectBuildingTenants} from '../objects/buildings/store-matching.js?v=dual-tag-store-levels-20261206';
 import {measureStartup} from './startup-profile.js?v=registry-batch-20261207';
 import {estimateBuildingHeight,validBuildingHeight} from './building-height.js?v=storey-height-20261206';
@@ -210,6 +210,15 @@ function top(m,p,h,t,emit=tri){
 // Reuse the building's original cap triangulation for a facade-owned roof.
 // Its original cap is OMITTED when the facade receives these triangles.
 function roofPositions(p,h){const mesh=builder();top(mesh,p,h,0xffffff);return mesh.positions;}
+function tenantRoofPositions(region,h){return region.pieces.flatMap(piece=>roofPositions(piece,h));}
+function attachTenantRoof(face,plan,height){
+ if(!face.tenantKey||Math.abs(face.top-height)>=1e-6)return;
+ const region=tenantRoofParts(plan,height,[face.tenantKey])?.owned[0];
+ if(!region)return;
+ face.tenantRoof=true;
+ face.roofCandidatePositions=tenantRoofPositions(region,height);
+ face.roofPositions=face.roofCandidatePositions;
+}
 // Step 1: remove the original opaque wall only where the accepted image
 // facade generates its own solid background. The shared image painter skips
 // edges <= 0.1m, leaves blocked ground floors unpainted, and reserves the
@@ -474,6 +483,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
      facadeAssessment,new Set([remoteLogoOnly]),remoteLogoOnly,coveredRegistryDomains,tenantPlan);
     for(const face of texturedFaces)if(face.ownerKey===e.type+'/'+e.id){
      face.remoteLogoId=remoteLogoOnly;
+     attachTenantRoof(face,tenantPlan,height);
      if(!face.tenantWallSpans&&Math.abs(face.top-height)<1e-6){
       face.roofCandidatePositions=roofPositions(p,height);
       face.roofPositions=face.roofCandidatePositions;
@@ -511,14 +521,17 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
     // One common wall-generation rule for local PNG and remote Wiki/Registry:
     // occupied image regions are CUT OUT of the normal wall, never overlaid.
     const ownerKey=e.type+'/'+e.id;
+    const roofParts=tenantRoofParts(tenantPlan,height,paintedGroups.filter(g=>Math.abs(g.top-height)<1e-6&&g.tenantKey).map(g=>g.tenantKey));
+    if(roofParts)for(const face of texturedFaces.slice(faceStart))attachTenantRoof(face,tenantPlan,height);
     const localRoofFace=texturedFaces.find(face=>face.ownerKey===ownerKey&&!face.tenantWallSpans&&Math.abs(face.top-height)<1e-6);
     const remoteRoofGroup=paintedGroups.find(group=>group.remoteLogoId&&!group.tenantWallSpans&&Math.abs(group.top-height)<1e-6);
     if(localRoofFace){
      localRoofFace.roofCandidatePositions=roofPositions(p,height);
      localRoofFace.roofPositions=localRoofFace.roofCandidatePositions;
     }else if(remoteRoofGroup)roofRemoteOwners.set(ownerKey,remoteRoofGroup.remoteLogoId);
-    const roofTint=localRoofFace||remoteRoofGroup?null:
-     pinkSpans.some(span=>Math.abs(span.top-height)<1e-6)?LOVE_HOTEL_COLOR:tint;
+    const plainRoofTint=pinkSpans.some(span=>Math.abs(span.top-height)<1e-6)?LOVE_HOTEL_COLOR:tint;
+    const roofTint=localRoofFace||remoteRoofGroup||roofParts?null:plainRoofTint;
+    if(roofParts)for(const piece of roofParts.plain)top(buildingMesh,piece,height,plainRoofTint);
     building(buildingMesh,p,height,tint,[],frontEdge,tags,pinkSpans,foodSpans,
      blockedWalls,paintedGroups,texturedFaces,ownerKey,roofTint);
    }

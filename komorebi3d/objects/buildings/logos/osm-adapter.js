@@ -115,11 +115,11 @@ export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredL
    if(occupied.some(other=>facadeGroupsOverlap(group,other)))continue;
    const {groundGlassTop,tenantWallSpans,tenantFloors}=group;
    if(paint(quad,mesh,polygon,{bottom:group.bottom,top:group.top,texturedFaces,ownerKey,
-    groundGlassTop,entranceEdgeIndex,blockedWalls,logoWallIndices,facadeAssessment,tenantWallSpans,tenantFloors})){
+    groundGlassTop,entranceEdgeIndex,blockedWalls,logoWallIndices,facadeAssessment,tenantWallSpans,tenantFloors,tenantKey:group.tenantKey})){
     occupied.push(group);count++;
     // Report only successfully generated image facades, never speculative
     // occupancy or groups rejected by the painter / floor conflict check.
-    paintedGroups?.push({bottom:group.bottom,top:group.top,groundGlassTop,...(tenantWallSpans?{tenantWallSpans}:{}),...(tenantFloors?{tenantFloors}:{})});
+    paintedGroups?.push({tenantKey:group.tenantKey,bottom:group.bottom,top:group.top,groundGlassTop,...(tenantWallSpans?{tenantWallSpans}:{}),...(tenantFloors?{tenantFloors}:{})});
    }
   }
  }

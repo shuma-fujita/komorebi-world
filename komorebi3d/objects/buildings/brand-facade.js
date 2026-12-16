@@ -54,12 +54,12 @@ export function imageFacadeMode({bottom,top,groundGlassTop}={}){
  return top>groundGlassTop+1e-8?'ground-and-upper':'ground-only';
 }
 
-export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=null,ownerKey=null,texture,backgroundColor,drawFallbackLogo=null,logoAspectRatio=1,backgroundUV=[.04,.04],backgroundSample='corners',groundGlassTop=null,entranceEdgeIndex=null,logoOnGroundFasciaOnly=false,blockedWalls=null,logoWallIndices=null,facadeAssessment=null,sideBands=null,logoVerticalRange=null,logoSidePadding=0,bandsAcrossLogo=false,fitUpperRegion=false,facadeLines=null,logoWallMode='upper',tenantWallSpans=null,tenantFloors=null,tenantLogoRectangles=null}={}){
+export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=null,ownerKey=null,texture,backgroundColor,drawFallbackLogo=null,logoAspectRatio=1,backgroundUV=[.04,.04],backgroundSample='corners',groundGlassTop=null,entranceEdgeIndex=null,logoOnGroundFasciaOnly=false,blockedWalls=null,logoWallIndices=null,facadeAssessment=null,sideBands=null,logoVerticalRange=null,logoSidePadding=0,bandsAcrossLogo=false,fitUpperRegion=false,facadeLines=null,logoWallMode='upper',tenantWallSpans=null,tenantFloors=null,tenantLogoRectangles=null,tenantKey=null}={}){
  if(!Array.isArray(polygon)||polygon.length<4||
   !Number.isFinite(bottom)||!Number.isFinite(top)||bottom<0||top-bottom<1.5||
   !polygon.every(p=>p.length===2&&p.every(Number.isFinite))||
   typeof texture!=='string'||!texture||!Array.isArray(backgroundUV)||backgroundUV.length!==2||backgroundUV.some(v=>!Number.isFinite(v)||v<0||v>1)||!Number.isFinite(logoAspectRatio)||logoAspectRatio<=0||!Number.isInteger(backgroundColor)||backgroundColor<0||backgroundColor>0xffffff)return false;
- if(Array.isArray(tenantFloors)&&tenantFloors.length>1)return paintContinuousTenant(quad,mesh,polygon,{bottom,top,texturedFaces,ownerKey,texture,backgroundColor,drawFallbackLogo,logoAspectRatio,backgroundUV,backgroundSample,groundGlassTop,entranceEdgeIndex,logoOnGroundFasciaOnly,blockedWalls,logoWallIndices,facadeAssessment,sideBands,logoVerticalRange,logoSidePadding,bandsAcrossLogo,fitUpperRegion,facadeLines,logoWallMode,tenantFloors});
+ if(Array.isArray(tenantFloors)&&tenantFloors.length>1)return paintContinuousTenant(quad,mesh,polygon,{bottom,top,texturedFaces,ownerKey,texture,backgroundColor,drawFallbackLogo,logoAspectRatio,backgroundUV,backgroundSample,groundGlassTop,entranceEdgeIndex,logoOnGroundFasciaOnly,blockedWalls,logoWallIndices,facadeAssessment,sideBands,logoVerticalRange,logoSidePadding,bandsAcrossLogo,fitUpperRegion,facadeLines,logoWallMode,tenantFloors,tenantKey});
  // Use the actual decoded PNG ratio; retain the configured ratio only if the image could not load.
  if(Array.isArray(texturedFaces))logoAspectRatio=getFacadeImageAspectRatio(texture,logoAspectRatio);
  let twiceArea=0;
@@ -343,6 +343,7 @@ if(customRect){
    }
   }
  }
+ if(tenantKey)surface.tenantKey=tenantKey;
  if(limited)surface.tenantWallSpans=walls.map(w=>({wallIndex:w.i,start:w.start,end:w.end}));
  if(useTexture)texturedFaces.push(surface);
  return true;

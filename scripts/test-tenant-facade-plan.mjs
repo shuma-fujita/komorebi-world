@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {matchStoreBuildings,collectBuildingTenants} from '../komorebi3d/objects/buildings/store-matching.js?v=dual-tag-store-levels-20261206';
-import {planTenantFacades,tenantFacadeGroups,excludeSharedFloors,plannedLogoGroups} from '../komorebi3d/objects/buildings/tenant-facade-plan.js';
+import {planTenantFacades,tenantFacadeGroups,excludeSharedFloors,plannedLogoGroups,tenantRoofParts} from '../komorebi3d/objects/buildings/tenant-facade-plan.js';
 const polygon=[[0,0],[20,0],[20,10],[0,10]];
 const tags={'building:levels':'3'};
 const brand={id:'same-brand'};
@@ -44,3 +44,15 @@ assert.equal(stacked.shared.length,1);
 assert.equal(stacked.shared[0].tenantFloors.length,3);
 assert.equal(stacked.shared[0].tenantFloors[0].tenantWallSpans.find(w=>w.wallIndex===0).width,6);
 assert.equal(stacked.shared[0].tenantFloors[1].tenantWallSpans.find(w=>w.wallIndex===0).end,1);
+
+const roofTenants=[{key:'node/a',type:'node',level:'1',point:[5,5]},{key:'node/b',type:'node',level:'1',point:[15,5]}];
+const roofPlan=planTenantFacades(polygon,roofTenants,{'building:levels':'2'},8);
+const roof=tenantRoofParts(roofPlan,8,['node/a']);
+const area=p=>Math.abs(p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a[0]*b[1]-a[1]*b[0]},0)/2);
+const sum=pieces=>pieces.reduce((s,p)=>s+area(p),0);
+assert.equal(roof.owned.length,1);
+assert.ok(Math.abs(sum(roof.owned[0].pieces)-100)<1e-7);
+assert.ok(Math.abs(sum(roof.plain)-100)<1e-7);
+assert.equal(tenantRoofParts(roofPlan,12,['node/a']),null);
+assert.ok(Math.abs(sum(tenantRoofParts(roofPlan,8,[]).plain)-200)<1e-7);
+assert.equal(tenantRoofParts(roofPlan,8,['node/a','node/b']).plain.length,0);

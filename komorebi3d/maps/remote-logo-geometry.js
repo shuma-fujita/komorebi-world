@@ -156,7 +156,7 @@ export function refreshRemoteLogoBuilding(world,id,ids,createMeshGeometry){
  // forces A and B to recreate GPU buffers if remote ownership changes.
  world.texturedFaces=world.texturedFaces.map(face=>{
   if(face.ownerKey!==id||!face.remoteLogoId)return face;
-  const owned=face.remoteLogoId===shell.roofRemoteOwner&&
+  const owned=(face.tenantRoof?accepted.has(face.remoteLogoId):face.remoteLogoId===shell.roofRemoteOwner)&&
    Array.isArray(face.roofCandidatePositions)&&face.roofCandidatePositions.length>0;
   if(Boolean(face.roofPositions?.length)===owned)return face;
   return {...face,roofPositions:owned?face.roofCandidatePositions:[]};

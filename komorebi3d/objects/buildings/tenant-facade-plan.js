@@ -19,7 +19,7 @@ export function planTenantFacades(polygon,tenants,tags,height,inferredLevels=nul
   const layout=buildTenantLayout(polygon,selected);
   const walls=layout.ok?tenantWallIntervals(polygon,layout):[];
   sharedFloors.push({bottom:floor.bottom,top:floor.top,
-   keys:selected.map(t=>t.key),ok:layout.ok,reason:layout.reason??null,walls});
+   keys:selected.map(t=>t.key),ok:layout.ok,reason:layout.reason??null,walls,regions:layout.ok?layout.regions:[],unassigned:layout.ok?layout.unassigned:[]});
  }
  return {sharedFloors,unresolved,exclusiveFloors:floors.filter(f=>!sharedFloors.some(s=>Math.abs(s.bottom-f.bottom)<1e-8)).map(f=>({bottom:f.bottom,top:f.top,keys:f.tenants.filter(t=>mode!=='logo'||logoKeys.has(t.key)).map(t=>t.key)})),wallCount:polygon.length};
 }
@@ -100,4 +100,17 @@ export function plannedLogoGroups(stores,brandId,placement,plan,legacySpans){
   }
  }
  return {legacy,shared};
+}
+
+// The exact same top-floor partition supplies the roof and walls. An absent
+// or invalid shared floor leaves the original roof policy untouched.
+export function tenantRoofParts(plan,height,acceptedKeys=[]){
+ const floor=plan?.sharedFloors.find(f=>f.ok&&Math.abs(f.top-height)<1e-6);
+ if(!floor)return null;
+ const keys=new Set(acceptedKeys),owned=[],plain=[...floor.unassigned];
+ for(const region of floor.regions){
+  if(keys.has(region.key))owned.push(region);
+  else plain.push(...region.pieces);
+ }
+ return {owned,plain};
 }
