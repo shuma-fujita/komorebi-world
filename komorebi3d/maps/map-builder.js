@@ -1,6 +1,7 @@
 import {GROUND_SURFACE_RENDER} from '../ground-surface.js';
 import {objectPose,placeObjectPoint,placeObjectGeometry} from './object-placement.js';
-import {withStoreFootprintReuse} from '../objects/buildings/store-matching.js?v=dual-tag-store-levels-20261206';
+import {planTenantFacades,plannedLogoGroups,facadeWallSlices} from '../objects/buildings/tenant-facade-plan.js';
+import {withStoreFootprintReuse,collectBuildingTenants} from '../objects/buildings/store-matching.js?v=dual-tag-store-levels-20261206';
 import {measureStartup} from './startup-profile.js?v=registry-batch-20261207';
 import {estimateBuildingHeight,validBuildingHeight} from './building-height.js?v=storey-height-20261206';
 import {priorityDistanceSq,comparePriority,shouldReprioritize} from './map-priority.js?v=shared-distance-v1-20261129';
@@ -78,7 +79,7 @@ function createFeatureWorkQueue(elements,xy,priorityX,priorityZ){
 }
 // A single candidate planner serves the progressive build and late optional catalog arrival.
 // Each source starts independently. A successful Registry image overrides only its linked tenant.
-export function describeRemoteLogoCandidate(stores,tags,height,inferredLevels,osmKey,centerX,centerZ){
+export function describeRemoteLogoCandidate(stores,tags,height,inferredLevels,osmKey,centerX,centerZ,tenantPlan=null){
  const qids=[...new Set((stores||[]).map(s=>s.brand?.wikidataId).filter(Boolean))];
  const ids=[],fallbacks={},skipped=[],names={};
  for(const id of qids){
@@ -86,7 +87,8 @@ export function describeRemoteLogoCandidate(stores,tags,height,inferredLevels,os
   const first=matches.find(s=>s.name);
   if(first)names[id]=first.name;
   const spans=resolveLogoLevels(stores,tags,height,inferredLevels,'wikidata:'+id);
-  if(spans.length)ids.push(id);
+  const groups=plannedLogoGroups(stores,'wikidata:'+id,null,tenantPlan,spans);
+   if(groups.legacy.length||groups.shared.length)ids.push(id);
   else skipped.push({id,name:names[id]||'',
    reason:matches.every(s=>s.level==null||String(s.level).trim()==='')?'levelタグなし':'描画可能な階なし'});
  }
@@ -94,9 +96,10 @@ export function describeRemoteLogoCandidate(stores,tags,height,inferredLevels,os
   const eligible=(stores||[]).map(store=>target.stores.includes(store)
    ?{...store,brand:{...store.brand,id:target.brandId}}:store);
   const spans=target.placement?resolveTopLogoPlacement(eligible,tags,height,inferredLevels,target.brandId,target.placement):resolveLogoLevels(eligible,tags,height,inferredLevels,target.brandId);
-  const ground=spans.find(span=>Math.abs(span.bottom)<1e-8);
-  const variants=[...new Set(contiguousLogoGroups(spans).map(group=>{
-   const groundOnly=!target.placement&&ground&&group.bottom<1e-8&&group.top<=ground.top+1e-8;
+  const {legacy,shared}=plannedLogoGroups(eligible,target.brandId,target.placement,tenantPlan,spans);
+   const ground=legacy.find(span=>Math.abs(span.bottom)<1e-8);
+  const variants=[...new Set([...contiguousLogoGroups(legacy),...shared].map(group=>{
+   const groundOnly=!target.placement&&(group.tenantWallSpans?group.groundGlassTop!==null:ground&&group.bottom<1e-8&&group.top<=ground.top+1e-8);
    return registryLogoChoice(target.domain,!groundOnly,target.display)?.id;
   }).filter(Boolean))];
   ids.push(...variants);
@@ -111,7 +114,8 @@ export function createLateLogoCandidateIndex(map,halfSize=1000){
  if(!getLogoRegistryCatalog()?.records.size||!map?.elements?.length)return null;
  const {xy}=createMapCoordinates(map.tile);
  const matches=measureStartup("registry:match","",()=>matchLogoBuildings(map.elements,xy,halfSize));
- const matched=new Map([...matches].map(([id,stores])=>[String(id),stores]));
+ const tenants=collectBuildingTenants(map.elements,xy,halfSize);
+  const matched=new Map([...matches].map(([id,stores])=>[String(id),stores]));
  const inferred=measureStartup("registry:levels","",()=>inferBuildingLevelsFromTenants(map.elements,xy,halfSize));
  return {
   candidates(features,domain=null){
@@ -124,9 +128,11 @@ export function createLateLogoCandidateIndex(map,halfSize=1000){
     const bounds=b.bounds||[];
     const missing=!Number.isFinite(Number(b.tags?.height))&&
      !Number.isFinite(Number(b.tags?.['building:levels']));
-    const candidate=describeRemoteLogoCandidate(stores,b.tags,b.height,
+    const inferredLevels=missing?inferred.get(b.osmId)||null:null;
+     const tenantPlan=planTenantFacades(b.points,tenants.get(b.osmId)||[],b.tags,b.height,inferredLevels);
+     const candidate=describeRemoteLogoCandidate(stores,b.tags,b.height,
      missing?inferred.get(b.osmId)||null:null,b.osmType+'/'+b.osmId,
-     (bounds[0]+bounds[1])/2,(bounds[2]+bounds[3])/2);
+     (bounds[0]+bounds[1])/2,(bounds[2]+bounds[3])/2,tenantPlan);
     if(candidate?.ids.some(id=>id.startsWith('registry:')&&
      (!domain||id.startsWith('registry:'+domain+':'))))candidates.push(candidate);
    }
@@ -229,8 +235,11 @@ function building(m,p,h,t,spans,front,tags,pinkSpans=[],foodSpans=[],blockedWall
  for(let i=0;i<n;i++){
   const e=edges[i],side=i===front?'front':i===back?'back':'side';
   const blocked=blockedWalls.has(i);
-  paintFoodWall(quad,m,e.a,e.b,h,t,spans,foodSpans,side,outward,blocked,
-   imageWallExclusions(paintedGroups,e.len,blocked),texturedFaces,ownerKey);
+  for(const slice of facadeWallSlices(paintedGroups,i)){
+   const point=u=>[e.a[0]+(e.b[0]-e.a[0])*u,e.a[1]+(e.b[1]-e.a[1])*u];
+   paintFoodWall(quad,m,point(slice.start),point(slice.end),h,t,spans,foodSpans,side,outward,blocked,
+    imageWallExclusions(slice.groups,e.len*(slice.end-slice.start),blocked),texturedFaces,ownerKey);
+  }
   paintLoveHotelWall(quad,m,e.a,e.b,pinkSpans,LOVE_HOTEL_COLOR,outward);
  }
  if(roofTint!==null)top(m,p,h,roofTint);
@@ -294,9 +303,10 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
   batchStart=end+1;
   return batch;
  }
- const [foodBuildings,logoBuildings]=reuse('stores',()=>withStoreFootprintReuse(xy,()=>[
+ const [foodBuildings,logoBuildings,buildingTenants]=reuse('stores',()=>withStoreFootprintReuse(xy,()=>[
   measurePreparation('飲食店紐付け',()=>matchFoodBuildings(map.elements,xy,HALF)),
-  measurePreparation('ロゴ紐付け',()=>matchLogoBuildings(map.elements,xy,HALF,onWikiSkip))
+  measurePreparation('ロゴ紐付け',()=>matchLogoBuildings(map.elements,xy,HALF,onWikiSkip)),
+   measurePreparation('テナント情報',()=>collectBuildingTenants(map.elements,xy,HALF))
  ]));
  if(splitPreparation)yield {type:'preparation',phase:'stores'};
  const loveHotelBuildings=reuse('hotel',()=>measurePreparation('ラブホテル紐付け',()=>matchLoveHotelBuildings(map.elements,xy,HALF)));
@@ -411,6 +421,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
    const pinkSpans=resolveLoveHotelFloorSpans(e.id,loveHotelBuildings,tags,height,inferredLevels)||[];
    const foodSpans=resolveFoodPaint(foodBuildings.get(e.id),tags,height,inferredLevels);
    const logoStores=logoBuildings.get(e.id)||[];
+    const tenantPlan=logoStores.length?planTenantFacades(p,buildingTenants.get(e.id)||[],tags,height,inferredLevels):null;
    // Plain walls and cap only: no image, tenant paint or hotel overlays.
    // Compare projected footprint, resolved height/color and raw OSM identity.
    // The plain wall painter ignores front/blocked/side when no exclusions exist.
@@ -451,19 +462,19 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
    // Reuse the exact drawing floor policy before requesting remote images.
    // A valid floor is necessary, though facade/occupancy checks can still reject a sign.
    const candidate=describeRemoteLogoCandidate(logoStores,tags,height,inferredLevels,
-    e.type+'/'+e.id,(minX+maxX)/2,(minZ+maxZ)/2);
+    e.type+'/'+e.id,(minX+maxX)/2,(minZ+maxZ)/2,tenantPlan);
    if(remoteLogoOnly){
     // The image/glazing of just this tenant is kept as an independent mesh.
     // Opaque wall exclusions are handled by the same painter in the shell.
     const occupied=[...otherStoreSpans];
     paintLogoBuilding(quad,builder(),p,logoStores,tags,height,inferredLevels,[],
-     e.type+'/'+e.id,occupied,frontEdge,blockedWalls,logoWallIndices,[],facadeAssessment);
+     e.type+'/'+e.id,occupied,frontEdge,blockedWalls,logoWallIndices,[],facadeAssessment,null,null,null,tenantPlan);
     paintLogoBuilding(quad,buildingMesh,p,logoStores,tags,height,inferredLevels,
      texturedFaces,e.type+'/'+e.id,occupied,frontEdge,blockedWalls,logoWallIndices,[],
-     facadeAssessment,new Set([remoteLogoOnly]),remoteLogoOnly,coveredRegistryDomains);
+     facadeAssessment,new Set([remoteLogoOnly]),remoteLogoOnly,coveredRegistryDomains,tenantPlan);
     for(const face of texturedFaces)if(face.ownerKey===e.type+'/'+e.id){
      face.remoteLogoId=remoteLogoOnly;
-     if(Math.abs(face.top-height)<1e-6){
+     if(!face.tenantWallSpans&&Math.abs(face.top-height)<1e-6){
       face.roofCandidatePositions=roofPositions(p,height);
       face.roofPositions=face.roofCandidatePositions;
      }
@@ -475,7 +486,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
     paintLogoBuilding(quad,buildingMesh,p,logoStores,tags,height,
      inferredLevels,texturedFaces,e.type+'/'+e.id,otherStoreSpans,frontEdge,
      blockedWalls,logoWallIndices,paintedGroups,facadeAssessment,
-     wallShellReadyLogos?null:enabledGenericLogos);
+     wallShellReadyLogos?null:enabledGenericLogos,null,null,tenantPlan);
     if(wallShellReadyLogos){
      // The initial batch was published with ordinary walls. When a remote
      // image succeeds, recompute ONLY its building's opaque wall shell.
@@ -493,15 +504,15 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
       paintLogoBuilding(quad,builder(),p,logoStores,
        tags,height,inferredLevels,[],e.type+'/'+e.id,occupied,frontEdge,
        blockedWalls,logoWallIndices,paintedGroups,facadeAssessment,
-       new Set([id]),id,covered);
+       new Set([id]),id,covered,tenantPlan);
       for(let k=start;k<paintedGroups.length;k++)paintedGroups[k].remoteLogoId=id;
      }
     }
     // One common wall-generation rule for local PNG and remote Wiki/Registry:
     // occupied image regions are CUT OUT of the normal wall, never overlaid.
     const ownerKey=e.type+'/'+e.id;
-    const localRoofFace=texturedFaces.find(face=>face.ownerKey===ownerKey&&Math.abs(face.top-height)<1e-6);
-    const remoteRoofGroup=paintedGroups.find(group=>group.remoteLogoId&&Math.abs(group.top-height)<1e-6);
+    const localRoofFace=texturedFaces.find(face=>face.ownerKey===ownerKey&&!face.tenantWallSpans&&Math.abs(face.top-height)<1e-6);
+    const remoteRoofGroup=paintedGroups.find(group=>group.remoteLogoId&&!group.tenantWallSpans&&Math.abs(group.top-height)<1e-6);
     if(localRoofFace){
      localRoofFace.roofCandidatePositions=roofPositions(p,height);
      localRoofFace.roofPositions=localRoofFace.roofCandidatePositions;

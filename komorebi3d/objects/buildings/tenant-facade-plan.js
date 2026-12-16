@@ -50,3 +50,25 @@ export function excludeSharedFloors(spans,plan){
  }
  return result;
 }
+
+// Shared floors use independent physical wall intervals. Legacy groups own
+// the entire perimeter over their vertical span.
+export function facadeGroupsOverlap(a,b){
+ if(a.bottom>=b.top-1e-8||b.bottom>=a.top-1e-8)return false;
+ if(!a.tenantWallSpans||!b.tenantWallSpans)return true;
+ return a.tenantWallSpans.some(x=>b.tenantWallSpans.some(y=>x.wallIndex===y.wallIndex&&x.start<y.end-1e-8&&x.end>y.start+1e-8));
+}
+export function facadeWallSlices(groups,wallIndex){
+ const boundaries=[0,1];
+ for(const group of groups)for(const span of group.tenantWallSpans||[])
+  if(span.wallIndex===wallIndex)boundaries.push(span.start,span.end);
+ const ordered=[...new Set(boundaries)].sort((a,b)=>a-b);
+ return ordered.slice(1).map((end,i)=>{
+  const start=ordered[i],mid=(start+end)/2;
+  return {start,end,groups:groups.filter(g=>!g.tenantWallSpans||g.tenantWallSpans.some(s=>s.wallIndex===wallIndex&&mid>=s.start&&mid<=s.end))};
+ });
+}
+export function plannedLogoGroups(stores,brandId,placement,plan,legacySpans){
+ const legacy=excludeSharedFloors(legacySpans,plan);
+ return {legacy,shared:placement?[]:tenantFacadeGroups(plan,stores,brandId)};
+}

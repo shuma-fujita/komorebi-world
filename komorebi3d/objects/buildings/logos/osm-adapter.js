@@ -3,6 +3,7 @@
 import {LOGO_BRANDS} from './brands/index.js?v=remove-hidakaya-20261206';
 import {getCustomFacadeOptions,hasCustomWikidataFacade} from './wikidata-sign-config.js?v=logo-reversed-bool-v2-20261205';
 import {matchLogoFootprints} from './matching.js?v=dual-tag-store-levels-20261206';
+import {plannedLogoGroups,facadeGroupsOverlap} from '../tenant-facade-plan.js';
 import {resolveLogoLevels} from './levels.js?v=storey-height-20261206';
 import {resolveTopLogoPlacement} from '../store-levels.js?v=storey-height-20261206';
 import {paintImageFacade} from './facade.js?v=roof-facade-color-20261206';
@@ -60,7 +61,7 @@ export function contiguousLogoGroups(spans){
  }
  return groups;
 }
-export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredLevels,texturedFaces,ownerKey,occupied=[],entranceEdgeIndex=null,blockedWalls=null,logoWallIndices=null,paintedGroups=null,facadeAssessment=null,enabledGenericLogos=null,remoteOnlyId=null,coveredRegistryDomains=null){
+export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredLevels,texturedFaces,ownerKey,occupied=[],entranceEdgeIndex=null,blockedWalls=null,logoWallIndices=null,paintedGroups=null,facadeAssessment=null,enabledGenericLogos=null,remoteOnlyId=null,coveredRegistryDomains=null,tenantPlan=null){
  let count=0;
  const genericIds=[...new Set((stores||[]).map(s=>s.brand?.wikidataId).filter(id=>id&&enabledGenericLogos?.has(id)))];
  const registryEntries=registryLogoTargets(stores).map(target=>({
@@ -107,16 +108,18 @@ export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredL
   const eligible=remoteOnlyId&&!remoteOnlyId.startsWith('registry:')&&coveredRegistryDomains
    ?(entryStores||[]).filter(store=>!coveredRegistryDomains.has(store.brand?.registryDomain)):entryStores;
   const spans=placement?resolveTopLogoPlacement(eligible,tags,height,inferredLevels,brand.id,placement):resolveLogoLevels(eligible,tags,height,inferredLevels,brand.id);
-  for(const group of contiguousLogoGroups(spans)){
-   if(occupied.some(other=>group.bottom<other.top-1e-8&&group.top>other.bottom+1e-8))continue;
-   const ground=spans.find(span=>Math.abs(span.bottom)<1e-8);
-   const groundGlassTop=!placement&&group.bottom<1e-8&&ground?ground.top:null;
+  const {legacy,shared}=plannedLogoGroups(eligible,brand.id,placement,tenantPlan,spans);
+  const ground=legacy.find(span=>Math.abs(span.bottom)<1e-8);
+  const groups=[...contiguousLogoGroups(legacy).map(group=>({...group,groundGlassTop:!placement&&group.bottom<1e-8&&ground?ground.top:null})),...shared];
+  for(const group of groups){
+   if(occupied.some(other=>facadeGroupsOverlap(group,other)))continue;
+   const {groundGlassTop,tenantWallSpans}=group;
    if(paint(quad,mesh,polygon,{bottom:group.bottom,top:group.top,texturedFaces,ownerKey,
-    groundGlassTop,entranceEdgeIndex,blockedWalls,logoWallIndices,facadeAssessment})){
+    groundGlassTop,entranceEdgeIndex,blockedWalls,logoWallIndices,facadeAssessment,tenantWallSpans})){
     occupied.push(group);count++;
     // Report only successfully generated image facades, never speculative
     // occupancy or groups rejected by the painter / floor conflict check.
-    paintedGroups?.push({bottom:group.bottom,top:group.top,groundGlassTop});
+    paintedGroups?.push({bottom:group.bottom,top:group.top,groundGlassTop,...(tenantWallSpans?{tenantWallSpans}:{})});
    }
   }
  }
