@@ -1,0 +1,114 @@
+// Orthogonal tenant layout in projected metres. Convex pieces are internal geometry, not exterior walls.
+function createLayoutModule(){
+ const EPS=1e-7;
+ const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+ const signed=p=>p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a[0]*b[1]-b[0]*a[1]},0)/2;
+ const area=p=>Math.abs(signed(p));
+ const valid=p=>p.length>=3&&area(p)>EPS;
+ const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+ function clean(p){
+  const q=[];
+  for(const a of p||[]){if(!Array.isArray(a)||a.length!==2||!a.every(Number.isFinite))return [];if(!q.length||distance(q.at(-1),a)>EPS)q.push([...a]);}
+  if(q.length>1&&distance(q[0],q.at(-1))<=EPS)q.pop();
+  let changed=true;
+  while(changed&&q.length>=3){changed=false;for(let i=0;i<q.length;i++){const a=q[(i+q.length-1)%q.length],b=q[i],c=q[(i+1)%q.length];if(Math.abs(cross(a,b,c))<=EPS&& (b[0]-a[0])*(b[0]-c[0])+(b[1]-a[1])*(b[1]-c[1])<=EPS){q.splice(i,1);changed=true;break;}}}
+  return signed(q)<0?q.reverse():q;
+ }
+ function on(a,b,p){return Math.abs(cross(a,b,p))<=EPS&&p[0]>=Math.min(a[0],b[0])-EPS&&p[0]<=Math.max(a[0],b[0])+EPS&&p[1]>=Math.min(a[1],b[1])-EPS&&p[1]<=Math.max(a[1],b[1])+EPS;}
+ function intersects(a,b,c,d){const x=cross(a,b,c),y=cross(a,b,d),z=cross(c,d,a),w=cross(c,d,b);return (x>EPS&&y< -EPS||x< -EPS&&y>EPS)&&(z>EPS&&w< -EPS||z< -EPS&&w>EPS)||on(a,b,c)||on(a,b,d)||on(c,d,a)||on(c,d,b);}
+ function triangulate(raw){
+  const p=clean(raw);if(!valid(p))return null;
+  for(let i=0;i<p.length;i++)for(let j=i+1;j<p.length;j++){if(j===i+1||i===0&&j===p.length-1)continue;if(intersects(p[i],p[(i+1)%p.length],p[j],p[(j+1)%p.length]))return null;}
+  const q=[...p],out=[];
+  while(q.length>3){
+   let found=false;
+   for(let i=0;i<q.length;i++){
+    const a=q[(i+q.length-1)%q.length],b=q[i],c=q[(i+1)%q.length];
+    if(cross(a,b,c)<=EPS)continue;
+    if(q.some(v=>v!==a&&v!==b&&v!==c&&cross(a,b,v)>=-EPS&&cross(b,c,v)>=-EPS&&cross(c,a,v)>=-EPS))continue;
+    out.push([a,b,c]);q.splice(i,1);found=true;break;
+   }
+   if(!found)return null;
+  }
+  if(valid(q))out.push(q);
+  return out;
+ }
+ function clip(p,f){
+  const out=[];
+  for(let i=0;i<p.length;i++){
+   const a=p[i],b=p[(i+1)%p.length],u=f(a),v=f(b);
+   if(u>=0)out.push(a);
+   if((u>=0)!==(v>=0)){const t=u/(u-v);out.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]);}
+  }
+  const q=clean(out);return valid(q)?q:null;
+ }
+ function subtractTriangle(p,t){
+  let inside=p;const outside=[];
+  for(let i=0;i<3&&inside;i++){
+   const a=t[i],b=t[(i+1)%3],f=v=>cross(a,b,v);
+   const piece=clip(inside,v=>-f(v));if(piece)outside.push(piece);
+   inside=clip(inside,f);
+  }
+  return {outside,inside};
+ }
+ function basis(p){
+  // Prefer the longest actual wall; canonicalize the undirected orientation.
+  const edges=p.map((a,i)=>{const b=p[(i+1)%p.length],length=distance(a,b);let angle=Math.atan2(b[1]-a[1],b[0]-a[0]);angle=((angle% (Math.PI/2))+Math.PI/2)%(Math.PI/2);if(angle>Math.PI/2-EPS)angle=0;return {length,angle};});
+  edges.sort((a,b)=>b.length-a.length||a.angle-b.angle);
+  const angle=edges[0].angle;return [[Math.cos(angle),Math.sin(angle)],[-Math.sin(angle),Math.cos(angle)]];
+ }
+ const dot=(p,v)=>p[0]*v[0]+p[1]*v[1];
+ const total=pieces=>pieces.reduce((s,p)=>s+area(p),0);
+ function contains(p,v){return p.every((a,i)=>cross(a,p[(i+1)%p.length],v)>=-EPS);}
+ function buildTenantLayout(building,tenants){
+  const footprint=clean(building),triangles=triangulate(footprint);
+  const fail=reason=>({ok:false,reason,regions:[],unassigned:triangles||[]});
+  if(!triangles)return fail('invalid-building');
+  const axes=basis(footprint),regions=[],ways=[],nodes=[];
+  let remaining=triangles;
+  const keys=new Set();
+  for(const t of tenants||[]){
+   if(!t?.key||keys.has(t.key))return fail('duplicate-identity');keys.add(t.key);
+   if(t.type==='way'){const tris=triangulate(t.polygon);if(!tris)return fail('invalid-way');ways.push({t,tris});}
+   else if(t.type==='node'&&Array.isArray(t.point)&&t.point.length===2&&t.point.every(Number.isFinite))nodes.push(t);
+   else return fail('invalid-tenant');
+  }
+  ways.sort((a,b)=>a.t.key<b.t.key?-1:a.t.key>b.t.key?1:0);
+  for(const {t,tris} of ways){
+   const pieces=[];
+   for(const tri of tris){
+    // Compare against previously assigned Way regions, never give overlap to
+    // whichever tenant happens to occur first in the OSM input.
+    for(const region of regions)for(const p of region.pieces){
+     if(subtractTriangle(p,tri).inside)return fail('overlapping-ways');
+    }
+    const rest=[];
+    for(const p of remaining){const s=subtractTriangle(p,tri);rest.push(...s.outside);if(s.inside)pieces.push(s.inside);}
+    remaining=rest;
+   }
+   if(!pieces.length)return fail('way-outside-building');
+   regions.push({key:t.key,type:'way',pieces});
+  }
+  for(const t of nodes)if(!remaining.some(p=>contains(p,t.point)))return fail('node-outside-remaining');
+  function split(pieces,group){
+   if(!group.length)return true;
+   if(group.length===1){if(!pieces.length)return false;regions.push({key:group[0].key,type:'node',pieces});return true;}
+   const lists=axes.map(axis=>group.map(t=>({t,value:dot(t.point,axis)})).sort((a,b)=>a.value-b.value||(a.t.key<b.t.key?-1:1)));
+   const spread=lists.map(l=>l.at(-1).value-l[0].value);
+   const order=spread[0]>=spread[1]?[0,1]:[1,0];
+   for(const ai of order){
+    const list=lists[ai],axis=axes[ai];
+    const gaps=list.slice(1).map((v,i)=>({i:i+1,gap:v.value-list[i].value})).filter(v=>v.gap>EPS).sort((a,b)=>b.gap-a.gap||Math.abs(a.i-list.length/2)-Math.abs(b.i-list.length/2)||a.i-b.i);
+    if(!gaps.length)continue;
+    const i=gaps[0].i,mid=(list[i-1].value+list[i].value)/2;
+    const lo=pieces.map(p=>clip(p,v=>mid-dot(v,axis))).filter(Boolean),hi=pieces.map(p=>clip(p,v=>dot(v,axis)-mid)).filter(Boolean);
+    return split(lo,list.slice(0,i).map(v=>v.t))&&split(hi,list.slice(i).map(v=>v.t));
+   }
+   return false;
+  }
+  if(!split(remaining,nodes))return fail('indistinguishable-nodes');
+  return {ok:true,axes,regions,unassigned:nodes.length?[]:remaining};
+ }
+ return {buildTenantLayout,area,total};
+}
+export const {buildTenantLayout}=createLayoutModule();
