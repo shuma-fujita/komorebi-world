@@ -5,15 +5,21 @@ import {tenantWallIntervals} from './tenant-wall-intervals.js';
 // The plan is independent of logo availability and source. Keep the legacy
 // whole-floor path for ordinary buildings; shared floors must never fall back
 // to whole-wall painting when their geometry is ambiguous.
-export function planTenantFacades(polygon,tenants,tags,height,inferredLevels=null){
+// Boolean true remains compatible with the previous all-tenant option.
+export function normalizeTenantFacades(mode){return mode==='logo'?'logo':mode==='all'||mode===true?'all':'off';}
+export function planTenantFacades(polygon,tenants,tags,height,inferredLevels=null,mode='all',logoStores=[]){
+ mode=normalizeTenantFacades(mode);
+ if(mode==='off')return {sharedFloors:[],unresolved:[]};
+ const logoKeys=new Set(logoStores.filter(s=>s.brand?.id).map(s=>s.key));
  const {floors,unresolved}=groupBuildingTenantsByFloor(tenants,tags,height,inferredLevels);
  const sharedFloors=[];
  for(const floor of floors){
-  if(floor.tenants.length<2)continue;
-  const layout=buildTenantLayout(polygon,floor.tenants);
+  const selected=mode==='logo'?floor.tenants.filter(t=>logoKeys.has(t.key)):floor.tenants;
+  if(selected.length<2)continue;
+  const layout=buildTenantLayout(polygon,selected);
   const walls=layout.ok?tenantWallIntervals(polygon,layout):[];
   sharedFloors.push({bottom:floor.bottom,top:floor.top,
-   keys:floor.tenants.map(t=>t.key),ok:layout.ok,reason:layout.reason??null,walls});
+   keys:selected.map(t=>t.key),ok:layout.ok,reason:layout.reason??null,walls});
  }
  return {sharedFloors,unresolved};
 }

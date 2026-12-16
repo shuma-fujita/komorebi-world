@@ -1,3 +1,4 @@
+import {normalizeTenantFacades} from '../objects/buildings/tenant-facade-plan.js';
 import {matchingBuildingGeometry,releasePublishedMeshData,findReusablePlainBuildingSpan,matchBuildingGroup,matchingTransportGeometry} from './map-geometry-share.js';
 
 // A session owns only live map references, never GPU resources or raw build arrays.
@@ -5,7 +6,7 @@ export function createMapGeometrySession(){
  const members=new Set();
  return {
   attach(world){members.add(world);return ()=>members.delete(world);},
-  peers(world){return [...members].filter(other=>other!==world&&other.tileId===world.tileId&&Boolean(other.tenantFacades)===Boolean(world.tenantFacades));}
+  peers(world){return [...members].filter(other=>other!==world&&other.tileId===world.tileId&&normalizeTenantFacades(other.tenantFacades)===normalizeTenantFacades(world.tenantFacades));}
  };
 }
 export function reusableBuilding(session,world,key,input){

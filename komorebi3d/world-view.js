@@ -1,3 +1,4 @@
+import {normalizeTenantFacades} from './objects/buildings/tenant-facade-plan.js';
 import {createPhysicalRenderController} from './physical-render-controller.js';
 import {skyOccluderFor} from './sky-occluder.js';
 import {beginPerformanceFrame,markPerformance,renderMeasured,finishPerformanceFrame} from './performance-diagnostics.js';
@@ -126,7 +127,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
    facades=createMapFacadeTextureLayer(renderer,{workQueue});ready=true;
    const map=await loadMap({source,tileId,signal:controller.signal,onLog:status});check();
    onMapLoaded(map);check();
-   world={tenantFacades:tenantFacades===true,mapSource:source,sourceMap:map,coordinates:createMapCoordinates(map.tile),tileId,transportIndices:new Map(),ready:false,meshes:[],texturedFaces:[],buildingSlices:new Map(),liveMeshes:new Map(),genericReady:new Map(),genericPending:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},mapFeatures:[],labels:[]};
+   world={tenantFacades:normalizeTenantFacades(tenantFacades),mapSource:source,sourceMap:map,coordinates:createMapCoordinates(map.tile),tileId,transportIndices:new Map(),ready:false,meshes:[],texturedFaces:[],buildingSlices:new Map(),liveMeshes:new Map(),genericReady:new Map(),genericPending:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},mapFeatures:[],labels:[]};
    const occluder=skyOccluderFor(world.coordinates);renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);
    detachMap=session.attach(world);
    const steps=createMapBuildSteps(map,{tenantFacades:world.tenantFacades,halfSize:1000,priorityX:poseState.x,priorityZ:poseState.z,timeBatched:true,splitPreparation:true,independentPlainBuildings:true,independentTransport:true,independentSurfaces:true,plainBuildingReuse:(key,input)=>reusableBuilding(session,world,key,input)});

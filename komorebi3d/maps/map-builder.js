@@ -1,6 +1,6 @@
 import {GROUND_SURFACE_RENDER} from '../ground-surface.js';
 import {objectPose,placeObjectPoint,placeObjectGeometry} from './object-placement.js';
-import {planTenantFacades,plannedLogoGroups,facadeWallSlices} from '../objects/buildings/tenant-facade-plan.js';
+import {normalizeTenantFacades,planTenantFacades,plannedLogoGroups,facadeWallSlices} from '../objects/buildings/tenant-facade-plan.js';
 import {withStoreFootprintReuse,collectBuildingTenants} from '../objects/buildings/store-matching.js?v=dual-tag-store-levels-20261206';
 import {measureStartup} from './startup-profile.js?v=registry-batch-20261207';
 import {estimateBuildingHeight,validBuildingHeight} from './building-height.js?v=storey-height-20261206';
@@ -114,7 +114,7 @@ export function createLateLogoCandidateIndex(map,halfSize=1000,tenantFacades=fal
  if(!getLogoRegistryCatalog()?.records.size||!map?.elements?.length)return null;
  const {xy}=createMapCoordinates(map.tile);
  const matches=measureStartup("registry:match","",()=>matchLogoBuildings(map.elements,xy,halfSize));
- const tenants=tenantFacades?collectBuildingTenants(map.elements,xy,halfSize):null;
+ const tenants=normalizeTenantFacades(tenantFacades)!=='off'?collectBuildingTenants(map.elements,xy,halfSize):null;
   const matched=new Map([...matches].map(([id,stores])=>[String(id),stores]));
  const inferred=measureStartup("registry:levels","",()=>inferBuildingLevelsFromTenants(map.elements,xy,halfSize));
  return {
@@ -129,7 +129,7 @@ export function createLateLogoCandidateIndex(map,halfSize=1000,tenantFacades=fal
     const missing=!Number.isFinite(Number(b.tags?.height))&&
      !Number.isFinite(Number(b.tags?.['building:levels']));
     const inferredLevels=missing?inferred.get(b.osmId)||null:null;
-     const tenantPlan=tenants?planTenantFacades(b.points,tenants.get(b.osmId)||[],b.tags,b.height,inferredLevels):null;
+     const tenantPlan=tenants?planTenantFacades(b.points,tenants.get(b.osmId)||[],b.tags,b.height,inferredLevels,tenantFacades,stores):null;
      const candidate=describeRemoteLogoCandidate(stores,b.tags,b.height,
      missing?inferred.get(b.osmId)||null:null,b.osmType+'/'+b.osmId,
      (bounds[0]+bounds[1])/2,(bounds[2]+bounds[3])/2,tenantPlan);
@@ -306,7 +306,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
  const [foodBuildings,logoBuildings,buildingTenants]=reuse('stores',()=>withStoreFootprintReuse(xy,()=>[
   measurePreparation('飲食店紐付け',()=>matchFoodBuildings(map.elements,xy,HALF)),
   measurePreparation('ロゴ紐付け',()=>matchLogoBuildings(map.elements,xy,HALF,onWikiSkip)),
-   tenantFacades?measurePreparation('テナント情報',()=>collectBuildingTenants(map.elements,xy,HALF)):null
+   normalizeTenantFacades(tenantFacades)!=='off'?measurePreparation('テナント情報',()=>collectBuildingTenants(map.elements,xy,HALF)):null
  ]));
  if(splitPreparation)yield {type:'preparation',phase:'stores'};
  const loveHotelBuildings=reuse('hotel',()=>measurePreparation('ラブホテル紐付け',()=>matchLoveHotelBuildings(map.elements,xy,HALF)));
@@ -421,7 +421,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
    const pinkSpans=resolveLoveHotelFloorSpans(e.id,loveHotelBuildings,tags,height,inferredLevels)||[];
    const foodSpans=resolveFoodPaint(foodBuildings.get(e.id),tags,height,inferredLevels);
    const logoStores=logoBuildings.get(e.id)||[];
-    const tenantPlan=tenantFacades&&logoStores.length?planTenantFacades(p,buildingTenants.get(e.id)||[],tags,height,inferredLevels):null;
+    const tenantPlan=buildingTenants&&logoStores.length?planTenantFacades(p,buildingTenants.get(e.id)||[],tags,height,inferredLevels,tenantFacades,logoStores):null;
    // Plain walls and cap only: no image, tenant paint or hotel overlays.
    // Compare projected footprint, resolved height/color and raw OSM identity.
    // The plain wall painter ignores front/blocked/side when no exclusions exist.

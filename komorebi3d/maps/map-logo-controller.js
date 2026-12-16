@@ -21,7 +21,7 @@ function refreshLogos(){
  if(disposed||!world||!facades)return;
  if(registryDirty){
   registryDirty=false;
-  world.registryLogoIndex=createLateLogoCandidateIndex(world.sourceMap,1000,world.tenantFacades===true);
+  world.registryLogoIndex=createLateLogoCandidateIndex(world.sourceMap,1000,world.tenantFacades);
   for(const candidate of world.registryLogoIndex?.candidates(world.mapFeatures)||[])enqueue(candidate,true);
  }
  const priority=world.genericLogoPriority;

@@ -95,7 +95,7 @@ export function refreshRemoteLogoBuilding(world,id,ids,createMeshGeometry){
  const context=measureStartup('logo:swap-context',id,()=>localContext(world.sourceMap,building,origin));
  const swapPreparation=new Map();
  const overlay=(candidate,coveredDomains)=>rebuildOne(
-  world.sourceMap,building,origin,null,candidate,coveredDomains,null,context,swapPreparation,world.tenantFacades===true);
+  world.sourceMap,building,origin,null,candidate,coveredDomains,null,context,swapPreparation,world.tenantFacades);
  const keyDomain=candidate=>candidate.slice('registry:'.length,candidate.lastIndexOf(':'));
  const valid=(part,candidate)=>part.texturedFaces.some(face=>
   face.remoteLogoId===candidate&&face.positions.length);
@@ -133,7 +133,7 @@ export function refreshRemoteLogoBuilding(world,id,ids,createMeshGeometry){
  // Stage the wall-shell replacement BEFORE modifying the live scene.
  // The same paintLogoBuilding() / imageWallExclusions() path is used for
  // PNG, Wiki and Registry, including ground-floor glass backing.
- const shell=rebuildOne(world.sourceMap,building,origin,null,null,null,accepted,context,swapPreparation,world.tenantFacades===true);
+ const shell=rebuildOne(world.sourceMap,building,origin,null,null,null,accepted,context,swapPreparation,world.tenantFacades);
  const shellGeometry=shell.data?.positions.length?measureStartup('logo:swap-shell-geometry',id,()=>createMeshGeometry({
   id:'matsudo:facade-wall:'+id+':'+ ++revision,...shell.data
  })):null;

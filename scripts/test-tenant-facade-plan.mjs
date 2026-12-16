@@ -28,3 +28,12 @@ const elements=[{type:'way',id:3,tags:{building:'yes',...tags},geometry:[...poly
 const project=e=>[e.lon,e.lat];
 assert.equal(matchStoreBuildings(elements,project,100,t=>t?.shop?brand:null).get(3)[0].key,collectBuildingTenants(elements,project,100).get(3)[0].key);
 console.log('Tenant facade ownership plan PASS');
+
+const logoStores=[{key:'way/1',brand},{key:'node/1',brand}];
+const logoOnly=planTenantFacades(polygon,tenants,tags,12,null,'logo',logoStores);
+assert.deepEqual(logoOnly.sharedFloors[0].keys,['way/1','node/1']);
+assert.equal(logoOnly.sharedFloors[0].walls.find(w=>w.tenantKey==='node/1'&&w.wallIndex===0).width,12);
+assert.equal(planTenantFacades(polygon,tenants,tags,12,null,'logo',logoStores.slice(0,1)).sharedFloors.length,0);
+assert.equal(planTenantFacades(polygon,tenants,tags,12,null,'off',logoStores).sharedFloors.length,0);
+assert.deepEqual(planTenantFacades(polygon,tenants,tags,12,null,'all',logoStores),plan);
+assert.deepEqual(planTenantFacades(polygon,tenants,tags,12,null,true,logoStores),plan);
