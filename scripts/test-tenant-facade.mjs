@@ -38,8 +38,14 @@ const disconnected=draw({tenantWallSpans:[{wallIndex:0,start:0,end:.2},{wallInde
 assert.equal(disconnected.positions.length,draw().positions.length);
 assert.ok(disconnected.positions.filter((_,i)=>i%3===0).every(x=>x>=8-1e-6&&x<=14+1e-6));
 const ground={bottom:0,top:4,groundGlassTop:4,entranceEdgeIndex:1,logoWallIndices:[0,1,2,3]};
-assert.deepEqual(draw({...ground,tenantWallSpans:allSpans}).positions,draw(ground).positions);
-assert.equal(draw({...ground,tenantWallSpans:[allSpans[0]]}).positions.length,0);
+assert.ok(draw({...ground,tenantWallSpans:allSpans}).positions.length>0);
+const relocated=draw({...ground,tenantWallSpans:[allSpans[0]]});
+assert.equal(relocated.positions.length,18);
+assert.ok(relocated.positions.filter((_,i)=>i%3===2).every(z=>Math.abs(z+.012)<1e-6));
+assert.equal(draw({...ground,tenantWallSpans:[allSpans[0]],blockedWalls:new Set([0])}).positions.length,0);
+assert.equal(draw({...ground,tenantWallSpans:[{wallIndex:0,start:0,end:.1}]}).positions.length,0);
+const multiple=draw({...ground,tenantWallSpans:[allSpans[0],allSpans[2]]});
+assert.equal(multiple.positions.length,18);
 const four={logoWallMode:'fourDirections'};
 assert.deepEqual(draw({...four,tenantWallSpans:allSpans}).positions,draw(four).positions);
 const dense={logoAspectRatio:10,logoWallIndices:[0,1,2,3]};

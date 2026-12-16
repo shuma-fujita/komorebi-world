@@ -4,7 +4,7 @@
 import {paintConvenienceGlazing,entranceLogoSize,paintConvenienceFasciaDividers} from './facade-glazing.js';
 import {CONVENIENCE_DOOR_WIDTH_M} from './facade-glazing.js';
 import {getFacadeImageAspectRatio} from '../../maps/map-facade-textures.js?v=startup-direct-20261207';
-import {selectLogoWalls,facadeRoadRank,selectFourDirectionLogoWalls} from '../../maps/entrance-wall-selection.js?v=shared-facade-priority-v1-20261128';
+import {selectLogoWalls,facadeRoadRank,selectFourDirectionLogoWalls,selectTenantEntranceWall} from '../../maps/entrance-wall-selection.js?v=shared-facade-priority-v1-20261128';
 // All fascia colors and image UV rectangles are disjoint parts of ONE plane.
 // Local PNG, Wiki and Registry use the same wall-panel geometry.
 const WALL_IMAGE_OFFSET_M=.012;
@@ -98,7 +98,8 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
  // The glazing ends below it; logos occupy only fascia + contiguous upper walls.
  const glassTop=withGroundGlass?bottom+(groundGlassTop-bottom)*.8:bottom;
  // The existing fascia height is fixed. Fit the image inside the full door-width area.
- const entranceWall=walls.filter(w=>w.i===entranceEdgeIndex&&w.length>=CONVENIENCE_DOOR_WIDTH_M-1e-7&&!blockedWalls?.has(w.i)).sort((a,b)=>b.length-a.length)[0];
+ const buildingEntranceWall=walls.filter(w=>w.i===entranceEdgeIndex&&w.length>=CONVENIENCE_DOOR_WIDTH_M-1e-7&&!blockedWalls?.has(w.i)).sort((a,b)=>b.length-a.length)[0];
+ const entranceWall=limited&&withGroundGlass?selectTenantEntranceWall(polygon,walls,blockedWalls,facadeAssessment,CONVENIENCE_DOOR_WIDTH_M):buildingEntranceWall;
  const hasEntrance=isGroundOnly&&!!entranceWall;
  const isEntrance=w=>limited?w===entranceWall:w.i===entranceEdgeIndex;
  const logoAreaBottom=withGroundGlass?glassTop:bottom;
@@ -116,7 +117,9 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
  // candidates. For disconnected intervals on one original edge, keep one
  // longest interval (earliest along the edge on a tie), never add a sign.
  const originalCandidates=diagnose?facadeLogoWalls.map(w=>w.i):null;
- if(limited){
+ if(limited&&withGroundGlass){
+  facadeLogoWalls=entranceWall?[entranceWall]:[];
+ }else if(limited){
   facadeLogoWalls=facadeLogoWalls.flatMap(original=>{
    const segments=walls.filter(w=>w.i===original.i).sort((a,b)=>b.length-a.length||a.start-b.start);
    return segments.length?[segments[0]]:[];
@@ -339,7 +342,7 @@ imageInlay(wall,left,right,logoBottom,logoTop,uv);
    }
   }
  }
- diagnose?.({stage:'paint',texture,originalCandidates,retained:facadeLogoWalls.map(w=>({i:w.i,start:w.start??0,end:w.end??1,width:w.length})),validWalls:walls.map(w=>({i:w.i,start:w.start??0,end:w.end??1})),logoVertices:surface.positions.length/3,backgroundVertices:surface.backgroundPositions.length/3});
+ diagnose?.({stage:'paint',texture,originalCandidates,tenantEntrance:limited?entranceWall?.i??null:null,retained:facadeLogoWalls.map(w=>({i:w.i,start:w.start??0,end:w.end??1,width:w.length})),validWalls:walls.map(w=>({i:w.i,start:w.start??0,end:w.end??1})),logoVertices:surface.positions.length/3,backgroundVertices:surface.backgroundPositions.length/3});
  if(limited)surface.tenantWallSpans=walls.map(w=>({wallIndex:w.i,start:w.start,end:w.end}));
  if(useTexture)texturedFaces.push(surface);
  return true;

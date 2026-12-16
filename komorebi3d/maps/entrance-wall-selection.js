@@ -318,3 +318,17 @@ export function selectFourDirectionLogoWalls(polygon,assessment=null){
  return groups.filter(g=>g.length).map(g=>g.sort((a,b)=>
   Math.abs(b.len-a.len)>1e-7?b.len-a.len:(ranks.get(b.i)??0)-(ranks.get(a.i)??0)||a.i-b.i)[0].i).sort((a,b)=>a-b);
 }
+
+// Reuse the building's road/obstruction assessment and entrance ranking, but
+// substitute the actual available tenant width. Internal edges never enter.
+export function selectTenantEntranceWall(polygon,walls,blockedWalls=null,assessment=null,doorWidth=4){
+ const structure=assessment??assessFacadeWalls(polygon,[],[],blockedWalls);
+ const byIndex=new Map();
+ for(const wall of walls){
+  if(blockedWalls?.has(wall.i))continue;
+  const old=byIndex.get(wall.i);
+  if(!old||wall.length>old.length)byIndex.set(wall.i,wall);
+ }
+ const scoped=structure.filter(edge=>byIndex.has(edge.i)).map(edge=>({...edge,len:byIndex.get(edge.i).length}));
+ return byIndex.get(selectEntranceWall(polygon,[],[],doorWidth,blockedWalls,scoped))??null;
+}
