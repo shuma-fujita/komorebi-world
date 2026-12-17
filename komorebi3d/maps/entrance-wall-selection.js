@@ -106,18 +106,48 @@ function centralEdge(run){
  return a.len>=b.len?a:b;
 }
 // Shared adjacent-building occlusion for any storefront surface, even short edges.
+// Merge the projections of neighboring footprint edges inside the outward
+// 3m wall strip. The union measures covered wall length, not building count.
+// Clip in wall-local coordinates to avoid missing a neighbor beside the midpoint.
+const BLOCKED_WALL_FRACTION=.5;
+function wallCoverage(a,b,otherBuildings,outward){
+ const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+ if(len<1e-7)return 0;
+ const tx=dx/len,tz=dz/len,nx=outward*tz,nz=-outward*tx;
+ const intervals=[];
+ const project=p=>{const x=p[0]-a[0],z=p[1]-a[1];return [x*tx+z*tz,x*nx+z*nz];};
+ for(const footprint of otherBuildings){
+  if(!Array.isArray(footprint)||footprint.length<3)continue;
+  const q=footprint.map(project);
+  for(let i=0;i<q.length;i++){
+   const [u,v]=q[i],[w,y]=q[(i+1)%q.length];
+   // Clip each boundary segment to the open outward strip. Its projected
+   // interval is exactly the set of wall rays crossing that boundary.
+   const dv=y-v;
+   let lo=0,hi=1;
+   if(Math.abs(dv)<1e-9){if(v<=1e-7||v>=NEAR_BUILDING_M-1e-7)continue;}
+   else{
+    const t0=(1e-7-v)/dv,t1=(NEAR_BUILDING_M-1e-7-v)/dv;
+    lo=Math.max(lo,Math.min(t0,t1));hi=Math.min(hi,Math.max(t0,t1));
+    if(hi<=lo)continue;
+   }
+   const x0=u+(w-u)*lo,x1=u+(w-u)*hi;
+   const left=Math.max(0,Math.min(x0,x1)),right=Math.min(len,Math.max(x0,x1));
+   if(right>left)intervals.push([left,right]);
+  }
+ }
+ intervals.sort((a,b)=>a[0]-b[0]);
+ let total=0,right=0;
+ for(const [a,b] of intervals){if(b<=right)continue;total+=b-Math.max(a,right);right=b;}
+ return total/len;
+}
 export function blockedBuildingWalls(polygon,otherBuildings=[]){
  const blocked=new Set();
  if(!Array.isArray(polygon)||polygon.length<3)return blocked;
  const area=polygon.reduce((sum,a,i)=>{const b=polygon[(i+1)%polygon.length];return sum+a[0]*b[1]-b[0]*a[1];},0);
  const outward=area>=0?1:-1;
  polygon.forEach((a,i)=>{
-  const b=polygon[(i+1)%polygon.length],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
-  if(len<1e-7)return;
-  const mid=[(a[0]+b[0])/2,(a[1]+b[1])/2];
-  const near=[mid[0]+outward*dz/len*NEAR_BUILDING_M,
-   mid[1]-outward*dx/len*NEAR_BUILDING_M];
-  if(crossesFootprint(mid,near,otherBuildings))blocked.add(i);
+  if(wallCoverage(a,polygon[(i+1)%polygon.length],otherBuildings,outward)>=BLOCKED_WALL_FRACTION-1e-9)blocked.add(i);
  });
  return blocked;
 }

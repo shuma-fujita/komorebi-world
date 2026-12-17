@@ -64,3 +64,14 @@ for(const generation of ['tiles-2km-geofabrik-previous','tiles-2km-geofabrik']){
   console.log(generation+'/'+tileId+': '+count+' meshes, '+vertices+' vertices');
  }
 }
+
+// Neighbor coverage is the union of wall rays, even when the midpoint is open.
+{
+ const {blockedBuildingWalls}=await import('../komorebi3d/maps/entrance-wall-selection.js');
+ const p=[[0,0],[20,0],[20,10],[0,10]];
+ const rect=(a,b)=>[[a,-1],[b,-1],[b,-4],[a,-4]];
+ if(!blockedBuildingWalls(p,[rect(0,9),rect(13,19)]).has(0))throw Error('Neighbor gap must not expose a mostly blocked wall');
+ if(blockedBuildingWalls(p,[rect(8,12)]).has(0))throw Error('Minor obstruction must not hide a whole wall');
+ if(blockedBuildingWalls(p,[rect(0,7),rect(2,8)]).has(0))throw Error('Overlapping neighbors must not double count coverage');
+ if(!blockedBuildingWalls(p,[rect(0,10)]).has(0))throw Error('Half coverage must hide a wall');
+}
