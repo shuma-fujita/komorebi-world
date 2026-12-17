@@ -61,7 +61,7 @@ export function contiguousLogoGroups(spans){
  }
  return groups;
 }
-export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredLevels,texturedFaces,ownerKey,occupied=[],entranceEdgeIndex=null,blockedWalls=null,logoWallIndices=null,paintedGroups=null,facadeAssessment=null,enabledGenericLogos=null,remoteOnlyId=null,coveredRegistryDomains=null,tenantPlan=null){
+export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredLevels,texturedFaces,ownerKey,occupied=[],entranceEdgeIndex=null,blockedWalls=null,logoWallIndices=null,paintedGroups=null,facadeAssessment=null,enabledGenericLogos=null,remoteOnlyId=null,coveredRegistryDomains=null,tenantPlan=null,groundFacadeBlocked=null){
  let count=0;
  const genericIds=[...new Set((stores||[]).map(s=>s.brand?.wikidataId).filter(id=>id&&enabledGenericLogos?.has(id)))];
  const registryEntries=registryLogoTargets(stores).map(target=>({
@@ -115,7 +115,7 @@ export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredL
    if(occupied.some(other=>facadeGroupsOverlap(group,other)))continue;
    const {groundGlassTop,tenantWallSpans,tenantFloors}=group;
    if(paint(quad,mesh,polygon,{bottom:group.bottom,top:group.top,texturedFaces,ownerKey,
-    groundGlassTop,entranceEdgeIndex,blockedWalls,logoWallIndices,facadeAssessment,tenantWallSpans,tenantFloors,tenantKey:group.tenantKey})){
+    groundGlassTop,entranceEdgeIndex,blockedWalls,logoWallIndices,facadeAssessment,tenantWallSpans,tenantFloors,tenantKey:group.tenantKey,groundFacadeBlocked})){
     occupied.push(group);count++;
     // Report only successfully generated image facades, never speculative
     // occupancy or groups rejected by the painter / floor conflict check.

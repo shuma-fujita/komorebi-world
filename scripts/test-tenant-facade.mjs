@@ -77,3 +77,16 @@ assert.ok(stackFaces[1].backgroundPositions.filter((_,i)=>i%3===0).some(x=>x>8))
 const bend=[[0,0],[10,0],[18,4],[18,12],[0,12]];
 assert.deepEqual(suppressDenseLogoWalls(bend,[0,1],10),[0]);
 assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
+
+// Ground facade gaps are suppressed before emitting any facade geometry.
+{
+ const {groundFacadeBlockedWalls}=await import('../komorebi3d/maps/entrance-wall-selection.js');
+ const p=[[0,0],[12,0],[12,8],[10,8],[10,10],[8,10],[8,12],[0,12]];
+ const physical=new Set([2,4,6,7]);
+ const ground=groundFacadeBlockedWalls(p,physical);
+ assert.deepEqual([...ground].sort(),[2,3,4,5,6,7]);
+ assert.deepEqual([...physical],[2,4,6,7]);
+ assert.deepEqual([...groundFacadeBlockedWalls(p,new Set([1,3]))],[1,3,2]);
+ const wide=[[0,0],[10,0],[10,10],[0,10]];
+ assert.deepEqual([...groundFacadeBlockedWalls(wide,new Set([1,3]))],[1,3]);
+}

@@ -151,6 +151,19 @@ export function blockedBuildingWalls(polygon,otherBuildings=[]){
  });
  return blocked;
 }
+// Ground facade continuity only: suppress a short isolated face between
+// two physically blocked faces. Read the original set, never cascade.
+export function groundFacadeBlockedWalls(polygon,blockedWalls,doorWidth=4){
+ const result=new Set(blockedWalls??[]);
+ if(!blockedWalls?.size||!Array.isArray(polygon))return result;
+ const n=polygon.length;
+ for(let i=0;i<n;i++){
+  if(blockedWalls.has(i)||!blockedWalls.has((i+n-1)%n)||!blockedWalls.has((i+1)%n))continue;
+  const a=polygon[i],b=polygon[(i+1)%n];
+  if(Math.hypot(b[0]-a[0],b[1]-a[1])<doorWidth-1e-7)result.add(i);
+ }
+ return result;
+}
 // Shared facade-side candidate assessment for doors and upper-floor logos.
 // The width threshold is a consumer choice: 4m for doors, 1.2m for logos.
 // Road visibility and physical neighbor obstruction are evaluated once here.

@@ -10,7 +10,7 @@ import {matchLoveHotelBuildings,resolveLoveHotelColor,resolveLoveHotelFloorSpans
 import {paintLoveHotelWall} from '../objects/buildings/love-hotel/common.js?v=brothel-floor5-20261119';
 import {LOVE_HOTEL_COLOR} from '../objects/buildings/love-hotel/const.js?v=love-hotel-pink-20261119';
 import {CONVENIENCE_DOOR_WIDTH_M,groundGlazingTop} from '../objects/buildings/facade-glazing.js';
-import {selectEntranceWall,blockedBuildingWalls,selectLogoWalls,assessFacadeWalls} from './entrance-wall-selection.js?v=entrance-road-priority-20261206';
+import {groundFacadeBlockedWalls,selectEntranceWall,blockedBuildingWalls,selectLogoWalls,assessFacadeWalls} from './entrance-wall-selection.js?v=entrance-road-priority-20261206';
 import {matchFoodBuildings,resolveFoodPaint} from '../objects/buildings/food/osm-adapter.js?v=storey-height-20261206';
 import {matchLogoBuildings,paintLogoBuilding,contiguousLogoGroups} from '../objects/buildings/logos/osm-adapter.js?v=remove-hidakaya-20261206';
 import {registryLogoChoice,registryLogoTargets,getLogoRegistryCatalog} from './logo-registry-source.js?v=emission-settings-20261208';
@@ -240,7 +240,7 @@ function imageWallExclusions(groups,length,blocked){
   return {bottom:ground?(blocked?groundGlassTop:groundGlazingTop(bottom,groundGlassTop)):bottom,top};
  }).filter(span=>span.top>span.bottom+1e-8).sort((a,b)=>a.bottom-b.bottom);
 }
-function building(m,p,h,t,spans,front,tags,pinkSpans=[],foodSpans=[],blockedWalls=new Set(),paintedGroups=[],texturedFaces=null,ownerKey=null,roofTint=t){
+function building(m,p,h,t,spans,front,tags,pinkSpans=[],foodSpans=[],blockedWalls=new Set(),paintedGroups=[],texturedFaces=null,ownerKey=null,roofTint=t,groundFacadeBlocked=blockedWalls){
  const n=p.length,area=signedArea(p),outward=area>0?1:-1;
  const edges=p.map((a,i)=>{
   const b=p[(i+1)%n],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz)||1;
@@ -257,7 +257,7 @@ function building(m,p,h,t,spans,front,tags,pinkSpans=[],foodSpans=[],blockedWall
   for(const slice of facadeWallSlices(paintedGroups,i)){
    const point=u=>[e.a[0]+(e.b[0]-e.a[0])*u,e.a[1]+(e.b[1]-e.a[1])*u];
    paintFoodWall(quad,m,point(slice.start),point(slice.end),h,t,spans,foodSpans,side,outward,blocked,
-    imageWallExclusions(slice.groups,e.len*(slice.end-slice.start),blocked),texturedFaces,ownerKey);
+    imageWallExclusions(slice.groups,e.len*(slice.end-slice.start),groundFacadeBlocked.has(i)),texturedFaces,ownerKey);
   }
   paintLoveHotelWall(quad,m,e.a,e.b,pinkSpans,LOVE_HOTEL_COLOR,outward);
  }
@@ -467,6 +467,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
       if(other.id!==e.id)nearby.set(other.id,other.points);
    const nearbyBuildings=[...nearby.values()];
    const blockedWalls=blockedBuildingWalls(p,nearbyBuildings);
+    const groundFacadeBlocked=groundFacadeBlockedWalls(p,blockedWalls,CONVENIENCE_DOOR_WIDTH_M);
    const facadeAssessment=assessFacadeWalls(p,roadSegments,nearbyBuildings,blockedWalls);
    const frontEdge=selectEntranceWall(p,roadSegments,nearbyBuildings,CONVENIENCE_DOOR_WIDTH_M,blockedWalls,facadeAssessment);
    const logoWallIndices=selectLogoWalls(p,roadSegments,nearbyBuildings,blockedWalls,facadeAssessment);
@@ -487,10 +488,10 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
     // Opaque wall exclusions are handled by the same painter in the shell.
     const occupied=[...otherStoreSpans];
     paintLogoBuilding(quad,builder(),p,logoStores,tags,height,inferredLevels,[],
-     e.type+'/'+e.id,occupied,frontEdge,blockedWalls,logoWallIndices,[],facadeAssessment,null,null,null,tenantPlan);
+     e.type+'/'+e.id,occupied,frontEdge,blockedWalls,logoWallIndices,[],facadeAssessment,null,null,null,tenantPlan,groundFacadeBlocked);
     paintLogoBuilding(quad,buildingMesh,p,logoStores,tags,height,inferredLevels,
      texturedFaces,e.type+'/'+e.id,occupied,frontEdge,blockedWalls,logoWallIndices,[],
-     facadeAssessment,new Set([remoteLogoOnly]),remoteLogoOnly,coveredRegistryDomains,tenantPlan);
+     facadeAssessment,new Set([remoteLogoOnly]),remoteLogoOnly,coveredRegistryDomains,tenantPlan,groundFacadeBlocked);
     for(const face of texturedFaces)if(face.ownerKey===e.type+'/'+e.id){
      face.remoteLogoId=remoteLogoOnly;
 
@@ -504,7 +505,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
     paintLogoBuilding(quad,buildingMesh,p,logoStores,tags,height,
      inferredLevels,texturedFaces,e.type+'/'+e.id,otherStoreSpans,frontEdge,
      blockedWalls,logoWallIndices,paintedGroups,facadeAssessment,
-     wallShellReadyLogos?null:enabledGenericLogos,null,null,tenantPlan);
+     wallShellReadyLogos?null:enabledGenericLogos,null,null,tenantPlan,groundFacadeBlocked);
     if(wallShellReadyLogos){
      // The initial batch was published with ordinary walls. When a remote
      // image succeeds, recompute ONLY its building's opaque wall shell.
@@ -522,7 +523,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
       paintLogoBuilding(quad,builder(),p,logoStores,
        tags,height,inferredLevels,[],e.type+'/'+e.id,occupied,frontEdge,
        blockedWalls,logoWallIndices,paintedGroups,facadeAssessment,
-       new Set([id]),id,covered,tenantPlan);
+       new Set([id]),id,covered,tenantPlan,groundFacadeBlocked);
       for(let k=start;k<paintedGroups.length;k++)paintedGroups[k].remoteLogoId=id;
      }
     }
@@ -533,7 +534,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
     const roofKeys=applyBuildingRoof(buildingMesh,p,height,tenantPlan,paintedGroups,texturedFaces.slice(faceStart),plainRoofTint);
     roofMaterialOwners.set(ownerKey,roofKeys);
     building(buildingMesh,p,height,tint,[],frontEdge,tags,pinkSpans,foodSpans,
-     blockedWalls,paintedGroups,texturedFaces,ownerKey,null);
+     blockedWalls,paintedGroups,texturedFaces,ownerKey,null,groundFacadeBlocked);
    }
    placeObjectGeometry(pose,buildingMesh,buildingStart,texturedFaces.slice(faceStart).flatMap(face=>[face.positions,face.backgroundPositions,face.roofPositions,face.roofCandidatePositions,face.facadeLine?.positions,...(face.colorBands||[]).map(b=>b.positions)]));
    }

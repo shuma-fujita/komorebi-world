@@ -4,7 +4,7 @@
 import {paintConvenienceGlazing,entranceLogoSize,paintConvenienceFasciaDividers} from './facade-glazing.js';
 import {CONVENIENCE_DOOR_WIDTH_M,groundGlazingTop} from './facade-glazing.js';
 import {getFacadeImageAspectRatio} from '../../maps/map-facade-textures.js?v=startup-direct-20261207';
-import {selectLogoWalls,facadeRoadRank,selectFourDirectionLogoWalls,selectTenantEntranceWall,selectTenantLogoWalls} from '../../maps/entrance-wall-selection.js?v=shared-facade-priority-v1-20261128';
+import {groundFacadeBlockedWalls,selectLogoWalls,facadeRoadRank,selectFourDirectionLogoWalls,selectTenantEntranceWall,selectTenantLogoWalls} from '../../maps/entrance-wall-selection.js?v=shared-facade-priority-v1-20261128';
 // All fascia colors and image UV rectangles are disjoint parts of ONE plane.
 // Local PNG, Wiki and Registry use the same wall-panel geometry.
 const WALL_IMAGE_OFFSET_M=.012;
@@ -59,12 +59,12 @@ export function imageFacadeMode({bottom,top,groundGlassTop}={}){
  return top>groundGlassTop+1e-8?'ground-and-upper':'ground-only';
 }
 
-export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=null,ownerKey=null,texture,backgroundColor,drawFallbackLogo=null,logoAspectRatio=1,backgroundUV=[.04,.04],backgroundSample='corners',groundGlassTop=null,entranceEdgeIndex=null,logoOnGroundFasciaOnly=false,blockedWalls=null,logoWallIndices=null,facadeAssessment=null,sideBands=null,logoVerticalRange=null,logoSidePadding=0,bandsAcrossLogo=false,fitUpperRegion=false,facadeLines=null,logoWallMode='upper',tenantWallSpans=null,tenantFloors=null,tenantLogoRectangles=null,tenantKey=null}={}){
+export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=null,ownerKey=null,texture,backgroundColor,drawFallbackLogo=null,logoAspectRatio=1,backgroundUV=[.04,.04],backgroundSample='corners',groundGlassTop=null,entranceEdgeIndex=null,logoOnGroundFasciaOnly=false,blockedWalls=null,logoWallIndices=null,facadeAssessment=null,sideBands=null,logoVerticalRange=null,logoSidePadding=0,bandsAcrossLogo=false,fitUpperRegion=false,facadeLines=null,logoWallMode='upper',tenantWallSpans=null,tenantFloors=null,tenantLogoRectangles=null,tenantKey=null,groundFacadeBlocked=null}={}){
  if(!Array.isArray(polygon)||polygon.length<4||
   !Number.isFinite(bottom)||!Number.isFinite(top)||bottom<0||top-bottom<1.5||
   !polygon.every(p=>p.length===2&&p.every(Number.isFinite))||
   typeof texture!=='string'||!texture||!Array.isArray(backgroundUV)||backgroundUV.length!==2||backgroundUV.some(v=>!Number.isFinite(v)||v<0||v>1)||!Number.isFinite(logoAspectRatio)||logoAspectRatio<=0||!Number.isInteger(backgroundColor)||backgroundColor<0||backgroundColor>0xffffff)return false;
- if(Array.isArray(tenantFloors)&&tenantFloors.length>1)return paintContinuousTenant(quad,mesh,polygon,{bottom,top,texturedFaces,ownerKey,texture,backgroundColor,drawFallbackLogo,logoAspectRatio,backgroundUV,backgroundSample,groundGlassTop,entranceEdgeIndex,logoOnGroundFasciaOnly,blockedWalls,logoWallIndices,facadeAssessment,sideBands,logoVerticalRange,logoSidePadding,bandsAcrossLogo,fitUpperRegion,facadeLines,logoWallMode,tenantFloors,tenantKey});
+ if(Array.isArray(tenantFloors)&&tenantFloors.length>1)return paintContinuousTenant(quad,mesh,polygon,{bottom,top,texturedFaces,ownerKey,texture,backgroundColor,drawFallbackLogo,logoAspectRatio,backgroundUV,backgroundSample,groundGlassTop,entranceEdgeIndex,logoOnGroundFasciaOnly,blockedWalls,logoWallIndices,facadeAssessment,sideBands,logoVerticalRange,logoSidePadding,bandsAcrossLogo,fitUpperRegion,facadeLines,logoWallMode,tenantFloors,tenantKey,groundFacadeBlocked});
  // Use the actual decoded PNG ratio; retain the configured ratio only if the image could not load.
  if(Array.isArray(texturedFaces))logoAspectRatio=getFacadeImageAspectRatio(texture,logoAspectRatio);
  let twiceArea=0;
@@ -100,6 +100,7 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
  const facadeMode=imageFacadeMode({bottom,top,groundGlassTop});
  const withGroundGlass=facadeMode!=='upper-only';
  const isGroundOnly=facadeMode==='ground-only';
+ const groundBlocked=withGroundGlass?(groundFacadeBlocked??groundFacadeBlockedWalls(polygon,blockedWalls,CONVENIENCE_DOOR_WIDTH_M)):blockedWalls;
  // A branded ground floor reserves its upper 25% as the fascia.
  // The glazing ends below it; logos occupy only fascia + contiguous upper walls.
  const glassTop=withGroundGlass?groundGlazingTop(bottom,groundGlassTop):bottom;
@@ -251,14 +252,14 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
  for(const wall of walls){
   // For an obstructed ground-floor face, leave both glazing and the fascia
   // in the building's original wall material. Upper-storey branding remains.
-  if(withGroundGlass&&blockedWalls?.has(wall.i)){
+  if(withGroundGlass&&groundBlocked?.has(wall.i)){
    if(top>groundGlassTop+1e-8)solid(wall,0,wall.length,groundGlassTop,top);
    continue;
   }
   const wallBottom=logoAreaBottom+(lines.some(l=>l.bottom===bottom)?lineHeight:0);
   const wallTop=top-(lines.some(l=>l.top===top)?lineHeight:0);
   for(const line of lines)panel(wall,0,wall.length,line.bottom,line.top,lineColor);
-  if(withGroundGlass&&!blockedWalls?.has(wall.i)){
+  if(withGroundGlass&&!groundBlocked?.has(wall.i)){
    // Existing convenience glass panels, with exactly one entrance edge.
    const rect=(u0,u1,y0,y1,tint,offset=0)=>{
     if(u1<=u0||y1<=y0)return;
