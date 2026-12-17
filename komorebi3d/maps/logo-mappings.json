@@ -361,6 +361,21 @@
         "color": "original",
         "intensity": 0.75
       }
+    },
+    "プロミス": {
+      "domain": "cyber.promise.co.jp",
+      "match": [
+        "brand",
+        "name"
+      ],
+      "horizontal": {
+        "background": "auto",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
     }
   },
   "stores": {
