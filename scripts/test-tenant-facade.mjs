@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {paintImageFacade,continuousTenantLogoRectangles} from '../komorebi3d/objects/buildings/brand-facade.js';
+import {paintImageFacade,continuousTenantLogoRectangles,suppressDenseLogoWalls} from '../komorebi3d/objects/buildings/brand-facade.js';
 const polygon=[[0,0],[20,0],[20,10],[0,10]];
 const faces=[],mesh={};
 const options={bottom:4,top:8,texture:'test',backgroundColor:0xffffff,logoAspectRatio:2,logoWallIndices:[0],texturedFaces:faces,tenantWallSpans:[{wallIndex:0,start:.4,end:.7}]};
@@ -54,10 +54,11 @@ const dense={logoAspectRatio:10,logoWallIndices:[0,1,2,3]};
 assert.deepEqual(draw({...dense,tenantWallSpans:allSpans}).positions,draw(dense).positions);
 console.log('Tenant facade selection uses owned wall widths PASS');
 
-// Two adjacent dense signs compete on their *owned* widths, not full walls.
+// Independent perpendicular dense signs retain both owned intervals.
 const short=draw({logoAspectRatio:10,tenantWallSpans:[{wallIndex:0,start:0,end:.12},{wallIndex:3,start:0,end:.65}]});
-assert.equal(short.positions.length,18);
-assert.ok(short.positions.filter((_,i)=>i%3===0).every(x=>Math.abs(x+.012)<1e-6));
+assert.equal(short.positions.length,36);
+assert.equal(short.positions.filter((_,i)=>i%3===0&&Math.abs(short.positions[i]+.012)<1e-6).length,6);
+assert.equal(short.positions.filter((_,i)=>i%3===2&&Math.abs(short.positions[i]+.012)<1e-6).length,6);
 // Four-direction placement keeps building axes but ranks owned intervals.
 const narrowFour=draw({logoWallMode:'fourDirections',tenantWallSpans:[{wallIndex:0,start:0,end:.02},allSpans[2]]});
 assert.equal(narrowFour.positions.length,18);
@@ -71,3 +72,8 @@ assert.equal(paintImageFacade(()=>{},mesh,polygon,{...options,bottom:0,top:8,gro
 assert.equal(stackFaces.length,2);
 assert.equal(stackFaces[0].positions.length+stackFaces[1].positions.length,18);
 assert.ok(stackFaces[1].backgroundPositions.filter((_,i)=>i%3===0).some(x=>x>8));
+
+// Dense signs on a gently turning frontage still compete; sharp corners do not.
+const bend=[[0,0],[10,0],[18,4],[18,12],[0,12]];
+assert.deepEqual(suppressDenseLogoWalls(bend,[0,1],10),[0]);
+assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);

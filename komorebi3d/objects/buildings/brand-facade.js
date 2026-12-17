@@ -22,9 +22,14 @@ export function suppressDenseLogoWalls(polygon,indices,aspectRatio,assessment=nu
  const widths=polygon.map((p,i)=>availableWidths?availableWidths.get(i)??0:Math.hypot(polygon[(i+1)%n][0]-p[0],polygon[(i+1)%n][1]-p[1]));
  const dense=new Set(indices.filter(i=>widths[i]>0&&
   Math.min(maxHeight*aspectRatio,Math.max(0,widths[i]-LOGO_WALL_MARGIN_M))/widths[i]>=DENSE_LOGO_FRACTION));
- // Only contiguous dense selected walls compete. Separate or spacious
- // directions retain their signs. A chain of dense faces is one cluster.
+ // Only contiguous dense faces of the same frontage compete. Sharp corners
+ // separate independent sign directions, using the frontage's 70 degree boundary.
  const ranks=new Map((assessment??[]).map(edge=>[edge.i,facadeRoadRank(edge)]));
+ const sameFrontage=(i,j)=>{
+  const a=polygon[i],b=polygon[(i+1)%n],c=polygon[j],d=polygon[(j+1)%n];
+  const ax=b[0]-a[0],az=b[1]-a[1],bx=d[0]-c[0],bz=d[1]-c[1];
+  return (ax*bx+az*bz)/(Math.hypot(ax,az)*Math.hypot(bx,bz))>Math.cos(70*Math.PI/180);
+ };
  const visited=new Set(),removed=new Set();
  for(const i of dense){
   if(visited.has(i))continue;
@@ -32,7 +37,7 @@ export function suppressDenseLogoWalls(polygon,indices,aspectRatio,assessment=nu
   for(let j=0;j<cluster.length;j++){
    const k=cluster[j];
    for(const neighbor of [(k+n-1)%n,(k+1)%n])
-    if(dense.has(neighbor)&&!visited.has(neighbor)){visited.add(neighbor);cluster.push(neighbor);}
+    if(dense.has(neighbor)&&!visited.has(neighbor)&&sameFrontage(k,neighbor)){visited.add(neighbor);cluster.push(neighbor);}
   }
   cluster.sort((a,b)=>(ranks.get(b)??0)-(ranks.get(a)??0)||widths[b]-widths[a]||a-b);
   for(const loser of cluster.slice(1))removed.add(loser);
