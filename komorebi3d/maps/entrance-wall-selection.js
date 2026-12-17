@@ -2,7 +2,7 @@
 // Exclude obstructed/non-road faces first, then choose the middle of the
 // longest contiguous (cyclic) run of eligible footprint edges.
 const ROAD_REACH_M=35;
-const NEAR_BUILDING_M=3;
+const NEAR_BUILDING_M=4;
 
 function intersect(a,b,c,d){
  const ux=b[0]-a[0],uz=b[1]-a[1],vx=d[0]-c[0],vz=d[1]-c[1];
