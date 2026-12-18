@@ -22,4 +22,29 @@ assert.equal(buildTenantLayout(rect(0,0,10,10),[node('a',2,2),node('b',2,2)]).re
 assert.equal(buildTenantLayout(rect(0,0,10,10),[way('a',rect(0,0,6,6)),way('b',rect(4,4,6,6))]).reason,'overlapping-ways');
 const partial=buildTenantLayout(rect(0,0,10,10),[way('a',rect(0,0,4,10))]);
 assert.ok(Math.abs(total(partial.unassigned)-60)<1e-5);
+
+// A full-height Way is a physical barrier. Empty rooms remain unassigned;
+// moving a node in one room cannot change the ownership in another.
+const barrier=way('wall',rect(8,0,4,10)),building=rect(0,0,20,10);
+const one=buildTenantLayout(building,[barrier,node('a',3,5)]);
+assert.equal(one.ok,true);
+assert.ok(Math.abs(total(one.regions.find(r=>r.key==='a').pieces)-80)<1e-5);
+assert.ok(Math.abs(total(one.unassigned)-80)<1e-5);
+const splitRooms=[barrier,node('a',2,2),node('b',6,8),node('c',17,5)];
+const rooms=buildTenantLayout(building,splitRooms);
+assert.equal(rooms.ok,true);
+assert.equal(rooms.unassigned.length,0);
+assert.ok(Math.abs(total(rooms.regions.flatMap(r=>r.pieces))-200)<1e-5);
+assert.deepEqual(buildTenantLayout(building,[...splitRooms].reverse()),rooms);
+const moved=buildTenantLayout(building,[barrier,node('a',3,2),node('b',6,8),node('c',17,5)]);
+assert.equal(moved.ok,true);
+assert.deepEqual(moved.regions.find(r=>r.key==='c'),rooms.regions.find(r=>r.key==='c'));
+for(const r of rooms.regions.filter(r=>r.key==='a'||r.key==='b'))assert.ok(r.pieces.flat().every(p=>p[0]<=8+1e-6));
+assert.ok(rooms.regions.find(r=>r.key==='c').pieces.flat().every(p=>p[0]>=12-1e-6));
+// A gap beside a Way is a passage, so the residual space stays connected.
+const passage=buildTenantLayout(building,[way('wall',rect(8,0,4,9)),node('a',3,5)]);
+assert.equal(passage.ok,true);
+assert.equal(passage.unassigned.length,0);
+assert.ok(Math.abs(total(passage.regions.find(r=>r.key==='a').pieces)-164)<1e-5);
+
 console.log('Tenant layout PASS');

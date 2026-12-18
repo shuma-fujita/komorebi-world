@@ -60,6 +60,29 @@ function createLayoutModule(){
  const dot=(p,v)=>p[0]*v[0]+p[1]*v[1];
  const total=pieces=>pieces.reduce((s,p)=>s+area(p),0);
  function contains(p,v){return p.every((a,i)=>cross(a,p[(i+1)%p.length],v)>=-EPS);}
+ // Positive-length shared edges connect the remaining convex pieces.
+ // Point contacts do not connect rooms; T junctions do.
+ function connected(a,b){
+  for(let i=0;i<a.length;i++){const p=a[i],q=a[(i+1)%a.length],len=distance(p,q);if(len<=EPS)continue;
+   const u=[(q[0]-p[0])/len,(q[1]-p[1])/len];
+   for(let j=0;j<b.length;j++){const x=b[j],y=b[(j+1)%b.length];
+    if(Math.abs(cross(p,q,x))/len>EPS||Math.abs(cross(p,q,y))/len>EPS)continue;
+    const v=dot([x[0]-p[0],x[1]-p[1]],u),w=dot([y[0]-p[0],y[1]-p[1]],u);
+    if(Math.min(len,Math.max(v,w))-Math.max(0,Math.min(v,w))>EPS)return true;
+   }
+  }
+  return false;
+ }
+ function components(pieces){
+  const seen=new Set(),out=[];
+  for(let i=0;i<pieces.length;i++){if(seen.has(i))continue;const group=[],queue=[i];seen.add(i);
+   for(let k=0;k<queue.length;k++){const j=queue[k];group.push(pieces[j]);
+    for(let n=0;n<pieces.length;n++)if(!seen.has(n)&&connected(pieces[j],pieces[n])){seen.add(n);queue.push(n);}
+   }
+   out.push(group);
+  }
+  return out;
+ }
  function buildTenantLayout(building,tenants){
   const footprint=clean(building),triangles=triangulate(footprint);
   const fail=reason=>({ok:false,reason,regions:[],unassigned:triangles||[]});
@@ -106,8 +129,17 @@ function createLayoutModule(){
    }
    return false;
   }
-  if(!split(remaining,nodes))return fail('indistinguishable-nodes');
-  return {ok:true,axes,regions,unassigned:nodes.length?[]:remaining};
+  const unassigned=[],groups=components(remaining),members=groups.map(()=>[]);
+  for(const t of nodes){
+   const indices=groups.map((p,i)=>p.some(q=>contains(q,t.point))?i:-1).filter(i=>i>=0);
+   if(indices.length!==1)return fail('ambiguous-node-component');
+   members[indices[0]].push(t);
+  }
+  for(let i=0;i<groups.length;i++){
+   if(!members[i].length){unassigned.push(...groups[i]);continue;}
+   if(!split(groups[i],members[i]))return fail('indistinguishable-nodes');
+  }
+  return {ok:true,axes,regions,unassigned};
  }
  return {buildTenantLayout,area,total};
 }
