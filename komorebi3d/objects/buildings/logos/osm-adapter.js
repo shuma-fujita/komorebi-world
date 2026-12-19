@@ -69,6 +69,48 @@ export function hasOwnBuildingLogo(stores,ownerKey){
   Boolean(s.brand.wikidataId)||Boolean(s.brand.registryDomain)||hasLocalFacadePng(s.brand.id)));
 }
 
+// Neighboring OSM edges often form one visually continuous facade.
+// Group turns gentler than a building corner, then place the single logo
+// at the visual left end of each group. Tenant frontage is independent.
+export function buildingLogoWallIndices(polygon){
+ const count=polygon?.length??0;
+ if(count<3)return new Set();
+ const edges=polygon.map((a,i)=>{
+  const b=polygon[(i+1)%count],dx=b[0]-a[0],dz=b[1]-a[1];
+  return {dx,dz,length:Math.hypot(dx,dz),index:i};
+ });
+ const breaks=[];
+ for(let i=0;i<count;i++){
+  const prev=edges[(i+count-1)%count],next=edges[i];
+  if(prev.length<1e-6||next.length<1e-6||
+   (prev.dx*next.dx+prev.dz*next.dz)/(prev.length*next.length)<=.5)breaks.push(i);
+ }
+ const winding=polygon.reduce((sum,p,i)=>{
+  const q=polygon[(i+1)%count];
+  return sum+p[0]*q[1]-q[0]*p[1];
+ },0);
+ const selected=new Set();
+ if(!breaks.length){
+  const longest=edges.reduce((best,e)=>e.length>best.length?e:best);
+  if(longest.length>=.6)selected.add(longest.index);
+  return selected;
+ }
+ for(let n=0;n<breaks.length;n++){
+  const start=breaks[n],stop=breaks[(n+1)%breaks.length];
+  const members=[];
+  for(let i=start;;i=(i+1)%count){
+   members.push(edges[i]);
+   if((i+1)%count===stop)break;
+  }
+  // Clockwise and counterclockwise OSM polygons describe the same wall.
+  const visualLeftFirst=winding<0;
+  const ordered=visualLeftFirst?members:[...members].reverse();
+  const anchor=ordered.find(e=>e.length>=.6);
+  if(anchor)selected.add(anchor.index);
+ }
+ return selected;
+}
+
 export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices){
  const own=(stores||[]).filter(s=>s.key===ownerKey&&s.brand);
  if(!own.length||!Number.isFinite(height)||height<=0)return null;
@@ -78,6 +120,7 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
  const step=height/count,topBottom=Math.max(0,height-Math.min(2,count)*step);
  const winding=polygon.reduce((sum,p,i)=>{const q=polygon[(i+1)%polygon.length];return sum+p[0]*q[1]-q[0]*p[1];},0);
  const signs=new Map(),ownKeys=new Set(own.map(s=>s.key));
+ const buildingLogoWalls=buildingLogoWallIndices(polygon);
  const put=(key,rect)=>{if(!signs.has(key))signs.set(key,[]);signs.get(key).push(rect);};
  const floors=new Map();
  for(const s of stores){
@@ -94,7 +137,7 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
   const wallLength=Math.hypot(q[0]-p[0],q[1]-p[1]);
   if(wallLength<.6)continue;
   const orient=(start,end)=>winding>0?[1-end,1-start]:[start,end];
-  for(const s of own){
+  if(buildingLogoWalls.has(i))for(const s of own){
    const [start,end]=orient(.035,.35);
    put(s.key,{wallIndex:i,start,end,bottom:topBottom+.08,top:height-.08});
   }
@@ -107,7 +150,7 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
    const regularHalf=Math.min((regularSlot-.016)/2,2.4/wallLength,.14);
    // If several top-floor signs would physically intersect the building
    // logo, use the remaining width only then; never suppress a tenant.
-   const from=floor>=count-2&&firstCenter-regularHalf<.36?.37:left;
+   const from=buildingLogoWalls.has(i)&&floor>=count-2&&firstCenter-regularHalf<.36?.37:left;
    const slot=(right-from)/tenants.length;
    for(let n=0;n<tenants.length;n++){
     const center=from+(n+.5)*slot,half=Math.min((slot-.016)/2,2.4/wallLength,.14);

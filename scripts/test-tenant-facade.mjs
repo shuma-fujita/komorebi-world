@@ -271,3 +271,26 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  assert.ok(one.end<=two.start||two.end<=one.start,'each tenant gets its own non-overlapping sign');
  console.log('Building-logo mode ignores physical tenant split and pending Commons PASS');
 }
+
+{
+ // One visually continuous facade may contain several OSM edges. That is
+ // one building sign, not one sign per OSM vertex pair.
+ const {buildingLogoWallIndices,buildingLogoSignLayout}=await import('../komorebi3d/objects/buildings/logos/osm-adapter.js');
+ const split=[[0,0],[8,0],[16,0],[16,10],[0,10]];
+ const walls=buildingLogoWallIndices(split);
+ assert.equal(walls.size,4,'splitting one flat wall does not add a logo');
+ assert.equal([...walls].filter(i=>i===0||i===1).length,1);
+ const base=[[0,0],[16,0],[16,10],[0,10]];
+ assert.equal(buildingLogoWallIndices(base).size,4,'separate rectangle walls keep their logos');
+ // Two shallow turns in a bent frontage are still one visible side.
+ const folded=[[0,0],[-30,-63],[-4,-76],[10,-67],[48,-23],[94,-45],[100,-36],[15,7]];
+ const chosen=buildingLogoWallIndices(folded);
+ assert.equal(chosen.size,4,'long bent facade receives one building logo');
+ assert.ok(chosen.has(0)&&!chosen.has(6),'the left sign remains, not a second sign on the same facade');
+ const stores=[{key:'way/building',brand:{id:'building'}},
+  {key:'node/shop',brand:{id:'shop'},level:'3'}];
+ const result=buildingLogoSignLayout(stores,'way/building',{'building:levels':'4'},12,null,folded,[6]);
+ assert.equal(result.get('way/building').length,chosen.size);
+ assert.equal(result.get('node/shop').length,1,'tenant on the original main wall is kept');
+ console.log('Continuous building facade logo deduplication PASS');
+}
