@@ -85,6 +85,7 @@ function footprintContext(elements,project,halfSize){
  }
  function locateUncached(element){
   const own=element.type==='way'?buildingById.get(element.id):null;
+  if(own)return {id:own.id,sameBuilding:true};
   // OSM shops may be mapped as an area (way), not only as a node.
   // Reuse the same smallest-containing-footprint ownership policy.
   let point=null;
@@ -95,7 +96,7 @@ function footprintContext(elements,project,halfSize){
    if(!polygon.every(p=>p.every(Number.isFinite))||Math.hypot(polygon[0][0]-polygon.at(-1)[0],polygon[0][1]-polygon.at(-1)[1])>.5)return null;
    polygon.pop();
    const owner=selectWayOwner(polygon,wayCandidates(polygon,cells,wide),element.id);
-   return owner?{id:owner.id,sameBuilding:false}:own?{id:own.id,sameBuilding:true}:null;
+   return owner?{id:owner.id,sameBuilding:false}:null;
   }
   if(!own&&(!point||Math.abs(point[0])>halfSize||Math.abs(point[1])>halfSize))return null;
   const local=own?[]:cells.get(cellKey(...point))||[];
