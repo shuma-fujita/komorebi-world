@@ -113,10 +113,13 @@ export function describeRemoteLogoCandidate(stores,tags,height,inferredLevels,os
 export function createLateLogoCandidateIndex(map,halfSize=1000,tenantFacades=false){
  if(!getLogoRegistryCatalog()?.records.size||!map?.elements?.length)return null;
  const {xy}=createMapCoordinates(map.tile);
- const matches=measureStartup("registry:match","",()=>matchLogoBuildings(map.elements,xy,halfSize));
- const tenants=normalizeTenantFacades(tenantFacades)!=='off'?collectBuildingTenants(map.elements,xy,halfSize):null;
+ const [matches,tenants,wayOwners]=withStoreFootprintReuse(xy,()=>[
+  measureStartup("registry:match","",()=>matchLogoBuildings(map.elements,xy,halfSize)),
+  normalizeTenantFacades(tenantFacades)!=='off'?collectBuildingTenants(map.elements,xy,halfSize):null,
+  collectWayOwners(map.elements,xy,halfSize)
+ ]);
   const matched=new Map([...matches].map(([id,stores])=>[String(id),stores]));
- const inferred=measureStartup("registry:levels","",()=>inferBuildingLevelsFromTenants(map.elements,xy,halfSize));
+ const inferred=measureStartup("registry:levels","",()=>inferBuildingLevelsFromTenants(map.elements,xy,halfSize,wayOwners));
  return {
   candidates(features,domain=null){
    const candidates=[];
