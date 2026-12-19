@@ -86,7 +86,7 @@ export function describeRemoteLogoCandidate(stores,tags,height,inferredLevels,os
   const matches=stores.filter(s=>s.brand?.wikidataId===id);
   const first=matches.find(s=>s.name);
   if(first)names[id]=first.name;
-  const spans=resolveLogoLevels(stores,tags,height,inferredLevels,'wikidata:'+id);
+  const spans=stores.some(s=>s.key===osmKey&&s.brand)?[{bottom:0,top:height}]:resolveLogoLevels(stores,tags,height,inferredLevels,'wikidata:'+id);
   const groups=plannedLogoGroups(stores,'wikidata:'+id,null,tenantPlan,spans);
    if(groups.legacy.length||groups.shared.length)ids.push(id);
   else skipped.push({id,name:names[id]||'',
@@ -95,7 +95,7 @@ export function describeRemoteLogoCandidate(stores,tags,height,inferredLevels,os
  for(const target of registryLogoTargets(stores)){
   const eligible=(stores||[]).map(store=>target.stores.includes(store)
    ?{...store,brand:{...store.brand,id:target.brandId}}:store);
-  const spans=target.placement?resolveTopLogoPlacement(eligible,tags,height,inferredLevels,target.brandId,target.placement):resolveLogoLevels(eligible,tags,height,inferredLevels,target.brandId);
+  const spans=stores.some(s=>s.key===osmKey&&s.brand)?[{bottom:0,top:height}]:target.placement?resolveTopLogoPlacement(eligible,tags,height,inferredLevels,target.brandId,target.placement):resolveLogoLevels(eligible,tags,height,inferredLevels,target.brandId);
   const {legacy,shared}=plannedLogoGroups(eligible,target.brandId,target.placement,tenantPlan,spans);
    const ground=legacy.find(span=>Math.abs(span.bottom)<1e-8);
   const variants=[...new Set([...contiguousLogoGroups(legacy),...shared].map(group=>{

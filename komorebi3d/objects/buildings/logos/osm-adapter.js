@@ -61,8 +61,52 @@ export function contiguousLogoGroups(spans){
  }
  return groups;
 }
+
+function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices){
+ const own=(stores||[]).filter(s=>s.key===ownerKey&&s.brand);
+ if(!own.length||!Number.isFinite(height)||height<=0)return null;
+ const explicit=Number(tags['building:levels']);
+ const count=Number.isSafeInteger(explicit)&&explicit>0?explicit:
+  Number.isSafeInteger(inferredLevels)&&inferredLevels>0?inferredLevels:Math.max(1,Math.ceil(height/3));
+ const step=height/count,topBottom=Math.max(0,height-Math.min(2,count)*step);
+ const winding=polygon.reduce((sum,p,i)=>{const q=polygon[(i+1)%polygon.length];return sum+p[0]*q[1]-q[0]*p[1];},0);
+ const signs=new Map(),ownKeys=new Set(own.map(s=>s.key));
+ const put=(key,rect)=>{if(!signs.has(key))signs.set(key,[]);signs.get(key).push(rect);};
+ const floors=new Map();
+ for(const s of stores){
+  if(ownKeys.has(s.key)||!s.brand||s.level==null)continue;
+  for(const token of String(s.level).split(';')){
+   const n=Number(token.trim());
+   if(!Number.isSafeInteger(n)||n<0||n>=count)continue;
+   if(!floors.has(n))floors.set(n,[]);
+   if(!floors.get(n).some(item=>item.key===s.key))floors.get(n).push(s);
+  }
+ }
+ for(let i=0;i<polygon.length;i++){
+  const p=polygon[i],q=polygon[(i+1)%polygon.length];
+  if(Math.hypot(q[0]-p[0],q[1]-p[1])<.6)continue;
+  const orient=(start,end)=>winding>0?[1-end,1-start]:[start,end];
+  for(const s of own){
+   const [start,end]=orient(.035,.35);
+   put(s.key,{wallIndex:i,start,end,bottom:topBottom+.08,top:height-.08});
+  }
+  if(!logoWallIndices?.includes(i))continue;
+  for(const [floor,tenants] of floors){
+   const from=floor>=count-2?.39:.035,to=.965,slot=(to-from)/tenants.length;
+   for(let n=0;n<tenants.length;n++){
+    const [start,end]=orient(from+n*slot+.008,from+(n+1)*slot-.008);
+    if(end<=start)continue;
+    put(tenants[n].key,{wallIndex:i,start,end,bottom:floor*step+Math.min(.12,step*.07),
+     top:Math.min(height,(floor+1)*step)-Math.min(.12,step*.07)});
+   }
+  }
+ }
+ return signs;
+}
+
 export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredLevels,texturedFaces,ownerKey,occupied=[],entranceEdgeIndex=null,blockedWalls=null,logoWallIndices=null,paintedGroups=null,facadeAssessment=null,enabledGenericLogos=null,remoteOnlyId=null,coveredRegistryDomains=null,tenantPlan=null,groundFacadeBlocked=null){
  let count=0;
+ const signLayout=buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices);
  const genericIds=[...new Set((stores||[]).map(s=>s.brand?.wikidataId).filter(id=>id&&enabledGenericLogos?.has(id)))];
  const registryEntries=registryLogoTargets(stores).map(target=>({
   registryDomain:target.domain,
@@ -107,6 +151,16 @@ export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredL
   // Registry suppresses the P154 sign only for tenants linked to its domain.
   const eligible=remoteOnlyId&&!remoteOnlyId.startsWith('registry:')&&coveredRegistryDomains
    ?(entryStores||[]).filter(store=>!coveredRegistryDomains.has(store.brand?.registryDomain)):entryStores;
+  if(signLayout){
+   for(const store of eligible){
+    if(store.brand?.id!==brand.id)continue;
+    const signRectangles=signLayout.get(store.key);
+    if(!signRectangles?.length)continue;
+    if(paint(quad,mesh,polygon,{bottom:0,top:height,texturedFaces,ownerKey,
+     signRectangles,entranceEdgeIndex,blockedWalls,logoWallIndices,facadeAssessment}))count++;
+   }
+   continue;
+  }
   const spans=placement?resolveTopLogoPlacement(eligible,tags,height,inferredLevels,brand.id,placement):resolveLogoLevels(eligible,tags,height,inferredLevels,brand.id);
   const {legacy,shared}=plannedLogoGroups(eligible,brand.id,placement,tenantPlan,spans);
   const ground=legacy.find(span=>Math.abs(span.bottom)<1e-8);

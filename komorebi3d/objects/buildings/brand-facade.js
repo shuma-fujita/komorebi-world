@@ -59,12 +59,45 @@ export function imageFacadeMode({bottom,top,groundGlassTop}={}){
  return top>groundGlassTop+1e-8?'ground-and-upper':'ground-only';
 }
 
-export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=null,ownerKey=null,texture,backgroundColor,drawFallbackLogo=null,logoAspectRatio=1,backgroundUV=[.04,.04],backgroundSample='corners',groundGlassTop=null,entranceEdgeIndex=null,logoOnGroundFasciaOnly=false,blockedWalls=null,logoWallIndices=null,facadeAssessment=null,sideBands=null,logoVerticalRange=null,logoSidePadding=0,bandsAcrossLogo=false,fitUpperRegion=false,facadeLines=null,logoWallMode='upper',tenantWallSpans=null,tenantFloors=null,tenantLogoRectangles=null,tenantKey=null,groundFacadeBlocked=null}={}){
+export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=null,ownerKey=null,texture,backgroundColor,drawFallbackLogo=null,logoAspectRatio=1,backgroundUV=[.04,.04],backgroundSample='corners',groundGlassTop=null,entranceEdgeIndex=null,logoOnGroundFasciaOnly=false,blockedWalls=null,logoWallIndices=null,facadeAssessment=null,sideBands=null,logoVerticalRange=null,logoSidePadding=0,bandsAcrossLogo=false,fitUpperRegion=false,facadeLines=null,logoWallMode='upper',tenantWallSpans=null,tenantFloors=null,tenantLogoRectangles=null,tenantKey=null,groundFacadeBlocked=null,signRectangles=null}={}){
  if(!Array.isArray(polygon)||polygon.length<4||
   !Number.isFinite(bottom)||!Number.isFinite(top)||bottom<0||top-bottom<1.5||
   !polygon.every(p=>p.length===2&&p.every(Number.isFinite))||
   typeof texture!=='string'||!texture||!Array.isArray(backgroundUV)||backgroundUV.length!==2||backgroundUV.some(v=>!Number.isFinite(v)||v<0||v>1)||!Number.isFinite(logoAspectRatio)||logoAspectRatio<=0||!Number.isInteger(backgroundColor)||backgroundColor<0||backgroundColor>0xffffff)return false;
  if(Array.isArray(tenantFloors)&&tenantFloors.length>1)return paintContinuousTenant(quad,mesh,polygon,{bottom,top,texturedFaces,ownerKey,texture,backgroundColor,drawFallbackLogo,logoAspectRatio,backgroundUV,backgroundSample,groundGlassTop,entranceEdgeIndex,logoOnGroundFasciaOnly,blockedWalls,logoWallIndices,facadeAssessment,sideBands,logoVerticalRange,logoSidePadding,bandsAcrossLogo,fitUpperRegion,facadeLines,logoWallMode,tenantFloors,tenantKey,groundFacadeBlocked});
+
+ // Independent sign images leave the original wall and floor ownership untouched.
+ if(Array.isArray(signRectangles)){
+  if(!Array.isArray(texturedFaces)||!signRectangles.length)return false;
+  const ratio=getFacadeImageAspectRatio(texture,logoAspectRatio);
+  const winding=polygon.reduce((s,p,i)=>{const q=polygon[(i+1)%polygon.length];return s+p[0]*q[1]-q[0]*p[1];},0);
+  if(Math.abs(winding)<.01)return false;
+  const surface={texture,ownerKey,bottom,top,backgroundColor,backgroundUV,backgroundSample:'corners',
+   logoAspectRatio:ratio,positions:[],uvs:[],backgroundPositions:[],colorBands:[]};
+  for(const r of signRectangles){
+   const p=polygon[r.wallIndex],q=polygon[(r.wallIndex+1)%polygon.length];
+   if(!p||!q||!Number.isFinite(r.start)||!Number.isFinite(r.end)||!Number.isFinite(r.bottom)||
+      !Number.isFinite(r.top)||r.start<0||r.end>1||r.end<=r.start||r.bottom<0||
+      r.top>top+1e-7||r.top<=r.bottom)continue;
+   const dx=q[0]-p[0],dz=q[1]-p[1],length=Math.hypot(dx,dz);
+   const width=length*(r.end-r.start),height=r.top-r.bottom;
+   if(width<.12||height<.12)continue;
+   const pos=(u,y,offset)=>[p[0]+dx*u/length+Math.sign(winding)*dz/length*offset,y,
+    p[1]+dz*u/length-Math.sign(winding)*dx/length*offset];
+   const panel=[pos(length*r.start,r.bottom,.027),pos(length*r.end,r.bottom,.027),
+    pos(length*r.end,r.top,.027),pos(length*r.start,r.top,.027)];
+   surface.backgroundPositions.push(...panel[0],...panel[1],...panel[2],...panel[0],...panel[2],...panel[3]);
+   const iw=Math.min(width*.9,height*.88*ratio),ih=iw/ratio,middle=length*(r.start+r.end)/2;
+   const y0=(r.bottom+r.top-ih)/2;
+   const corners=[pos(middle-iw/2,y0,.03),pos(middle+iw/2,y0,.03),
+    pos(middle+iw/2,y0+ih,.03),pos(middle-iw/2,y0+ih,.03)];
+   const uv=winding>0?[[1,0],[0,0],[0,1],[1,1]]:[[0,0],[1,0],[1,1],[0,1]];
+   texturedQuad(surface,...corners,...uv);
+  }
+  if(!surface.positions.length)return false;
+  texturedFaces.push(surface);
+  return true;
+ }
  // Use the actual decoded PNG ratio; retain the configured ratio only if the image could not load.
  if(Array.isArray(texturedFaces))logoAspectRatio=getFacadeImageAspectRatio(texture,logoAspectRatio);
  let twiceArea=0;
