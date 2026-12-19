@@ -6,8 +6,6 @@
 // This module never sends changes to an OSM API.
 const PREFIX='komorebi3d:osm-tag-changes:v2:';
 const TYPES=new Set(['node','way','relation']);
-const memoryFallback=new Map();
-const releasedThisSession=new Set();
 const own=(object,key)=>Object.prototype.hasOwnProperty.call(object,key);
 const warn=(onWarning,message)=>{
  if(typeof onWarning==='function'){try{onWarning(message);}catch(error){console.warn(message,error);}}
@@ -73,9 +71,7 @@ function readKey(key,onWarning){
 }
 export function getSavedOsmTagChange(type,id,{onWarning}={}){
  const key=osmTagChangeStorageKey(type,id);
- if(releasedThisSession.has(key))return null;
- const entry=memoryFallback.get(key)||readKey(key,onWarning);
- return entry?normalizeOsmTagChangeRecord(entry):null;
+ return readKey(key,onWarning);
 }
 export function getAllSavedOsmTagChanges({onWarning}={}){
  const keys=new Set();
@@ -85,7 +81,6 @@ export function getAllSavedOsmTagChanges({onWarning}={}){
    if(key?.startsWith(PREFIX))keys.add(key);
   }
  }catch(error){warn(onWarning,'保存済みOSMタグ変更一覧の読み取り失敗: '+String(error.message||error));}
- for(const key of memoryFallback.keys())keys.add(key);
  const result=[];
  for(const key of keys){
   const suffix=key.slice(PREFIX.length),slash=suffix.indexOf('/');
@@ -97,35 +92,13 @@ export function getAllSavedOsmTagChanges({onWarning}={}){
  }
  return result;
 }
-// Cache lifecycle only. Builder owns editor persistence; World owns the
-// in-session overlay cache and reconciliation, including storage failures.
-export function acceptPersistedOsmTagChange(type,id){
- const key=osmTagChangeStorageKey(type,id);
- memoryFallback.delete(key);
- releasedThisSession.delete(key);
-}
-export function retainUnpersistedOsmTagChange(value,{onWarning}={}){
- const record=normalizeOsmTagChangeRecord(value);
- if(record.osmVersion===null)throw Error('未送信の差分は永続保存が必要です。');
- const key=osmTagChangeStorageKey(record.type,record.id);
- memoryFallback.set(key,record);
- releasedThisSession.delete(key);
- warn(onWarning,'OSM編集の端末保存に失敗しました。一時的にメモリへ保持します。');
- return {entry:record,key,persisted:false};
-}
-export function acceptReleasedOsmTagChange(type,id){
- const key=osmTagChangeStorageKey(type,id);
- memoryFallback.delete(key);
- releasedThisSession.add(key);
- return {key,removedKeys:[key]};
-}
 // World may release absorbed map overlays and the generic storage panel
 // may remove an explicitly selected record. No editor write path here.
 export function releaseStoredOsmTagChange(type,id){
  const key=osmTagChangeStorageKey(type,id);
  localStorage.removeItem(key);
  if(localStorage.getItem(key)!==null)throw Error('保存データを開放できません: '+key);
- return acceptReleasedOsmTagChange(type,id);
+ return {key,removedKeys:[key]};
 }
 export function getPendingOsmTagChange(type,id,options={}){
  const entry=getSavedOsmTagChange(type,id,options);
