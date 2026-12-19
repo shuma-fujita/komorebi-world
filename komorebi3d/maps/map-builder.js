@@ -509,7 +509,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
      e.type+'/'+e.id,occupied,frontEdge,blockedWalls,logoWallIndices,[],facadeAssessment,null,null,null,tenantPlan,groundFacadeBlocked);
     paintLogoBuilding(quad,buildingMesh,p,logoStores,tags,height,inferredLevels,
      texturedFaces,e.type+'/'+e.id,occupied,frontEdge,blockedWalls,logoWallIndices,[],
-     facadeAssessment,new Set([remoteLogoOnly]),remoteLogoOnly,coveredRegistryDomains,tenantPlan,groundFacadeBlocked);
+     facadeAssessment,enabledGenericLogos??new Set([remoteLogoOnly]),remoteLogoOnly,coveredRegistryDomains,tenantPlan,groundFacadeBlocked);
     for(const face of texturedFaces)if(face.ownerKey===e.type+'/'+e.id){
      face.remoteLogoId=remoteLogoOnly;
 

@@ -97,8 +97,8 @@ export function refreshRemoteLogoBuilding(world,id,ids,createMeshGeometry){
  // always collects fresh surroundings; no persistent map cache is retained.
  const context=measureStartup('logo:swap-context',id,()=>localContext(world.sourceMap,building,origin));
  const swapPreparation=new Map();
- const overlay=(candidate,coveredDomains)=>rebuildOne(
-  world.sourceMap,building,origin,null,candidate,coveredDomains,null,context,swapPreparation,world.tenantFacades);
+ const overlay=(candidate,coveredDomains,ready=previous)=>rebuildOne(
+  world.sourceMap,building,origin,new Set([...ready,candidate]),candidate,coveredDomains,null,context,swapPreparation,world.tenantFacades);
  const keyDomain=candidate=>candidate.slice('registry:'.length,candidate.lastIndexOf(':'));
  const valid=(part,candidate)=>part.texturedFaces.some(face=>
   face.remoteLogoId===candidate&&(face.positions.length||face.backgroundPositions.length||face.roofCandidatePositions?.length));
@@ -128,15 +128,26 @@ export function refreshRemoteLogoBuilding(world,id,ids,createMeshGeometry){
   for(const candidate of previous)if(linkedQids.has(candidate))
    incoming.set(candidate,overlay(candidate,covered));
  }
+ // Stage the wall-shell replacement BEFORE publishing overlays.
+ // The building's background surface exists only after its own logo can paint.
+ const shell=rebuildOne(world.sourceMap,building,origin,null,null,null,accepted,context,swapPreparation,world.tenantFacades);
+ const isBackdrop=face=>face.ownerKey===id&&face.positions?.length===0&&face.roofPositions?.length>0;
+ const wasBranded=(world.texturedFaces||[]).some(isBackdrop);
+ const nowBranded=shell.texturedFaces.some(isBackdrop);
+ if(nowBranded&&!wasBranded){
+  // Previously downloaded tenants might be full-floor legacy facades.
+  // Once the building's own logo is available, regenerate each as a small
+  // sign rather than retaining its old overlay against the new wall shell.
+  for(const candidate of accepted){
+   const part=overlay(candidate,covered,accepted);
+   if(valid(part,candidate))incoming.set(candidate,part);
+  }
+ }
  const nextGeometry=new Map();
  for(const [candidate,part] of incoming)if(part.data?.positions.length)
   nextGeometry.set(candidate,measureStartup('logo:swap-overlay-geometry',id,()=>createMeshGeometry({
    id:'matsudo:remote-tenant:'+id+':'+candidate+':'+ ++revision,...part.data
   })));
- // Stage the wall-shell replacement BEFORE modifying the live scene.
- // The same paintLogoBuilding() / imageWallExclusions() path is used for
- // PNG, Wiki and Registry, including ground-floor glass backing.
- const shell=rebuildOne(world.sourceMap,building,origin,null,null,null,accepted,context,swapPreparation,world.tenantFacades);
  const shellGeometry=shell.data?.positions.length?measureStartup('logo:swap-shell-geometry',id,()=>createMeshGeometry({
   id:'matsudo:facade-wall:'+id+':'+ ++revision,...shell.data
  })):null;
@@ -149,7 +160,6 @@ export function refreshRemoteLogoBuilding(world,id,ids,createMeshGeometry){
  else world.liveMeshes.delete(id);
  // Swap the one whole-building color surface with the regenerated shell.
  // Logo panels stay in their existing independent tenant overlays.
- const isBackdrop=face=>face.ownerKey===id&&face.positions?.length===0&&face.roofPositions?.length>0;
  world.texturedFaces=(world.texturedFaces||[]).filter(face=>
   !isBackdrop(face)&&(face.ownerKey!==id||!replaced.has(face.remoteLogoId)));
  world.texturedFaces.push(...shell.texturedFaces.filter(isBackdrop));
