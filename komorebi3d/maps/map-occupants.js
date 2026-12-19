@@ -39,6 +39,8 @@ export function shopsInFocusedBuilding(buildings,labels,focusedKey){
  const result=[],focusedArea=focused.area??footprintArea(focused.points);
  for(const poi of labels){
   if(poi.kind==='tenant-way'&&poi.osmId!=null){
+   if(!poi.polygon?.length)continue;
+   if(selectWayOwner(poi.polygon,[focused],poi.osmId)!==focused)continue;
    const owner=selectWayOwner(poi.polygon,buildings.filter(b=>b.type==='building'),poi.osmId);
    if(owner===focused)result.push(poi);
    continue;

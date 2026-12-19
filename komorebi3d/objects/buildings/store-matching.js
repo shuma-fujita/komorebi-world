@@ -64,10 +64,23 @@ export function polygonOverlapRatio(a,b){
  }
  return Math.min(1,overlap/area);
 }
+export function wayCandidates(polygon,cells,wide=[],grid=25){
+ const xs=polygon.map(p=>p[0]),zs=polygon.map(p=>p[1]);
+ const x0=Math.floor(Math.min(...xs)/grid),x1=Math.floor(Math.max(...xs)/grid),z0=Math.floor(Math.min(...zs)/grid),z1=Math.floor(Math.max(...zs)/grid);
+ const result=new Set(wide);
+ if(![x0,x1,z0,z1].every(Number.isSafeInteger))return [];
+ if((x1-x0+1)*(z1-z0+1)>4096){for(const list of cells.values())for(const b of list)result.add(b);}
+ else for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)for(const b of cells.get(x+','+z)||[])result.add(b);
+ return result;
+}
 export function selectWayOwner(polygon,buildings,ownId){
+ if(!polygon?.length)return null;
+ const xs=polygon.map(p=>p[0]),zs=polygon.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs);
  let owner=null,best=0,smallest=Infinity;
  for(const b of buildings){
   if((b.osmId??b.id)===ownId||!b.points)continue;
+  const [a,c,d,e]=b.bounds||[b.minX??Math.min(...b.points.map(p=>p[0])),b.maxX??Math.max(...b.points.map(p=>p[0])),b.minZ??Math.min(...b.points.map(p=>p[1])),b.maxZ??Math.max(...b.points.map(p=>p[1]))];
+  if(c<=minX||a>=maxX||e<=minZ||d>=maxZ)continue;
   const ratio=polygonOverlapRatio(polygon,b.points);
   if(ratio<.5-1e-9)continue;
   const area=b.area??Math.abs(b.points.reduce((s,p,i)=>{const q=b.points[(i+1)%b.points.length];return s+p[0]*q[1]-q[0]*p[1];},0))/2;
@@ -137,7 +150,7 @@ function footprintContext(elements,project,halfSize){
    const polygon=element.geometry.map(project);
    if(!polygon.every(p=>p.every(Number.isFinite))||Math.hypot(polygon[0][0]-polygon.at(-1)[0],polygon[0][1]-polygon.at(-1)[1])>.5)return null;
    polygon.pop();
-   const owner=selectWayOwner(polygon,buildings,element.id);
+   const owner=selectWayOwner(polygon,wayCandidates(polygon,cells,wide),element.id);
    return owner?{id:owner.id,sameBuilding:false}:own?{id:own.id,sameBuilding:true}:null;
   }
   if(!own&&(!point||Math.abs(point[0])>halfSize||Math.abs(point[1])>halfSize))return null;
