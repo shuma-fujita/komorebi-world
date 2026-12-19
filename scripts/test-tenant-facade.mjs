@@ -228,7 +228,7 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  const collect=plan=>{
   const faces=[],groups=[];
   paintLogoBuilding(()=>{},mesh,polygon,stores,{'building:levels':'4'},12,null,
-   faces,owner,[],null,null,[0],groups,null,null,null,null,null,plan);
+   faces,owner,[],null,null,[0],groups,null,null,null,null,plan);
   return {geometry:faces.map(f=>[f.positions,f.backgroundPositions]),groups};
  };
  const off=collect(null),all=collect({
