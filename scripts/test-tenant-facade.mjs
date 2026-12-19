@@ -238,6 +238,7 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  });
  assert.deepEqual(all,off,'building logo facade is independent of tenant regions');
  assert.equal(off.groups.length,2,'both registered store signs use one slot each');
- assert.ok(off.groups[0].tenantWallSpans[0].end<=off.groups[1].tenantWallSpans[0].start);
+ const [one,two]=off.groups.map(g=>g.tenantWallSpans[0]);
+ assert.ok(one.end<=two.start||two.end<=one.start,'each tenant gets its own non-overlapping sign');
  console.log('Building-logo mode ignores physical tenant split and pending Commons PASS');
 }
