@@ -11,6 +11,33 @@ function inside(point,points){
  }
  return result;
 }
+// Check every edge interval, including excursions across concave boundaries.
+export function polygonInFootprint(polygon,footprint){
+ if(polygon.length<3||footprint.length<3||!polygon.every(p=>inside(p,footprint)))return false;
+ for(let i=0;i<polygon.length;i++){
+  const a=polygon[i],b=polygon[(i+1)%polygon.length],dx=b[0]-a[0],dz=b[1]-a[1];
+  const cuts=[0,1],length=dx*dx+dz*dz;
+  if(!length)continue;
+  for(let j=0;j<footprint.length;j++){
+   const c=footprint[j],d=footprint[(j+1)%footprint.length],ex=d[0]-c[0],ez=d[1]-c[1],cx=c[0]-a[0],cz=c[1]-a[1],det=dx*ez-dz*ex;
+   if(Math.abs(det)>1e-10){
+    const t=(cx*ez-cz*ex)/det,u=(cx*dz-cz*dx)/det;
+    if(t>0&&t<1&&u>=0&&u<=1)cuts.push(t);
+   }else if(Math.abs(cx*dz-cz*dx)<1e-7){
+    for(const p of [c,d]){
+     const t=((p[0]-a[0])*dx+(p[1]-a[1])*dz)/length;
+     if(t>0&&t<1)cuts.push(t);
+    }
+   }
+  }
+  cuts.sort((a,b)=>a-b);
+  for(let j=1;j<cuts.length;j++){
+   const t=(cuts[j-1]+cuts[j])/2;
+   if(!inside([a[0]+t*dx,a[1]+t*dz],footprint))return false;
+  }
+ }
+ return true;
+}
 function outsideDistance(point,poly){
  let closest=Infinity;
  for(let i=0;i<poly.length;i++){
@@ -69,13 +96,17 @@ function footprintContext(elements,project,halfSize){
   let point=null;
   if(element.type==='node'&&Number.isFinite(element.lat)&&Number.isFinite(element.lon))
    point=project(element);
-  else if(element.type==='way'&&Array.isArray(element.geometry)&&element.geometry.length>=3){
-   const coords=element.geometry.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon));
-   if(coords.length<3)return null;
-   const vertices=coords.length>3&&coords[0].lat===coords.at(-1).lat&&coords[0].lon===coords.at(-1).lon?coords.slice(0,-1):coords;
-   const projected=vertices.map(project);
-   point=[projected.reduce((sum,p)=>sum+p[0],0)/projected.length,
-    projected.reduce((sum,p)=>sum+p[1],0)/projected.length];
+  else if(element.type==='way'&&Array.isArray(element.geometry)&&element.geometry.length>=4){
+   const polygon=element.geometry.map(project);
+   if(!polygon.every(p=>p.every(Number.isFinite))||Math.hypot(polygon[0][0]-polygon.at(-1)[0],polygon[0][1]-polygon.at(-1)[1])>.5)return null;
+   polygon.pop();
+   if(own)return {id:own.id,sameBuilding:true};
+   const candidates=[...(cells.get(cellKey(...polygon[0]))||[]),...wide];
+   let owner=null;
+   for(const b of candidates){
+    if(polygonInFootprint(polygon,b.points)&&(!owner||b.area<owner.area))owner=b;
+   }
+   return owner?{id:owner.id,sameBuilding:false}:null;
   }
   if(!own&&(!point||Math.abs(point[0])>halfSize||Math.abs(point[1])>halfSize))return null;
   const local=own?[]:cells.get(cellKey(...point))||[];
