@@ -1,4 +1,4 @@
-import {selectWayOwner} from '../objects/buildings/store-matching.js?v=way-vertex-20261219';
+import {selectWayOwner} from '../objects/buildings/store-matching.js?v=way-owner-20261219';
 import {BUILDING_POI_OUTSIDE_TOLERANCE_METRES} from './building-poi-match-const.js?v=shared-outside-1m-20261119';
 // Associate OSM POI nodes with the containing building footprint.
 // Keep real OSM identities. Never infer tenancy from nearby names alone.
@@ -39,6 +39,7 @@ export function shopsInFocusedBuilding(buildings,labels,focusedKey){
  const result=[],focusedArea=focused.area??footprintArea(focused.points);
  for(const poi of labels){
   if(poi.kind==='tenant-way'&&poi.osmId!=null){
+   if(Object.hasOwn(poi,'ownerBuildingId')){if(poi.ownerBuildingId===focused.osmId)result.push(poi);continue;}
    if(!poi.polygon?.length)continue;
    if(selectWayOwner(poi.polygon,[focused],poi.osmId)!==focused)continue;
    const owner=selectWayOwner(poi.polygon,buildings.filter(b=>b.type==='building'),poi.osmId);

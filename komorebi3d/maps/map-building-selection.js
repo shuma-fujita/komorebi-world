@@ -1,5 +1,5 @@
 import {pickBuildingAtScreen} from './map-focus.js';
-import {shopsInFocusedBuilding} from './map-occupants.js?v=shared-outside-1m-20261119';
+import {shopsInFocusedBuilding} from './map-occupants.js?v=way-owner-20261219';
 
 // Read only the selected object's data. The caller retains no map-wide arrays.
 // Keep non-enumerable preview inputs: spreading a picked feature would lose them.

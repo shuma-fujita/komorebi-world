@@ -1,11 +1,11 @@
 import {GROUND_SURFACE_RENDER} from '../ground-surface.js';
 import {objectPose,placeObjectPoint,placeObjectGeometry} from './object-placement.js';
 import {normalizeTenantFacades,planTenantFacades,plannedLogoGroups,facadeWallSlices,planBuildingRoof,roofMaterialKey} from '../objects/buildings/tenant-facade-plan.js';
-import {withStoreFootprintReuse,collectBuildingTenants} from '../objects/buildings/store-matching.js?v=way-vertex-20261219';
+import {withStoreFootprintReuse,collectBuildingTenants,collectWayOwners} from '../objects/buildings/store-matching.js?v=way-owner-20261219';
 import {measureStartup} from './startup-profile.js?v=registry-batch-20261207';
 import {estimateBuildingHeight,validBuildingHeight} from './building-height.js?v=storey-height-20261206';
 import {priorityDistanceSq,comparePriority,shouldReprioritize} from './map-priority.js?v=shared-distance-v1-20261129';
-import {inferBuildingLevelsFromTenants} from './map-tenant-levels.js?v=way-vertex-20261219';
+import {inferBuildingLevelsFromTenants} from './map-tenant-levels.js?v=way-owner-20261219';
 import {matchLoveHotelBuildings,resolveLoveHotelColor,resolveLoveHotelFloorSpans} from '../objects/buildings/love-hotel/osm-adapter.js?v=brothel-floor5-20261119';
 import {paintLoveHotelWall} from '../objects/buildings/love-hotel/common.js?v=brothel-floor5-20261119';
 import {LOVE_HOTEL_COLOR} from '../objects/buildings/love-hotel/const.js?v=love-hotel-pink-20261119';
@@ -322,15 +322,16 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
   batchStart=end+1;
   return batch;
  }
- const [foodBuildings,logoBuildings,buildingTenants]=reuse('stores',()=>withStoreFootprintReuse(xy,()=>[
+ const [foodBuildings,logoBuildings,buildingTenants,wayOwners]=reuse('stores',()=>withStoreFootprintReuse(xy,()=>[
   measurePreparation('飲食店紐付け',()=>matchFoodBuildings(map.elements,xy,HALF)),
   measurePreparation('ロゴ紐付け',()=>matchLogoBuildings(map.elements,xy,HALF,onWikiSkip)),
-   normalizeTenantFacades(tenantFacades)!=='off'?measurePreparation('テナント情報',()=>collectBuildingTenants(map.elements,xy,HALF)):null
+   normalizeTenantFacades(tenantFacades)!=='off'?measurePreparation('テナント情報',()=>collectBuildingTenants(map.elements,xy,HALF)):null,
+  collectWayOwners(map.elements,xy,HALF)
  ]));
  if(splitPreparation)yield {type:'preparation',phase:'stores'};
  const loveHotelBuildings=reuse('hotel',()=>measurePreparation('ラブホテル紐付け',()=>matchLoveHotelBuildings(map.elements,xy,HALF)));
  if(splitPreparation)yield {type:'preparation',phase:'hotel'};
- const inferredTenantLevels=reuse('levels',()=>measurePreparation('階数推定',()=>inferBuildingLevelsFromTenants(map.elements,xy,HALF)));
+ const inferredTenantLevels=reuse('levels',()=>measurePreparation('階数推定',()=>inferBuildingLevelsFromTenants(map.elements,xy,HALF,wayOwners)));
  if(splitPreparation)yield {type:'preparation',phase:'levels'};
  // All buildings participate in common obstruction checks, regardless of brand.
  // Preproject them once rather than repeatedly scanning OSM geometry per wall.
@@ -431,7 +432,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
   }
   if(e.type==='way'&&poiSourceByKey.get(e.type+':'+e.id)===e&&!publishedPoiKeys.has(e.type+':'+e.id)){
    publishedPoiKeys.add(e.type+':'+e.id);
-   const label={kind:'tenant-way',osmType:e.type,osmId:e.id,osmVersion:e.version??null,name:String(tags['name:ja']||tags.name).trim(),tags:{...tags},polygon:p.slice(0,-1)};
+   const label={kind:'tenant-way',osmType:e.type,osmId:e.id,osmVersion:e.version??null,name:String(tags['name:ja']||tags.name).trim(),tags:{...tags},polygon:p.slice(0,-1),ownerBuildingId:wayOwners.get(e.id)??null};
    poiLabels.push(label);originalOrder.set(label,index);
   }
   if(p.length<2)return;

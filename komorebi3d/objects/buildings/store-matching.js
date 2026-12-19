@@ -167,3 +167,14 @@ export function collectBuildingTenants(elements,project,halfSize){
  }
  return result;
 }
+
+// Reuse the same per-preparation ownership cache as logo and facade matching.
+export function collectWayOwners(elements,project,halfSize){
+ const {locate}=footprintContext(elements,project,halfSize),result=new Map();
+ for(const e of elements){
+  if(e.type!=='way'||!['shop','amenity','tourism','office','leisure','healthcare'].some(k=>e.tags?.[k]))continue;
+  const owner=locate(e);
+  result.set(e.id,owner&&!owner.sameBuilding?owner.id:null);
+ }
+ return result;
+}

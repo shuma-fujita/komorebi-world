@@ -1,4 +1,4 @@
-import {selectWayOwner,wayCandidates} from '../objects/buildings/store-matching.js?v=way-vertex-20261219';
+import {selectWayOwner,wayCandidates} from '../objects/buildings/store-matching.js?v=way-owner-20261219';
 import {normalizeDrawingLevel} from './osm-level-format.js?v=level-format-v1-20261124';
 // Infer floors from real OSM tenant nodes only when building metadata is missing.
 // One spatial-index pass per map; the progressive renderer only reads this map.
@@ -22,7 +22,7 @@ function maxTenantLevel(raw){
  const numbers=values.map(Number);
  return numbers.every(n=>Number.isSafeInteger(n)&&n>=0&&n<45)?Math.max(...numbers):null;
 }
-export function inferBuildingLevelsFromTenants(elements,project,halfSize){
+export function inferBuildingLevelsFromTenants(elements,project,halfSize,wayOwners=null){
  const cells=new Map(),results=new Map();
  const cellKey=(x,z)=>x+','+z;
  for(const e of elements){
@@ -51,6 +51,7 @@ export function inferBuildingLevelsFromTenants(elements,project,halfSize){
   const level=maxTenantLevel(e.tags.level);
   if(level===null)continue;
   if(e.type==='way'){
+   if(wayOwners){const id=wayOwners.get(e.id);if(id!=null)results.set(id,Math.max(results.get(id)||0,level+1));continue;}
    const polygon=(e.geometry||[]).map(project);
    if(polygon.length<4||!polygon.every(p=>p.every(Number.isFinite))||Math.hypot(polygon[0][0]-polygon.at(-1)[0],polygon[0][1]-polygon.at(-1)[1])>.5)continue;
    polygon.pop();const owner=selectWayOwner(polygon,wayCandidates(polygon,cells),e.id);
