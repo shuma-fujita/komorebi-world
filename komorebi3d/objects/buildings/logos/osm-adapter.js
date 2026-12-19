@@ -62,7 +62,7 @@ export function contiguousLogoGroups(spans){
  return groups;
 }
 
-function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices){
+export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices){
  const own=(stores||[]).filter(s=>s.key===ownerKey&&s.brand);
  if(!own.length||!Number.isFinite(height)||height<=0)return null;
  const explicit=Number(tags['building:levels']);
@@ -84,7 +84,8 @@ function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polyg
  }
  for(let i=0;i<polygon.length;i++){
   const p=polygon[i],q=polygon[(i+1)%polygon.length];
-  if(Math.hypot(q[0]-p[0],q[1]-p[1])<.6)continue;
+  const wallLength=Math.hypot(q[0]-p[0],q[1]-p[1]);
+  if(wallLength<.6)continue;
   const orient=(start,end)=>winding>0?[1-end,1-start]:[start,end];
   for(const s of own){
    const [start,end]=orient(.035,.35);
@@ -94,10 +95,12 @@ function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polyg
   for(const [floor,tenants] of floors){
    const from=floor>=count-2?.39:.035,to=.965,slot=(to-from)/tenants.length;
    for(let n=0;n<tenants.length;n++){
-    const [start,end]=orient(from+n*slot+.008,from+(n+1)*slot-.008);
-    if(end<=start)continue;
-    put(tenants[n].key,{wallIndex:i,start,end,bottom:floor*step+Math.min(.12,step*.07),
-     top:Math.min(height,(floor+1)*step)-Math.min(.12,step*.07)});
+    const center=from+(n+.5)*slot,half=Math.min((slot-.016)/2,2.4/wallLength);
+    if(half<=0)continue;
+    const [start,end]=orient(center-half,center+half);
+    const panelHeight=Math.min(step*.65,2.1),middle=(floor+.5)*step;
+    put(tenants[n].key,{wallIndex:i,start,end,bottom:middle-panelHeight/2,
+     top:middle+panelHeight/2});
    }
   }
  }

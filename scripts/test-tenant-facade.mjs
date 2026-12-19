@@ -90,3 +90,40 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  const wide=[[0,0],[10,0],[10,10],[0,10]];
  assert.deepEqual([...groundFacadeBlockedWalls(wide,new Set([1,3]))],[1,3]);
 }
+
+{
+ const {buildingLogoSignLayout}=await import('../komorebi3d/objects/buildings/logos/osm-adapter.js');
+ const owner='way/100', stores=[
+  {key:owner,brand:{id:'mall'},level:'1'},
+  {key:'node/1',brand:{id:'tenant-a'},level:'1'},
+  {key:'node/2',brand:{id:'tenant-b'},level:'1'},
+  {key:'node/3',brand:{id:'tenant-c'},level:'0'}
+ ];
+ const layout=buildingLogoSignLayout(stores,owner,{'building:levels':'4'},12,null,polygon,[0]);
+ assert.equal(layout.get(owner).length,4,'building logo on each wall');
+ assert.equal(layout.get('node/1').length,1,'tenant signs only on main facade');
+ assert.equal(layout.get('node/2').length,1,'all tenants share their floor');
+ const main=layout.get(owner)[0],tenant=layout.get('node/1')[0];
+ assert.equal(main.bottom,6.08,'building logo spans top two actual floors');
+ assert.ok(tenant.top<=6&&tenant.bottom>=3,'tenant stays on its recorded floor');
+ assert.ok(layout.get('node/3')[0].bottom>=0);
+ const upper=buildingLogoSignLayout([...stores.slice(0,2),{key:'node/top',brand:{id:'upper'},level:'3'}],owner,{'building:levels':'4'},12,null,polygon,[0]);
+ const top=upper.get('node/top')[0];
+ assert.ok(top.start<main.end||top.end>main.start,'top-floor tenant is not suppressed');
+ const signs=[];
+ assert.equal(paintImageFacade(()=>{},mesh,polygon,{
+  bottom:0,top:12,texture:'test',backgroundColor:0xffffff,texturedFaces:signs,
+  signRectangles:[main,tenant],logoAspectRatio:2
+ }),true);
+ assert.equal(signs.length,1);
+ assert.equal(signs[0].positions.length,36);
+ assert.equal(signs[0].backgroundPositions.length,36);
+ assert.ok(signs[0].positions.every(Number.isFinite));
+ assert.equal(paintImageFacade(()=>{},mesh,polygon,{
+  bottom:0,top:12,texture:'test',backgroundColor:0xffffff,texturedFaces:[],
+  signRectangles:[],logoAspectRatio:2
+ }),false);
+ assert.equal(buildingLogoSignLayout(stores,'way/other',{'building:levels':'4'},12,null,polygon,[0]),null,
+  'no building-own logo retains previous facade mode');
+ console.log('Building logo and tenant sign inlay layout PASS');
+}
