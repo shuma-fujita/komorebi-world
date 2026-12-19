@@ -53,7 +53,7 @@ function normalizeVersion(version){
  if(!Number.isSafeInteger(version)||version<1)throw Error('本番OSMの確定バージョンが不正です。');
  return version;
 }
-function normalizeRecord(value){
+export function normalizeOsmTagChangeRecord(value){
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('OSM変更データが不正です。');
  const type=value.type,id=String(value.id??'');
  osmTagChangeStorageKey(type,id);
@@ -66,7 +66,7 @@ function readKey(key,onWarning){
  try{
   const text=localStorage.getItem(key);
   if(text===null)return null;
-  const entry=normalizeRecord(JSON.parse(text));
+  const entry=normalizeOsmTagChangeRecord(JSON.parse(text));
   if(osmTagChangeStorageKey(entry.type,entry.id)!==key)throw Error('保存キーとOSM IDが一致しません。');
   return entry;
  }catch(error){warn(onWarning,'OSMタグ変更の読み取り失敗: '+String(error.message||error));return null;}
@@ -75,7 +75,7 @@ export function getSavedOsmTagChange(type,id,{onWarning}={}){
  const key=osmTagChangeStorageKey(type,id);
  if(releasedThisSession.has(key))return null;
  const entry=memoryFallback.get(key)||readKey(key,onWarning);
- return entry?normalizeRecord(entry):null;
+ return entry?normalizeOsmTagChangeRecord(entry):null;
 }
 export function getAllSavedOsmTagChanges({onWarning}={}){
  const keys=new Set();
@@ -97,56 +97,35 @@ export function getAllSavedOsmTagChanges({onWarning}={}){
  }
  return result;
 }
-// One shared write path for both confirmed production and unsent local edits.
-// An unsent draft must never silently replace an existing confirmed OSM write.
-export function saveStoredOsmTagChange(value,{onWarning}={}){
- const incoming=normalizeRecord(value);
- const key=osmTagChangeStorageKey(incoming.type,incoming.id);
- const previous=getSavedOsmTagChange(incoming.type,incoming.id,{onWarning});
- if(incoming.osmVersion===null&&previous?.osmVersion!==null&&previous?.osmVersion!==undefined)
-  throw Error('同じOSM要素に本番送信済みの反映待ち記録があります。動作確認で上書きできません。');
- if(incoming.osmVersion!==null&&previous?.osmVersion!==null&&previous?.osmVersion!==undefined&&
-  incoming.osmVersion<previous.osmVersion)
-  throw Error('新しい差分より古いOSM versionは登録できません。');
- const previousConfirmed=previous?.osmVersion!==null&&previous?.osmVersion!==undefined;
- const record=normalizeRecord(incoming.osmVersion!==null?{
-  ...incoming,
-  changes:{...(previousConfirmed?previous.changes:{}),...incoming.changes},
-  baseTags:previousConfirmed&&previous.baseTags!==null?previous.baseTags:incoming.baseTags
- }:incoming);
- const payload=JSON.stringify(record);
- try{
-  localStorage.setItem(key,payload);
-  if(localStorage.getItem(key)!==payload)throw Error('保存内容の確認に失敗しました。');
-  memoryFallback.delete(key);
-  releasedThisSession.delete(key);
-  return {entry:record,key,persisted:true};
- }catch(error){
-  if(record.osmVersion===null)throw error; // A local smoke check must verify persistent storage.
-  memoryFallback.set(key,record);
-  releasedThisSession.delete(key);
-  warn(onWarning,'OSM編集の端末保存に失敗しました。一時的にメモリへ保持します。');
-  return {entry:record,key,persisted:false};
- }
-}
-export function releaseStoredOsmTagChange(type,id){
+// Cache lifecycle only. Builder owns editor persistence; World owns the
+// in-session overlay cache and reconciliation, including storage failures.
+export function acceptPersistedOsmTagChange(type,id){
  const key=osmTagChangeStorageKey(type,id);
- localStorage.removeItem(key);
- if(localStorage.getItem(key)!==null)throw Error('保存データを開放できません: '+key);
+ memoryFallback.delete(key);
+ releasedThisSession.delete(key);
+}
+export function retainUnpersistedOsmTagChange(value,{onWarning}={}){
+ const record=normalizeOsmTagChangeRecord(value);
+ if(record.osmVersion===null)throw Error('未送信の差分は永続保存が必要です。');
+ const key=osmTagChangeStorageKey(record.type,record.id);
+ memoryFallback.set(key,record);
+ releasedThisSession.delete(key);
+ warn(onWarning,'OSM編集の端末保存に失敗しました。一時的にメモリへ保持します。');
+ return {entry:record,key,persisted:false};
+}
+export function acceptReleasedOsmTagChange(type,id){
+ const key=osmTagChangeStorageKey(type,id);
  memoryFallback.delete(key);
  releasedThisSession.add(key);
  return {key,removedKeys:[key]};
 }
-export function recordConfirmedOsmTagChanges(value,{onWarning}={}){
- const version=Number(value?.version);
- if(!Number.isSafeInteger(version)||version<1)throw Error('OSM versionが不正です。');
- if(!value?.baseTags||typeof value.baseTags!=='object'||Array.isArray(value.baseTags))
-  throw Error('本番OSM送信前のタグ一覧がありません。');
- const result=saveStoredOsmTagChange({type:value.type,id:value.id,osmVersion:version,
-  changes:value.changes,baseTags:value.baseTags},{onWarning});
- // Keep the existing post-API-success callback contract; the on-disk record
- // contains only osmVersion, while the scene patcher expects entry.version.
- return {...result,entry:{...result.entry,version:result.entry.osmVersion}};
+// World may release absorbed map overlays and the generic storage panel
+// may remove an explicitly selected record. No editor write path here.
+export function releaseStoredOsmTagChange(type,id){
+ const key=osmTagChangeStorageKey(type,id);
+ localStorage.removeItem(key);
+ if(localStorage.getItem(key)!==null)throw Error('保存データを開放できません: '+key);
+ return acceptReleasedOsmTagChange(type,id);
 }
 export function getPendingOsmTagChange(type,id,options={}){
  const entry=getSavedOsmTagChange(type,id,options);
