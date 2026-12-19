@@ -1,11 +1,11 @@
 import {GROUND_SURFACE_RENDER} from '../ground-surface.js';
 import {objectPose,placeObjectPoint,placeObjectGeometry} from './object-placement.js';
 import {normalizeTenantFacades,planTenantFacades,plannedLogoGroups,facadeWallSlices,planBuildingRoof,roofMaterialKey} from '../objects/buildings/tenant-facade-plan.js';
-import {withStoreFootprintReuse,collectBuildingTenants} from '../objects/buildings/store-matching.js?v=way-containment-20261219';
+import {withStoreFootprintReuse,collectBuildingTenants} from '../objects/buildings/store-matching.js?v=way-overlap-20261219';
 import {measureStartup} from './startup-profile.js?v=registry-batch-20261207';
 import {estimateBuildingHeight,validBuildingHeight} from './building-height.js?v=storey-height-20261206';
 import {priorityDistanceSq,comparePriority,shouldReprioritize} from './map-priority.js?v=shared-distance-v1-20261129';
-import {inferBuildingLevelsFromTenants} from './map-tenant-levels.js?v=way-containment-20261219';
+import {inferBuildingLevelsFromTenants} from './map-tenant-levels.js?v=way-overlap-20261219';
 import {matchLoveHotelBuildings,resolveLoveHotelColor,resolveLoveHotelFloorSpans} from '../objects/buildings/love-hotel/osm-adapter.js?v=brothel-floor5-20261119';
 import {paintLoveHotelWall} from '../objects/buildings/love-hotel/common.js?v=brothel-floor5-20261119';
 import {LOVE_HOTEL_COLOR} from '../objects/buildings/love-hotel/const.js?v=love-hotel-pink-20261119';
@@ -376,7 +376,6 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
    const name=String(e.tags['name:ja']||e.tags.name||'').trim();
    if(!name)continue;
    if(e.type==='way'){
-    if(e.tags.building&&e.tags.building!=='no')continue;
     const polygon=(e.geometry||[]).map(xy);
     if(polygon.length<4||!polygon.every(p=>p.every(Number.isFinite))||Math.hypot(polygon[0][0]-polygon.at(-1)[0],polygon[0][1]-polygon.at(-1)[1])>.5)continue;
     const key=e.type+':'+e.id;if(!poiSourceByKey.has(key))poiSourceByKey.set(key,e);
