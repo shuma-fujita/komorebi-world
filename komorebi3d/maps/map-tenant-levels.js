@@ -1,3 +1,4 @@
+import {polygonInFootprint} from '../objects/buildings/store-matching.js?v=way-containment-20261219';
 import {normalizeDrawingLevel} from './osm-level-format.js?v=level-format-v1-20261124';
 // Infer floors from real OSM tenant nodes only when building metadata is missing.
 // One spatial-index pass per map; the progressive renderer only reads this map.
@@ -45,10 +46,21 @@ export function inferBuildingLevelsFromTenants(elements,project,halfSize){
    }
  }
  for(const e of elements){
-  if(e.type!=='node'||!Number.isFinite(e.lat)||!Number.isFinite(e.lon)||
+  if(!['node','way'].includes(e.type)||
      !TENANT_TAGS.some(key=>e.tags?.[key]))continue;
   const level=maxTenantLevel(e.tags.level);
   if(level===null)continue;
+  if(e.type==='way'){
+   const polygon=(e.geometry||[]).map(project);
+   if(polygon.length<4||!polygon.every(p=>p.every(Number.isFinite))||Math.hypot(polygon[0][0]-polygon.at(-1)[0],polygon[0][1]-polygon.at(-1)[1])>.5)continue;
+   polygon.pop();let owner=null;
+   for(const b of cells.get(cellKey(Math.floor(polygon[0][0]/GRID_METRES),Math.floor(polygon[0][1]/GRID_METRES)))||[]){
+    if(b.id!==e.id&&polygonInFootprint(polygon,b.points)&&(!owner||b.area<owner.area))owner=b;
+   }
+   if(owner)results.set(owner.id,Math.max(results.get(owner.id)||0,level+1));
+   continue;
+  }
+  if(!Number.isFinite(e.lat)||!Number.isFinite(e.lon))continue;
   const [x,z]=project(e);
   if(Math.abs(x)>halfSize||Math.abs(z)>halfSize)continue;
   let owner=null;
