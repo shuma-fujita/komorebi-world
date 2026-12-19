@@ -98,6 +98,9 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
    texturedQuad(surface,...corners,...uv);
   }
   if(!surface.positions.length)return false;
+  surface.bottom=Math.min(...signRectangles.map(r=>r.bottom));
+  surface.top=Math.max(...signRectangles.map(r=>r.top));
+  if(tenantKey)surface.tenantKey=tenantKey;
   texturedFaces.push(surface);
   return true;
  }
@@ -437,4 +440,47 @@ function paintContinuousTenant(quad,mesh,polygon,options){
   painted=ok||painted;
  }
  return painted;
+}
+
+ // A building's own logo provides the background color for its entire
+ // existing shell (including the roof). No overlapping plain wall is emitted.
+ // Sampled facade color is resolved by the same renderer path as logo panels.
+export function buildingLogoBackground(polygon,height,logoFace,signClaims,roofPositions=[]){
+ if(!logoFace||!Array.isArray(polygon)||polygon.length<3||!Number.isFinite(height)||height<=0)return null;
+ const winding=polygon.reduce((sum,p,i)=>{const q=polygon[(i+1)%polygon.length];return sum+p[0]*q[1]-q[0]*p[1];},0);
+ if(Math.abs(winding)<.01)return null;
+ const surface={texture:logoFace.texture,ownerKey:logoFace.ownerKey,bottom:0,top:height,
+  backgroundColor:logoFace.backgroundColor,backgroundUV:logoFace.backgroundUV,
+  backgroundSample:logoFace.backgroundSample,logoAspectRatio:logoFace.logoAspectRatio,
+  positions:[],uvs:[],backgroundPositions:[],roofPositions};
+ const outward=Math.sign(winding);
+ for(let i=0;i<polygon.length;i++){
+  const a=polygon[i],b=polygon[(i+1)%polygon.length],dx=b[0]-a[0],dz=b[1]-a[1];
+  const length=Math.hypot(dx,dz);if(length<=.1)continue;
+  const claims=(signClaims||[]).flatMap(group=>(group.tenantWallSpans||[])
+   .filter(span=>span.wallIndex===i).map(span=>({
+    start:span.start,end:span.end,bottom:group.bottom,top:group.top
+   }))).filter(r=>r.start<r.end&&r.top>r.bottom);
+  const bounds=[...new Set([0,1,...claims.flatMap(r=>[r.start,r.end])])].sort((x,y)=>x-y);
+  const pos=(u,y)=>[a[0]+dx*u+outward*dz/length*WALL_IMAGE_OFFSET_M,y,
+   a[1]+dz*u-outward*dx/length*WALL_IMAGE_OFFSET_M];
+  const emit=(u0,u1,y0,y1)=>{
+   if(u1-u0<1e-8||y1-y0<1e-8)return;
+   const p0=pos(u0,y0),p1=pos(u1,y0),p2=pos(u1,y1),p3=pos(u0,y1);
+   surface.backgroundPositions.push(...p0,...p1,...p2,...p0,...p2,...p3);
+  };
+  for(let j=0;j<bounds.length-1;j++){
+   const start=bounds[j],end=bounds[j+1],mid=(start+end)/2;
+   let bottom=0;
+   const intervals=claims.filter(r=>r.start<=mid&&r.end>=mid)
+    .map(r=>({bottom:Math.max(0,r.bottom),top:Math.min(height,r.top)}))
+    .sort((a,b)=>a.bottom-b.bottom);
+   for(const interval of intervals){
+    emit(start,end,bottom,Math.max(bottom,interval.bottom));
+    bottom=Math.max(bottom,interval.top);
+   }
+   emit(start,end,bottom,height);
+  }
+ }
+ return surface;
 }

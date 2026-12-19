@@ -167,3 +167,47 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  }
  console.log('Sign replacement wall-cut and disjoint image panels PASS');
 }
+
+{
+ // The building's sampled logo color is now the sole source for the entire
+ // facade and roof. Logo rectangles are physically absent from that backdrop.
+ const {buildingLogoBackground}=await import('../komorebi3d/objects/buildings/brand-facade.js');
+ const {paintLogoBuilding}=await import('../komorebi3d/objects/buildings/logos/osm-adapter.js');
+ const {welcia}=await import('../komorebi3d/objects/buildings/logos/brands/welcia.js');
+ const owner='way/100',stores=[
+  {key:owner,brand:welcia},
+  {key:'node/first',brand:welcia,level:'3'},
+  {key:'node/second',brand:welcia,level:'3'},
+  {key:'node/third',brand:welcia,level:'2'}
+ ];
+ const faces=[],groups=[];
+ paintLogoBuilding(()=>{},mesh,polygon,stores,{'building:levels':'4'},12,null,
+  faces,owner,[],null,null,[0],groups);
+ const ownFace=faces.find(face=>face.tenantKey===owner);
+ assert.ok(ownFace,'building owns a real logo texture');
+ const roof=[0,12,0,20,12,0,20,12,10,0,12,0,20,12,10,0,12,10];
+ const backdrop=buildingLogoBackground(polygon,12,ownFace,groups,roof);
+ assert.equal(backdrop.texture,ownFace.texture,'roof and walls sample the building logo');
+ assert.equal(backdrop.backgroundColor,ownFace.backgroundColor);
+ assert.equal(backdrop.backgroundSample,ownFace.backgroundSample);
+ assert.deepEqual(backdrop.roofPositions,roof);
+ assert.equal(backdrop.positions.length,0,'the facade is not an overlapping image layer');
+ assert.ok(backdrop.backgroundPositions.length>0);
+ assert.equal(backdrop.backgroundPositions.length%18,0);
+ // Positive winding: wall 0 has Z=-.012 and X=20*u.
+ for(const claim of groups.filter(g=>g.tenantWallSpans[0].wallIndex===0)){
+  const span=claim.tenantWallSpans[0];
+  for(let i=0;i<backdrop.backgroundPositions.length;i+=9){
+   const tri=backdrop.backgroundPositions.slice(i,i+9);
+   if(![tri[2],tri[5],tri[8]].every(z=>Math.abs(z+.012)<1e-8))continue;
+   const xs=[tri[0],tri[3],tri[6]],ys=[tri[1],tri[4],tri[7]];
+   const xOverlap=Math.min(Math.max(...xs),20*span.end)-Math.max(Math.min(...xs),20*span.start);
+   const yOverlap=Math.min(Math.max(...ys),claim.top)-Math.max(Math.min(...ys),claim.bottom);
+   assert.ok(xOverlap<=1e-8||yOverlap<=1e-8,'branded backdrop never covers a sign panel');
+  }
+ }
+ const first=groups.find(g=>g.tenantKey==='node/first').tenantWallSpans[0];
+ const second=groups.find(g=>g.tenantKey==='node/second').tenantWallSpans[0];
+ assert.ok(first.end<=second.start||second.end<=first.start,'tenant signs occupy disjoint consecutive slots');
+ console.log('Building logo sampled color owns unobstructed walls and roof PASS');
+}

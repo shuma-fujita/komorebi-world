@@ -13,6 +13,7 @@ import {CONVENIENCE_DOOR_WIDTH_M,groundGlazingTop} from '../objects/buildings/fa
 import {groundFacadeBlockedWalls,selectEntranceWall,blockedBuildingWalls,selectLogoWalls,assessFacadeWalls} from './entrance-wall-selection.js?v=entrance-road-priority-20261206';
 import {matchFoodBuildings,resolveFoodPaint} from '../objects/buildings/food/osm-adapter.js?v=storey-height-20261206';
 import {matchLogoBuildings,paintLogoBuilding,contiguousLogoGroups} from '../objects/buildings/logos/osm-adapter.js?v=remove-hidakaya-20261206';
+import {buildingLogoBackground} from '../objects/buildings/brand-facade.js';
 import {registryLogoChoice,registryLogoTargets,getLogoRegistryCatalog} from './logo-registry-source.js?v=emission-settings-20261208';
 import {resolveLogoLevels} from '../objects/buildings/logos/levels.js?v=storey-height-20261206';
 import {resolveTopLogoPlacement} from '../objects/buildings/store-levels.js?v=storey-height-20261206';
@@ -495,6 +496,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
    // original wall intervals. The fallback solid color is still present even
    // while PNGs are loading or unavailable in the isolated editor preview.
    const paintedGroups=[];
+   const shellFaces=[];
    // Reuse the exact drawing floor policy before requesting remote images.
    // A valid floor is necessary, though facade/occupancy checks can still reject a sign.
    const candidate=describeRemoteLogoCandidate(logoStores,tags,height,inferredLevels,
@@ -537,24 +539,33 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
      for(const id of remoteIds){
       const start=paintedGroups.length;
       paintLogoBuilding(quad,builder(),p,logoStores,
-       tags,height,inferredLevels,[],e.type+'/'+e.id,occupied,frontEdge,
+       tags,height,inferredLevels,shellFaces,e.type+'/'+e.id,occupied,frontEdge,
        blockedWalls,logoWallIndices,paintedGroups,facadeAssessment,
        new Set([id]),id,covered,tenantPlan,groundFacadeBlocked);
       for(let k=start;k<paintedGroups.length;k++)paintedGroups[k].remoteLogoId=id;
      }
     }
-    // One common wall-generation rule for local PNG and remote Wiki/Registry:
-    // occupied image regions are CUT OUT of the normal wall, never overlaid.
+    // Reuse the image's existing sampled backdrop color for the entire shell.
+    // The wall is partitioned into disjoint image, sign and background regions.
+    // Only the building's own accepted logo triggers this mode.
     const ownerKey=e.type+'/'+e.id;
-    const plainRoofTint=pinkSpans.some(span=>Math.abs(span.top-height)<1e-6)?LOVE_HOTEL_COLOR:tint;
-    const roofKeys=applyBuildingRoof(buildingMesh,p,height,tenantPlan,paintedGroups,texturedFaces.slice(faceStart),plainRoofTint);
-    roofMaterialOwners.set(ownerKey,roofKeys);
-    building(buildingMesh,p,height,tint,[],frontEdge,tags,pinkSpans,foodSpans,
-     blockedWalls,paintedGroups,texturedFaces,ownerKey,null,groundFacadeBlocked);
+    const ownerFace=[...texturedFaces.slice(faceStart),...shellFaces]
+     .find(face=>face.tenantKey===ownerKey&&face.positions?.length);
+    const branded=ownerFace?buildingLogoBackground(p,height,ownerFace,paintedGroups,roofPositions(p,height)):null;
+    if(branded){
+     texturedFaces.push(branded);
+     roofMaterialOwners.set(ownerKey,[]);
+    }else{
+     const plainRoofTint=pinkSpans.some(span=>Math.abs(span.top-height)<1e-6)?LOVE_HOTEL_COLOR:tint;
+     const roofKeys=applyBuildingRoof(buildingMesh,p,height,tenantPlan,paintedGroups,texturedFaces.slice(faceStart),plainRoofTint);
+     roofMaterialOwners.set(ownerKey,roofKeys);
+     building(buildingMesh,p,height,tint,[],frontEdge,tags,pinkSpans,foodSpans,
+      blockedWalls,paintedGroups,texturedFaces,ownerKey,null,groundFacadeBlocked);
+    }
    }
    placeObjectGeometry(pose,buildingMesh,buildingStart,texturedFaces.slice(faceStart).flatMap(face=>[face.positions,face.backgroundPositions,face.roofPositions,face.roofCandidatePositions,face.facadeLine?.positions,...(face.colorBands||[]).map(b=>b.positions)]));
    }
-   if(!remoteLogoOnly||buildingMesh.positions.length>buildingStart)
+   if(buildingMesh.positions.length>buildingStart)
     buildingSlices.push({osmKey:e.type+'/'+e.id,mesh:buildingMesh,start:buildingStart,end:buildingMesh.positions.length,...(plainInput?{plainInput}:{})});
    {const feature={type:'building',points:p,height,area,...(pose?{pose}:{}),osmType:e.type,osmId:e.id,osmVersion:e.version??null,tags:{...tags},bounds:[minX,maxX,minZ,maxZ]};
     // Keep a non-enumerable source for an isolated editor preview; no change to feature JSON/logging.

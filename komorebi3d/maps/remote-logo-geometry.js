@@ -82,8 +82,11 @@ export function removeOriginalTriangles(world,key,createMeshGeometry){
 // do), otherwise Safari depth precision causes Z-fighting. Rebuild only the
 // affected building's wall shell, without touching other tenants' UV faces.
 export function refreshRemoteLogoBuilding(world,id,ids,createMeshGeometry){
+ // A fully logo-faced building may have no ordinary opaque mesh slice.
+ // Its OSM building feature still owns future asynchronous logo updates.
  if(!world?.sourceMap||(!world.buildingSlices?.has(id)&&
-   ![...(world.liveMeshes||new Map()).keys()].some(key=>key===id||key.startsWith(id+'|logo:'))))return false;
+   ![...(world.liveMeshes||new Map()).keys()].some(key=>key===id||key.startsWith(id+'|logo:'))&&
+   !world.mapFeatures?.some(f=>f.type==='building'&&f.osmType+'/'+f.osmId===id)))return false;
  const building=measureStartup('logo:swap-find-building',id,()=>world.sourceMap.elements.find(e=>keyOf(e)===id));
  if(!building||!ids?.length)return false;
  const previous=world.genericReady?.get(id)||new Set();
@@ -144,8 +147,12 @@ export function refreshRemoteLogoBuilding(world,id,ids,createMeshGeometry){
  measureStartup('logo:swap-publish',id,()=>{
  if(shellGeometry)world.liveMeshes.set(id,shellGeometry);
  else world.liveMeshes.delete(id);
+ // Swap the one whole-building color surface with the regenerated shell.
+ // Logo panels stay in their existing independent tenant overlays.
+ const isBackdrop=face=>face.ownerKey===id&&face.positions?.length===0&&face.roofPositions?.length>0;
  world.texturedFaces=(world.texturedFaces||[]).filter(face=>
-  face.ownerKey!==id||!replaced.has(face.remoteLogoId));
+  !isBackdrop(face)&&(face.ownerKey!==id||!replaced.has(face.remoteLogoId)));
+ world.texturedFaces.push(...shell.texturedFaces.filter(isBackdrop));
  for(const [candidate,part] of incoming){
   world.texturedFaces.push(...part.texturedFaces);
   const key=id+'|logo:'+candidate;
