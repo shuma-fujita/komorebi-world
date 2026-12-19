@@ -11,80 +11,24 @@ function inside(point,points){
  }
  return result;
 }
-// Check every edge interval, including excursions across concave boundaries.
-export function polygonInFootprint(polygon,footprint){
- if(polygon.length<3||footprint.length<3||!polygon.every(p=>inside(p,footprint)))return false;
- for(let i=0;i<polygon.length;i++){
-  const a=polygon[i],b=polygon[(i+1)%polygon.length],dx=b[0]-a[0],dz=b[1]-a[1];
-  const cuts=[0,1],length=dx*dx+dz*dz;
-  if(!length)continue;
-  for(let j=0;j<footprint.length;j++){
-   const c=footprint[j],d=footprint[(j+1)%footprint.length],ex=d[0]-c[0],ez=d[1]-c[1],cx=c[0]-a[0],cz=c[1]-a[1],det=dx*ez-dz*ex;
-   if(Math.abs(det)>1e-10){
-    const t=(cx*ez-cz*ex)/det,u=(cx*dz-cz*dx)/det;
-    if(t>0&&t<1&&u>=0&&u<=1)cuts.push(t);
-   }else if(Math.abs(cx*dz-cz*dx)<1e-7){
-    for(const p of [c,d]){
-     const t=((p[0]-a[0])*dx+(p[1]-a[1])*dz)/length;
-     if(t>0&&t<1)cuts.push(t);
-    }
-   }
-  }
-  cuts.sort((a,b)=>a-b);
-  for(let j=1;j<cuts.length;j++){
-   const t=(cuts[j-1]+cuts[j])/2;
-   if(!inside([a[0]+t*dx,a[1]+t*dz],footprint))return false;
-  }
- }
- return true;
-}
-// Integrate overlapping vertical intervals between all vertex and edge-crossing x coordinates.
-export function polygonOverlapRatio(a,b){
- if(!a||!b||a.length<3||b.length<3)return 0;
- const area=Math.abs(a.reduce((s,p,i)=>{const q=a[(i+1)%a.length];return s+p[0]*q[1]-q[0]*p[1];},0))/2;
- if(!(area>1e-7))return 0;
- const edges=p=>p.map((v,i)=>[v,p[(i+1)%p.length]]);
- const ea=edges(a),eb=edges(b);
- const lo=Math.max(Math.min(...a.map(p=>p[0])),Math.min(...b.map(p=>p[0]))),hi=Math.min(Math.max(...a.map(p=>p[0])),Math.max(...b.map(p=>p[0])));
- if(hi<=lo)return 0;
- const cuts=[lo,hi,...[...a,...b].map(p=>p[0]).filter(x=>x>lo&&x<hi)];
- for(const [p,q] of ea)for(const [r,s] of eb){
-  const dx=q[0]-p[0],dy=q[1]-p[1],ex=s[0]-r[0],ey=s[1]-r[1],det=dx*ey-dy*ex;
-  if(!det)continue;
-  const t=((r[0]-p[0])*ey-(r[1]-p[1])*ex)/det,u=((r[0]-p[0])*dy-(r[1]-p[1])*dx)/det;
-  const x=p[0]+t*dx;if(t>0&&t<1&&u>0&&u<1&&x>lo&&x<hi)cuts.push(x);
- }
- cuts.sort((a,b)=>a-b);
- const intervals=(es,x)=>es.filter(([p,q])=>(p[0]>x)!==(q[0]>x)).map(([p,q])=>p[1]+(x-p[0])*(q[1]-p[1])/(q[0]-p[0])).sort((a,b)=>a-b);
- let overlap=0;
- for(let i=1;i<cuts.length;i++){
-  const w=cuts[i]-cuts[i-1];if(w<=0)continue;
-  const x=(cuts[i]+cuts[i-1])/2,aa=intervals(ea,x),bb=intervals(eb,x);
-  for(let j=0;j+1<aa.length;j+=2)for(let k=0;k+1<bb.length;k+=2)overlap+=w*Math.max(0,Math.min(aa[j+1],bb[k+1])-Math.max(aa[j],bb[k]));
- }
- return Math.min(1,overlap/area);
-}
+// A way belongs to the smallest other building containing any of its vertices.
 export function wayCandidates(polygon,cells,wide=[],grid=25){
- const xs=polygon.map(p=>p[0]),zs=polygon.map(p=>p[1]);
- const x0=Math.floor(Math.min(...xs)/grid),x1=Math.floor(Math.max(...xs)/grid),z0=Math.floor(Math.min(...zs)/grid),z1=Math.floor(Math.max(...zs)/grid);
  const result=new Set(wide);
- if(![x0,x1,z0,z1].every(Number.isSafeInteger))return [];
- if((x1-x0+1)*(z1-z0+1)>4096){for(const list of cells.values())for(const b of list)result.add(b);}
- else for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)for(const b of cells.get(x+','+z)||[])result.add(b);
+ for(const [x,z] of polygon){
+  if(!Number.isFinite(x)||!Number.isFinite(z))continue;
+  for(const b of cells.get(Math.floor(x/grid)+','+Math.floor(z/grid))||[])result.add(b);
+ }
  return result;
 }
 export function selectWayOwner(polygon,buildings,ownId){
  if(!polygon?.length)return null;
- const xs=polygon.map(p=>p[0]),zs=polygon.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs);
- let owner=null,best=0,smallest=Infinity;
+ let owner=null,smallest=Infinity;
  for(const b of buildings){
-  if((b.osmId??b.id)===ownId||!b.points)continue;
-  const [a,c,d,e]=b.bounds||[b.minX??Math.min(...b.points.map(p=>p[0])),b.maxX??Math.max(...b.points.map(p=>p[0])),b.minZ??Math.min(...b.points.map(p=>p[1])),b.maxZ??Math.max(...b.points.map(p=>p[1]))];
-  if(c<=minX||a>=maxX||e<=minZ||d>=maxZ)continue;
-  const ratio=polygonOverlapRatio(polygon,b.points);
-  if(ratio<.5-1e-9)continue;
+  if((b.osmId??b.id)===ownId||!b.points||b.points.length<3)continue;
+  const [minX,maxX,minZ,maxZ]=b.bounds||[b.minX??-Infinity,b.maxX??Infinity,b.minZ??-Infinity,b.maxZ??Infinity];
+  if(!polygon.some(p=>p[0]>=minX-1e-7&&p[0]<=maxX+1e-7&&p[1]>=minZ-1e-7&&p[1]<=maxZ+1e-7&&inside(p,b.points)))continue;
   const area=b.area??Math.abs(b.points.reduce((s,p,i)=>{const q=b.points[(i+1)%b.points.length];return s+p[0]*q[1]-q[0]*p[1];},0))/2;
-  if(!owner||ratio>best+1e-9||(Math.abs(ratio-best)<=1e-9&&area<smallest)){owner=b;best=ratio;smallest=area;}
+  if(!owner||area<smallest){owner=b;smallest=area;}
  }
  return owner;
 }

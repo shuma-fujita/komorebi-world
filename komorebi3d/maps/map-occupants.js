@@ -1,4 +1,4 @@
-import {selectWayOwner} from '../objects/buildings/store-matching.js?v=way-overlap-20261219';
+import {selectWayOwner} from '../objects/buildings/store-matching.js?v=way-vertex-20261219';
 import {BUILDING_POI_OUTSIDE_TOLERANCE_METRES} from './building-poi-match-const.js?v=shared-outside-1m-20261119';
 // Associate OSM POI nodes with the containing building footprint.
 // Keep real OSM identities. Never infer tenancy from nearby names alone.

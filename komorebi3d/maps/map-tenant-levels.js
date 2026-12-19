@@ -1,4 +1,4 @@
-import {selectWayOwner,wayCandidates} from '../objects/buildings/store-matching.js?v=way-overlap-20261219';
+import {selectWayOwner,wayCandidates} from '../objects/buildings/store-matching.js?v=way-vertex-20261219';
 import {normalizeDrawingLevel} from './osm-level-format.js?v=level-format-v1-20261124';
 // Infer floors from real OSM tenant nodes only when building metadata is missing.
 // One spatial-index pass per map; the progressive renderer only reads this map.
