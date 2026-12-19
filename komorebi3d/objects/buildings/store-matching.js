@@ -38,6 +38,43 @@ export function polygonInFootprint(polygon,footprint){
  }
  return true;
 }
+// Integrate overlapping vertical intervals between all vertex and edge-crossing x coordinates.
+export function polygonOverlapRatio(a,b){
+ if(!a||!b||a.length<3||b.length<3)return 0;
+ const area=Math.abs(a.reduce((s,p,i)=>{const q=a[(i+1)%a.length];return s+p[0]*q[1]-q[0]*p[1];},0))/2;
+ if(!(area>1e-7))return 0;
+ const edges=p=>p.map((v,i)=>[v,p[(i+1)%p.length]]);
+ const ea=edges(a),eb=edges(b);
+ const lo=Math.max(Math.min(...a.map(p=>p[0])),Math.min(...b.map(p=>p[0]))),hi=Math.min(Math.max(...a.map(p=>p[0])),Math.max(...b.map(p=>p[0])));
+ if(hi<=lo)return 0;
+ const cuts=[lo,hi,...[...a,...b].map(p=>p[0]).filter(x=>x>lo&&x<hi)];
+ for(const [p,q] of ea)for(const [r,s] of eb){
+  const dx=q[0]-p[0],dy=q[1]-p[1],ex=s[0]-r[0],ey=s[1]-r[1],det=dx*ey-dy*ex;
+  if(!det)continue;
+  const t=((r[0]-p[0])*ey-(r[1]-p[1])*ex)/det,u=((r[0]-p[0])*dy-(r[1]-p[1])*dx)/det;
+  const x=p[0]+t*dx;if(t>0&&t<1&&u>0&&u<1&&x>lo&&x<hi)cuts.push(x);
+ }
+ cuts.sort((a,b)=>a-b);
+ const intervals=(es,x)=>es.filter(([p,q])=>(p[0]>x)!==(q[0]>x)).map(([p,q])=>p[1]+(x-p[0])*(q[1]-p[1])/(q[0]-p[0])).sort((a,b)=>a-b);
+ let overlap=0;
+ for(let i=1;i<cuts.length;i++){
+  const w=cuts[i]-cuts[i-1];if(w<=0)continue;
+  const x=(cuts[i]+cuts[i-1])/2,aa=intervals(ea,x),bb=intervals(eb,x);
+  for(let j=0;j+1<aa.length;j+=2)for(let k=0;k+1<bb.length;k+=2)overlap+=w*Math.max(0,Math.min(aa[j+1],bb[k+1])-Math.max(aa[j],bb[k]));
+ }
+ return Math.min(1,overlap/area);
+}
+export function selectWayOwner(polygon,buildings,ownId){
+ let owner=null,best=0,smallest=Infinity;
+ for(const b of buildings){
+  if((b.osmId??b.id)===ownId||!b.points)continue;
+  const ratio=polygonOverlapRatio(polygon,b.points);
+  if(ratio<.5-1e-9)continue;
+  const area=b.area??Math.abs(b.points.reduce((s,p,i)=>{const q=b.points[(i+1)%b.points.length];return s+p[0]*q[1]-q[0]*p[1];},0))/2;
+  if(!owner||ratio>best+1e-9||(Math.abs(ratio-best)<=1e-9&&area<smallest)){owner=b;best=ratio;smallest=area;}
+ }
+ return owner;
+}
 function outsideDistance(point,poly){
  let closest=Infinity;
  for(let i=0;i<poly.length;i++){
@@ -100,13 +137,8 @@ function footprintContext(elements,project,halfSize){
    const polygon=element.geometry.map(project);
    if(!polygon.every(p=>p.every(Number.isFinite))||Math.hypot(polygon[0][0]-polygon.at(-1)[0],polygon[0][1]-polygon.at(-1)[1])>.5)return null;
    polygon.pop();
-   if(own)return {id:own.id,sameBuilding:true};
-   const candidates=[...(cells.get(cellKey(...polygon[0]))||[]),...wide];
-   let owner=null;
-   for(const b of candidates){
-    if(polygonInFootprint(polygon,b.points)&&(!owner||b.area<owner.area))owner=b;
-   }
-   return owner?{id:owner.id,sameBuilding:false}:null;
+   const owner=selectWayOwner(polygon,buildings,element.id);
+   return owner?{id:owner.id,sameBuilding:false}:own?{id:own.id,sameBuilding:true}:null;
   }
   if(!own&&(!point||Math.abs(point[0])>halfSize||Math.abs(point[1])>halfSize))return null;
   const local=own?[]:cells.get(cellKey(...point))||[];
