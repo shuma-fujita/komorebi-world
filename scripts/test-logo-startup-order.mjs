@@ -101,3 +101,16 @@ const elementState=new Function('disposed','world', 'busy',view.slice(elementSta
 const sampleMap={mapSource:'new',tileId:'0_0',ready:true,sourceMap:{elements:[{type:'way',id:1,tags:{name:'edited'},version:2}],reviewStorageOriginalTags:new Map([['way/1',{name:'original'}]])}};
 const element=elementState(false,sampleMap,false)('way','1');assert.deepEqual(element,{source:'new',tileId:'0_0',ready:true,tags:{name:'edited'},baseTags:{name:'original'},version:2});element.baseTags.name='changed';assert.equal(sampleMap.sourceMap.reviewStorageOriginalTags.get('way/1').name,'original');
 assert.equal(elementState(false,sampleMap,true)('way',1).ready,false);assert.equal(elementState(true,sampleMap,false)('way',1),null);
+
+{
+ const {enqueueRemoteLogoCandidate}=await import('../komorebi3d/maps/remote-logo-queue.js');
+ const world={genericPending:new Map(),genericReady:new Map(),buildingSlices:new Map(),
+  liveMeshes:new Map(),mapFeatures:[{type:'building',osmType:'way',osmId:300}],
+  genericLogoPriority:{centers:new Map()}};
+ const candidate={osmKey:'way/300',ids:['Q11284027'],centerX:2,centerZ:1};
+ assert.deepEqual(enqueueRemoteLogoCandidate(world,candidate),['Q11284027'],
+  'a wall- and roof-colored building with no opaque mesh must still fetch logos');
+ assert.deepEqual(world.genericPending.get('way/300'),['Q11284027']);
+ assert.deepEqual(enqueueRemoteLogoCandidate(world,candidate),[]);
+ console.log('Remote logos remain reachable after fully colored facade replacement PASS');
+}

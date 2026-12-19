@@ -12,7 +12,7 @@ import {LOVE_HOTEL_COLOR} from '../objects/buildings/love-hotel/const.js?v=love-
 import {CONVENIENCE_DOOR_WIDTH_M,groundGlazingTop} from '../objects/buildings/facade-glazing.js';
 import {groundFacadeBlockedWalls,selectEntranceWall,blockedBuildingWalls,selectLogoWalls,assessFacadeWalls} from './entrance-wall-selection.js?v=entrance-road-priority-20261206';
 import {matchFoodBuildings,resolveFoodPaint} from '../objects/buildings/food/osm-adapter.js?v=storey-height-20261206';
-import {matchLogoBuildings,paintLogoBuilding,contiguousLogoGroups} from '../objects/buildings/logos/osm-adapter.js?v=remove-hidakaya-20261206';
+import {matchLogoBuildings,paintLogoBuilding,contiguousLogoGroups,hasOwnBuildingLogo} from '../objects/buildings/logos/osm-adapter.js?v=remove-hidakaya-20261206';
 import {buildingLogoBackground} from '../objects/buildings/brand-facade.js';
 import {registryLogoChoice,registryLogoTargets,getLogoRegistryCatalog} from './logo-registry-source.js?v=emission-settings-20261208';
 import {resolveLogoLevels} from '../objects/buildings/logos/levels.js?v=storey-height-20261206';
@@ -457,7 +457,11 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
    const pinkSpans=resolveLoveHotelFloorSpans(e.id,loveHotelBuildings,tags,height,inferredLevels)||[];
    const foodSpans=resolveFoodPaint(foodBuildings.get(e.id),tags,height,inferredLevels);
    const logoStores=logoBuildings.get(e.id)||[];
-    const tenantPlan=buildingTenants&&logoStores.length?planTenantFacades(p,buildingTenants.get(e.id)||[],tags,height,inferredLevels,tenantFacades,logoStores):null;
+    const ownerKey=e.type+'/'+e.id;
+    // Building-owned logos are composed from OSM floors and ordered signs.
+    // Physical tenant regions are used only for buildings without their own logo.
+    const tenantPlan=!hasOwnBuildingLogo(logoStores,ownerKey)&&buildingTenants&&logoStores.length
+     ?planTenantFacades(p,buildingTenants.get(e.id)||[],tags,height,inferredLevels,tenantFacades,logoStores):null;
    // Plain walls and cap only: no image, tenant paint or hotel overlays.
    // Compare projected footprint, resolved height/color and raw OSM identity.
    // The plain wall painter ignores front/blocked/side when no exclusions exist.

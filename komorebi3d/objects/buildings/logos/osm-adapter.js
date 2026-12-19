@@ -62,6 +62,13 @@ export function contiguousLogoGroups(spans){
  return groups;
 }
 
+// OSM identity, not a Komorebi-specific flag, determines the facade path.
+ // Image download readiness affects when a logo appears, never which layout it uses.
+export function hasOwnBuildingLogo(stores,ownerKey){
+ return (stores||[]).some(s=>s.key===ownerKey&&s.brand&&(
+  Boolean(s.brand.wikidataId)||Boolean(s.brand.registryDomain)||hasLocalFacadePng(s.brand.id)));
+}
+
 export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices){
  const own=(stores||[]).filter(s=>s.key===ownerKey&&s.brand);
  if(!own.length||!Number.isFinite(height)||height<=0)return null;
@@ -110,12 +117,10 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
 
 export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredLevels,texturedFaces,ownerKey,occupied=[],entranceEdgeIndex=null,blockedWalls=null,logoWallIndices=null,paintedGroups=null,facadeAssessment=null,enabledGenericLogos=null,remoteOnlyId=null,coveredRegistryDomains=null,tenantPlan=null,groundFacadeBlocked=null){
  let count=0;
- // A Wikidata ID by itself does not guarantee that a logo image is registered.
- const ownLogoAvailable=(stores||[]).some(store=>store.key===ownerKey&&store.brand&&(
-  LOGO_BRANDS.some(entry=>entry.brand.id===store.brand.id)||
-  store.brand.registryDomain&&!!registryLogoChoice(store.brand.registryDomain,true,store.brand.registryDisplay)||
-  store.brand.wikidataId&&enabledGenericLogos?.has(store.brand.wikidataId)));
- const signLayout=ownLogoAvailable?buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices):null;
+ // Keep the building's registered sign layout fixed across off/logo/all
+ // tenant split modes and before/after asynchronous image availability.
+ const signLayout=hasOwnBuildingLogo(stores,ownerKey)
+  ?buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices):null;
  const genericIds=[...new Set((stores||[]).map(s=>s.brand?.wikidataId).filter(id=>id&&enabledGenericLogos?.has(id)))];
  const registryEntries=registryLogoTargets(stores).map(target=>({
   registryDomain:target.domain,

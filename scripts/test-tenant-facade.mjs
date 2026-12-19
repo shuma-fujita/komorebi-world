@@ -211,3 +211,33 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  assert.ok(first.end<=second.start||second.end<=first.start,'tenant signs occupy disjoint consecutive slots');
  console.log('Building logo sampled color owns unobstructed walls and roof PASS');
 }
+
+{
+ // The presence of the building's OWN registered logo determines sign layout,
+ // even when Commons has not downloaded; physical tenant-split plans cannot
+ // change the size or place of its storefront signs.
+ const {hasOwnBuildingLogo,paintLogoBuilding}=await import('../komorebi3d/objects/buildings/logos/osm-adapter.js');
+ const {welcia}=await import('../komorebi3d/objects/buildings/logos/brands/welcia.js');
+ const owner='way/300',stores=[
+  {key:owner,brand:{id:'wikidata:Q11284027',wikidataId:'Q11284027'}},
+  {key:'node/101',brand:welcia,level:'1',point:[1,2]},
+  {key:'way/102',brand:welcia,level:'1',polygon:[[0,0],[1,0],[1,1],[0,1]]}
+ ];
+ assert.equal(hasOwnBuildingLogo(stores,owner),true);
+ assert.equal(hasOwnBuildingLogo(stores.slice(1),owner),false);
+ const collect=plan=>{
+  const faces=[],groups=[];
+  paintLogoBuilding(()=>{},mesh,polygon,stores,{'building:levels':'4'},12,null,
+   faces,owner,[],null,null,[0],groups,null,null,null,null,null,plan);
+  return {geometry:faces.map(f=>[f.positions,f.backgroundPositions]),groups};
+ };
+ const off=collect(null),all=collect({
+  sharedFloors:[{bottom:3,top:6,keys:['node/101','way/102'],ok:true,
+   walls:[{wallIndex:0,start:0,end:.1,tenantKey:'node/101'},{wallIndex:0,start:.1,end:1,tenantKey:'way/102'}]}],
+  exclusiveFloors:[],wallCount:4
+ });
+ assert.deepEqual(all,off,'building logo facade is independent of tenant regions');
+ assert.equal(off.groups.length,2,'both registered store signs use one slot each');
+ assert.ok(off.groups[0].tenantWallSpans[0].end<=off.groups[1].tenantWallSpans[0].start);
+ console.log('Building-logo mode ignores physical tenant split and pending Commons PASS');
+}

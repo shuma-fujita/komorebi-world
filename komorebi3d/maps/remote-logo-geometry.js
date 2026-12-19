@@ -158,11 +158,12 @@ export function refreshRemoteLogoBuilding(world,id,ids,createMeshGeometry){
  measureStartup('logo:swap-publish',id,()=>{
  if(shellGeometry)world.liveMeshes.set(id,shellGeometry);
  else world.liveMeshes.delete(id);
- // Swap the one whole-building color surface with the regenerated shell.
- // Logo panels stay in their existing independent tenant overlays.
+ // The shell is the sole source of local signs and the building backdrop.
+ // Remove the old local panels (including legacy full-floor faces) as well:
+ // otherwise they fight with the newly generated branded surface.
  world.texturedFaces=(world.texturedFaces||[]).filter(face=>
-  !isBackdrop(face)&&(face.ownerKey!==id||!replaced.has(face.remoteLogoId)));
- world.texturedFaces.push(...shell.texturedFaces.filter(isBackdrop));
+  face.ownerKey!==id||(face.remoteLogoId&&!replaced.has(face.remoteLogoId)));
+ world.texturedFaces.push(...shell.texturedFaces.filter(face=>!face.remoteLogoId));
  for(const [candidate,part] of incoming){
   world.texturedFaces.push(...part.texturedFaces);
   const key=id+'|logo:'+candidate;
