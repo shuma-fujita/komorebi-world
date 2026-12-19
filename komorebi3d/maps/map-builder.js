@@ -435,7 +435,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
   }
   if(e.type==='way'&&poiSourceByKey.get(e.type+':'+e.id)===e&&!publishedPoiKeys.has(e.type+':'+e.id)){
    publishedPoiKeys.add(e.type+':'+e.id);
-   const label={kind:'tenant-way',osmType:e.type,osmId:e.id,osmVersion:e.version??null,name:String(tags['name:ja']||tags.name).trim(),tags:{...tags},polygon:p.slice(0,-1),ownerBuildingId:wayOwners.get(e.id)??null};
+   const label={kind:'tenant-way',osmType:e.type,osmId:e.id,osmVersion:e.version??null,name:String(tags['name:ja']||tags.name).trim(),tags:{...tags},polygon:p.slice(0,-1),ownerBuildingId:wayOwners.get(e.id)===e.id?null:(wayOwners.get(e.id)??null)};
    poiLabels.push(label);originalOrder.set(label,index);
   }
   if(p.length<2)return;
