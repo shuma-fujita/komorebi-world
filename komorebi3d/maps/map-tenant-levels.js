@@ -1,4 +1,4 @@
-import {polygonInFootprint} from '../objects/buildings/store-matching.js?v=way-containment-20261219';
+import {selectWayOwner} from '../objects/buildings/store-matching.js?v=way-overlap-20261219';
 import {normalizeDrawingLevel} from './osm-level-format.js?v=level-format-v1-20261124';
 // Infer floors from real OSM tenant nodes only when building metadata is missing.
 // One spatial-index pass per map; the progressive renderer only reads this map.
@@ -23,7 +23,7 @@ function maxTenantLevel(raw){
  return numbers.every(n=>Number.isSafeInteger(n)&&n>=0&&n<45)?Math.max(...numbers):null;
 }
 export function inferBuildingLevelsFromTenants(elements,project,halfSize){
- const cells=new Map(),results=new Map();
+ const cells=new Map(),results=new Map(),buildings=[];
  const cellKey=(x,z)=>x+','+z;
  for(const e of elements){
   if(e.type!=='way'||!e.tags?.building||e.tags.building==='no'||!Array.isArray(e.geometry)||e.geometry.length<4)continue;
@@ -39,6 +39,7 @@ export function inferBuildingLevelsFromTenants(elements,project,halfSize){
   const area=Math.abs(twice)/2;
   if(area<3||area>35000)continue;
   const building={id:e.id,points,minX,maxX,minZ,maxZ,area};
+  buildings.push(building);
   for(let ix=Math.floor(minX/GRID_METRES);ix<=Math.floor(maxX/GRID_METRES);ix++)
    for(let iz=Math.floor(minZ/GRID_METRES);iz<=Math.floor(maxZ/GRID_METRES);iz++){
     const key=cellKey(ix,iz),list=cells.get(key);
@@ -53,10 +54,7 @@ export function inferBuildingLevelsFromTenants(elements,project,halfSize){
   if(e.type==='way'){
    const polygon=(e.geometry||[]).map(project);
    if(polygon.length<4||!polygon.every(p=>p.every(Number.isFinite))||Math.hypot(polygon[0][0]-polygon.at(-1)[0],polygon[0][1]-polygon.at(-1)[1])>.5)continue;
-   polygon.pop();let owner=null;
-   for(const b of cells.get(cellKey(Math.floor(polygon[0][0]/GRID_METRES),Math.floor(polygon[0][1]/GRID_METRES)))||[]){
-    if(b.id!==e.id&&polygonInFootprint(polygon,b.points)&&(!owner||b.area<owner.area))owner=b;
-   }
+   polygon.pop();const owner=selectWayOwner(polygon,buildings,e.id);
    if(owner)results.set(owner.id,Math.max(results.get(owner.id)||0,level+1));
    continue;
   }
