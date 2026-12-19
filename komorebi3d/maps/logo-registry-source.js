@@ -1,5 +1,5 @@
 // Optional external logo catalog. No dependency on the external application's JavaScript.
-import {loadPublicLogoMappings,resolveLogoMapping,resolveLogoMappingEntry,validLogoDomain} from './logo-mappings.js?v=emission-settings-20261208';
+import {loadPublicLogoMappings,resolveLogoMapping,resolveLogoMappingEntry,validLogoDomain,isLogoHidden} from './logo-mappings.js?v=emission-settings-20261208';
 import {rasterizeEmissionMask} from './logo-emission-mask.js';
 const BASE='https://shuma-fujita.github.io/chappy-devkit/logo-registry/';
 const VALID_FILE=/^(?:horizontal|symbol)(?:_[0-9]+)?\.(?:svg|png|webp|jpg|jpeg|avif)$/;
@@ -18,7 +18,15 @@ function metadataLogoEntries(logos){
 }
 const imagePromises=new Map(),imageErrors=new Map();
 const maskPromises=new Map(),maskResults=new Map();
-let catalog=null,catalogPending=null;
+let catalog=null,catalogPending=null,mappings=null,mappingsPending=null;
+// Policy is independent of optional image metadata and index availability.
+export function prepareLogoVisibility(){
+ if(!mappingsPending)mappingsPending=loadPublicLogoMappings().then(data=>{mappings=data;return data;}).catch(error=>{console.warn('Logo mapping unavailable:',error?.message||error);return null;});
+ return mappingsPending;
+}
+export function isMappedLogoHidden(tags,element){
+ return isLogoHidden(mappings,{tags,osmType:element?.type,osmId:element?.id});
+}
 const entryListeners=new Set();
 // Publish each domain as soon as its metadata is valid, without waiting
 // for other brands' requests to finish or time out.
@@ -43,7 +51,7 @@ function publishRegistryEntry(domain,entries){
   }
  }
 }
-const domainList=data=>new Set([...Object.values(data.logos),...Object.values(data.stores),...Object.values(data.tags??{})].map(entry=>entry.domain));
+const domainList=data=>new Set([...Object.values(data.logos),...Object.values(data.stores),...Object.values(data.tags??{})].map(entry=>entry.domain).filter(validLogoDomain));
 async function readRegistryIndex(){
  const controller=new AbortController();
  const timer=setTimeout(()=>controller.abort(),6000);
@@ -72,7 +80,8 @@ async function readRegistryMetadata(domain){
 export function loadLogoRegistryCatalog(){
  if(catalogPending)return catalogPending;
  catalogPending=(async()=>{
-  const mappings=await loadPublicLogoMappings();
+  const mappings=await prepareLogoVisibility();
+  if(!mappings)return null;
   const mapped=domainList(mappings),records=new Map();
   const rows=mapped.size?(await readRegistryIndex())
    .filter(row=>row&&validLogoDomain(row.domain)&&mapped.has(row.domain)):[];

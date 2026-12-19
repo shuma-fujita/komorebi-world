@@ -56,3 +56,12 @@ try{
  assert.equal(registry.registryLogoChoice(post.domain).type,'horizontal');
  console.log('Tag-only registry catalog and emission coverage PASS');
 }finally{globalThis.fetch=original;}
+
+const hidden=mapping.parseLogoMappings({version:3,logos:{Example:{domain:'example.org',match:['brand','name']}},stores:{'way/1':{hidden:true}},tags:{}});
+const building={osmType:'way',osmId:1,tags:{name:'Example'}};
+assert.equal(mapping.isLogoHidden(hidden,building),true);
+assert.equal(mapping.resolveLogoMapping(hidden,building),'');
+assert.equal(mapping.resolveLogoMapping(hidden,{...building,osmType:'node'}),'example.org');
+assert.throws(()=>mapping.parseLogoMappings({...hidden,stores:{'way/1':{hidden:true,domain:'example.org'}}}));
+assert.throws(()=>mapping.parseLogoMappings({...hidden,tags:{'shop=mall':{hidden:true}}}));
+console.log('Individual logo visibility overrides PASS');

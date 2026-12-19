@@ -5,6 +5,7 @@ import {beginPerformanceFrame,markPerformance,renderMeasured,finishPerformanceFr
 import {createMapLogoController} from './maps/map-logo-controller.js';
 import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@017111601ca5a63ab19f97de1f2d9236aa9612ed/engine/graphics/renderer/RendererFactory.js';
 import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@017111601ca5a63ab19f97de1f2d9236aa9612ed/engine/graphics/renderer/MeshRenderSnapshot.js';
+import {prepareLogoVisibility} from './maps/logo-registry-source.js?v=emission-settings-20261208';
 import {loadMap} from './maps/map-loader.js';
 import {createMapBuildSteps} from './maps/map-builder.js?v=production-share-3';
 import {createMapFacadeTextureLayer} from './maps/map-facade-textures.js?v=startup-direct-20261207';
@@ -127,6 +128,8 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
    facades=createMapFacadeTextureLayer(renderer,{workQueue});ready=true;
    const map=await loadMap({source,tileId,signal:controller.signal,onLog:status});check();
    onMapLoaded(map);check();
+   // Visibility overrides must be resolved before any local or remote logo geometry.
+   await prepareLogoVisibility();check();
    world={tenantFacades:normalizeTenantFacades(tenantFacades),mapSource:source,sourceMap:map,coordinates:createMapCoordinates(map.tile),tileId,transportIndices:new Map(),ready:false,meshes:[],texturedFaces:[],buildingSlices:new Map(),liveMeshes:new Map(),genericReady:new Map(),genericPending:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},mapFeatures:[],labels:[]};
    const occluder=skyOccluderFor(world.coordinates);renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);
    detachMap=session.attach(world);

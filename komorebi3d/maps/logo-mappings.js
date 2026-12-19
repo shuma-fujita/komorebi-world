@@ -72,7 +72,8 @@ export function parseFacadeLines(value){
  typeof value.color!=='string'||!/^#[0-9a-fA-F]{6}$/.test(value.color))throw Error('ファサードライン設定が不正です');
  return {...value,color:value.color.toUpperCase()};
 }
-function entryFrom(value,store=false){
+function entryFrom(value,store=false,allowHidden=false){
+ if(allowHidden&&isPlain(value)&&value.hidden===true&&Object.keys(value).length===1)return {hidden:true};
  if(!isPlain(value)||!validLogoDomain(value.domain))throw Error('ロゴ設定JSONのドメインが不正です');
  const allowed=store?['domain','horizontal','symbol','emission','placement','facade']:['domain','match','horizontal','symbol','emission','placement','facade'];
  if(Object.keys(value).some(k=>!allowed.includes(k)))throw Error('ロゴ設定JSONに未知の項目があります');
@@ -107,7 +108,7 @@ export function parseLogoMappings(value){
   }
   for(const [key,record] of Object.entries(value.stores)){
    if(!/^(node|way|relation)\/[1-9]\d*$/.test(key))throw Error('ロゴ設定JSONのOSM IDが不正です');
-   put(result.stores,key,entryFrom(record,true));
+   put(result.stores,key,entryFrom(record,true,true));
   }
   if(value.version===3){
    if(!isPlain(value.tags))throw Error('ロゴ設定JSONのtagsが不正です');
@@ -142,9 +143,13 @@ export function parseLogoMappings(value){
 export function getLogoMapping(data,item,scope){
  const key=logoMappingKey(item,scope);
  if(!key)return '';
- if(scope==='store')return Object.hasOwn(data?.stores??{},key)?data.stores[key].domain:'';
+ if(scope==='store')return Object.hasOwn(data?.stores??{},key)?(data.stores[key].domain??''):'';
  const entry=Object.hasOwn(data?.logos??{},key)?data.logos[key]:null;
  return entry?.match?.includes(scope)?entry.domain:'';
+}
+export function isLogoHidden(data,item){
+ const key=logoMappingKey(item,'store');
+ return Boolean(key&&Object.hasOwn(data?.stores??{},key)&&data.stores[key].hidden===true);
 }
 export function getLogoEmission(data,item,scope){
  const key=logoMappingKey(item,scope);

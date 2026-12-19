@@ -8,7 +8,7 @@ import {resolveLogoLevels} from './levels.js?v=storey-height-20261206';
 import {resolveTopLogoPlacement} from '../store-levels.js?v=storey-height-20261206';
 import {paintImageFacade} from './facade.js?v=roof-facade-color-20261206';
 import {registerWikidataFacade,registerRegistryFacade,hasLocalFacadePng} from '../../../maps/map-facade-textures.js?v=startup-direct-20261207';
-import {resolveMappedLogoDomain,resolveMappedLogoDisplay,resolveMappedLogoEmission,resolveMappedLogoPlacement,resolveMappedFacadeLines,registryLogoChoice,registryLogoTargets} from '../../../maps/logo-registry-source.js?v=emission-settings-20261208';
+import {isMappedLogoHidden,resolveMappedLogoDomain,resolveMappedLogoDisplay,resolveMappedLogoEmission,resolveMappedLogoPlacement,resolveMappedFacadeLines,registryLogoChoice,registryLogoTargets} from '../../../maps/logo-registry-source.js?v=emission-settings-20261208';
 import {imageFacadeMode} from '../brand-facade.js?v=roof-facade-color-20261206';
 import {facadeRoadRank} from '../../../maps/entrance-wall-selection.js';
 import {isIgnoredWikidataLogo} from './wikidata-logo-ignore.js';
@@ -16,6 +16,7 @@ const normalize=value=>String(value??'').normalize('NFKC').toLowerCase()
  .replace(/[\s\u2010-\u2015\u2212\uff0d-]/g,'');
 const nameKeys=['brand:ja','brand','brand:en','name:ja','name','name:en'];
 export function identifyLogoBrand(tags={},element=null){
+ if(isMappedLogoHidden(tags,element))return null;
  // A manually linked domain uses exact OSM brand/name/store identity, never QID inference.
  const linkedDomain=resolveMappedLogoDomain(tags,element);
  const registryDisplay=linkedDomain?resolveMappedLogoDisplay(tags,element):null;
