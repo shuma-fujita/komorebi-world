@@ -88,7 +88,10 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
     p[1]+dz*u/length-Math.sign(winding)*dx/length*WALL_IMAGE_OFFSET_M];
    const left=length*r.start,right=length*r.end;
    const iw=Math.min(width*.9,height*.88*ratio),ih=iw/ratio,middle=(left+right)/2;
-   const imageLeft=middle-iw/2,imageRight=middle+iw/2,y0=(r.bottom+r.top-ih)/2,y1=y0+ih;
+   const anchored=r.anchor==='top-left';
+   const imageLeft=anchored?(winding>0?right-iw:left):middle-iw/2;
+   const imageRight=imageLeft+iw;
+   const y1=anchored?r.top:(r.bottom+r.top+ih)/2,y0=y1-ih;
    panel(pos(left,r.bottom),pos(imageLeft,r.bottom),pos(imageLeft,r.top),pos(left,r.top));
    panel(pos(imageRight,r.bottom),pos(right,r.bottom),pos(right,r.top),pos(imageRight,r.top));
    panel(pos(imageLeft,r.bottom),pos(imageRight,r.bottom),pos(imageRight,y0),pos(imageLeft,y0));

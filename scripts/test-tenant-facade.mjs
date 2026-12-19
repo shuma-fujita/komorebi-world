@@ -109,7 +109,8 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  assert.ok(layout.get('node/3')[0].bottom>=0);
  const upper=buildingLogoSignLayout([...stores.slice(0,2),{key:'node/top',brand:{id:'upper'},level:'3'}],owner,{'building:levels':'4'},12,null,polygon,[0]);
  const top=upper.get('node/top')[0];
- assert.ok(top.start<main.end||top.end>main.start,'top-floor tenant is not suppressed');
+ const upperMain=upper.get(owner).find(r=>r.wallIndex===top.wallIndex);
+ assert.ok(top.end<=upperMain.start||upperMain.end<=top.start,'top-floor tenant is not suppressed or overlapped');
  const signs=[];
  assert.equal(paintImageFacade(()=>{},mesh,polygon,{
   bottom:0,top:12,texture:'test',backgroundColor:0xffffff,texturedFaces:signs,
@@ -313,5 +314,26 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  assert.deepEqual(indices(normal,'node/shop'),[1,4]);
  assert.deepEqual(indices(rotated,'way/building'),indices(normal,'way/building'));
  assert.deepEqual(indices(rotated,'node/shop'),indices(normal,'node/shop'));
+ // On different-width walls the image is top-left aligned; only a
+ // wall that cannot fit the full-height logo may reduce its size.
+ const wideOutline=[[0,0],[60,0],[60,9],[0,9]];
+ const signs=buildingLogoSignLayout(stores.slice(0,1),'way/building',{'building:levels':'4'},12,null,wideOutline,[]);
+ const rectangles=signs.get('way/building');
+ const emitted=[];
+ assert.equal(paintImageFacade(()=>{},mesh,wideOutline,{bottom:0,top:12,texture:'test',backgroundColor:0xffffff,
+  logoAspectRatio:2,texturedFaces:emitted,signRectangles:rectangles}),true);
+ const positions=emitted[0].positions;
+ const heights=rectangles.map((r,i)=>{
+  const pts=positions.slice(i*18,(i+1)*18);
+  const ys=pts.filter((_,j)=>j%3===1);
+  assert.ok(Math.abs(Math.max(...ys)-r.top)<1e-7,'image is top aligned');
+  const a=wideOutline[r.wallIndex],b=wideOutline[(r.wallIndex+1)%wideOutline.length];
+  const len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  const us=Array.from({length:6},(_,j)=>((pts[j*3]-a[0])*(b[0]-a[0])+(pts[j*3+2]-a[1])*(b[1]-a[1]))/len);
+  assert.ok(Math.abs(Math.max(...us)-r.end*len)<1e-7,'image is exterior-left aligned');
+  return Math.max(...ys)-Math.min(...ys);
+ });
+ assert.ok(heights[0]>heights[1]&&heights[1]>0,'short walls shrink only to fit');
+ assert.ok(Math.abs(heights[0]-heights[2])<1e-7,'equal available height gives equal size');
  console.log('Building logo directions and main tenant frontage PASS');
 }

@@ -167,9 +167,22 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
   const wallLength=Math.hypot(q[0]-p[0],q[1]-p[1]);
   if(wallLength<.6)continue;
   const orient=(start,end)=>winding>0?[1-end,1-start]:[start,end];
-  if(buildingLogoWalls.has(i))for(const s of own){
-   const [start,end]=orient(.035,.35);
-   put(s.key,{wallIndex:i,start,end,bottom:topBottom+.08,top:height-.08});
+  // Fixed physical left margin, with the upper two floors as the image
+  // height budget. Reserve horizontal space only for upper-floor tenants.
+  const margin=Math.min(.25,wallLength*.035),signLeft=margin/wallLength;
+  let signRight=1-signLeft;
+  const upperRows=mainWalls.has(i)?[...floors].filter(([floor])=>floor>=count-2):[];
+  if(upperRows.length){
+   const maxTenants=Math.max(...upperRows.map(([,tenants])=>tenants.length));
+   // Keep a single centered tenant unchanged when possible. For several
+   // tenants retain a usable right-hand strip on every affected floor.
+   const singleStart=.5-Math.min((.93-.016)/2,2.4/wallLength,.14);
+   const minTenantStrip=Math.min(wallLength*.65,Math.max(wallLength*.4,maxTenants*.8));
+   signRight=Math.min(signRight,maxTenants===1?singleStart-.01:1-signLeft-minTenantStrip/wallLength);
+  }
+  if(buildingLogoWalls.has(i)&&signRight>signLeft)for(const s of own){
+   const [start,end]=orient(signLeft,signRight);
+   put(s.key,{wallIndex:i,start,end,bottom:topBottom+.08,top:height-.08,anchor:'top-left'});
   }
   // Tenants occupy only the broad representative frontages.
   if(!mainWalls.has(i))continue;
@@ -181,7 +194,7 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
    const regularHalf=Math.min((regularSlot-.016)/2,2.4/wallLength,.14);
    // If several top-floor signs would physically intersect the building
    // logo, use the remaining width only then; never suppress a tenant.
-   const from=buildingLogoWalls.has(i)&&floor>=count-2&&firstCenter-regularHalf<.36?.37:left;
+   const from=buildingLogoWalls.has(i)&&floor>=count-2&&firstCenter-regularHalf<signRight+.01-1e-9?Math.max(left,signRight+.01):left;
    const slot=(right-from)/tenants.length;
    for(let n=0;n<tenants.length;n++){
     const center=from+(n+.5)*slot,half=Math.min((slot-.016)/2,2.4/wallLength,.14);
