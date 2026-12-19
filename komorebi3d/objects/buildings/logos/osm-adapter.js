@@ -100,9 +100,17 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
   }
   if(!logoWallIndices?.includes(i))continue;
   for(const [floor,tenants] of floors){
-   const from=floor>=count-2?.39:.035,to=.965,slot=(to-from)/tenants.length;
+   // All floors use the same initial slots. Do not reserve the left part
+   // simply because this floor is within the building logo's two-floor span.
+   const left=.035,right=.965,regularSlot=(right-left)/tenants.length;
+   const firstCenter=left+regularSlot/2;
+   const regularHalf=Math.min((regularSlot-.016)/2,2.4/wallLength,.14);
+   // If several top-floor signs would physically intersect the building
+   // logo, use the remaining width only then; never suppress a tenant.
+   const from=floor>=count-2&&firstCenter-regularHalf<.36?.37:left;
+   const slot=(right-from)/tenants.length;
    for(let n=0;n<tenants.length;n++){
-    const center=from+(n+.5)*slot,half=Math.min((slot-.016)/2,2.4/wallLength);
+    const center=from+(n+.5)*slot,half=Math.min((slot-.016)/2,2.4/wallLength,.14);
     if(half<=0)continue;
     const [start,end]=orient(center-half,center+half);
     const panelHeight=Math.min(step*.65,2.1),middle=(floor+.5)*step;

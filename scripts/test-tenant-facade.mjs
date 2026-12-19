@@ -125,7 +125,36 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  }),false);
  assert.equal(buildingLogoSignLayout(stores,'way/other',{'building:levels':'4'},12,null,polygon,[0]),null,
   'no building-own logo retains previous facade mode');
- console.log('Building logo and tenant sign inlay layout PASS');
+ // A single upper-floor tenant (JTB) must be horizontally aligned with
+ // a single tenant on any other floor, even with the building logo present.
+ const sameRow=buildingLogoSignLayout([
+  {key:owner,brand:{id:'mall'}},
+  {key:'node/upper',brand:{id:'upper'},level:'3'},
+  {key:'node/lower',brand:{id:'lower'},level:'1'}
+ ],owner,{'building:levels':'4'},12,null,polygon,[0]);
+ assert.deepEqual(
+  [sameRow.get('node/upper')[0].start,sameRow.get('node/upper')[0].end],
+  [sameRow.get('node/lower')[0].start,sameRow.get('node/lower')[0].end],
+  'a building logo does not shift an otherwise identical tenant row');
+ const narrow=[[0,0],[10,0],[10,10],[0,10]];
+ const narrowLayout=buildingLogoSignLayout([
+  {key:owner,brand:{id:'mall'}},
+  {key:'node/upper',brand:{id:'upper'},level:'3'}
+ ],owner,{'building:levels':'4'},12,null,narrow,[0]);
+ const logo=narrowLayout.get(owner)[0],sign=narrowLayout.get('node/upper')[0];
+ assert.ok(sign.end<=logo.start||logo.end<=sign.start,
+  'a narrow wall must still keep independent sign geometry disjoint');
+ const twoUpper=buildingLogoSignLayout([
+  {key:owner,brand:{id:'mall'}},
+  {key:'node/a',brand:{id:'a'},level:'3'},
+  {key:'node/b',brand:{id:'b'},level:'3'}
+ ],owner,{'building:levels':'4'},12,null,polygon,[0]);
+ for(const k of ['node/a','node/b']){
+  const t=twoUpper.get(k)[0],main=twoUpper.get(owner)[0];
+  assert.ok(t.end<=main.start||main.end<=t.start,
+   'multiple upper-floor signs must not overlap the main building logo');
+ }
+  console.log('Building logo and tenant sign inlay layout PASS');
 }
 
 {
