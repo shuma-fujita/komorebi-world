@@ -273,24 +273,33 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
 }
 
 {
- // One visually continuous facade may contain several OSM edges. That is
- // one building sign, not one sign per OSM vertex pair.
+ // Equivalent directions use one representative, even with an inset wall.
  const {buildingLogoWallIndices,buildingLogoSignLayout}=await import('../komorebi3d/objects/buildings/logos/osm-adapter.js');
  const split=[[0,0],[8,0],[16,0],[16,10],[0,10]];
  const walls=buildingLogoWallIndices(split);
- assert.equal(walls.size,4,'splitting one flat wall does not add a logo');
+ assert.equal(walls.size,4,'splitting a straight wall does not create extra logos');
  assert.equal([...walls].filter(i=>i===0||i===1).length,1);
  const base=[[0,0],[16,0],[16,10],[0,10]];
- assert.equal(buildingLogoWallIndices(base).size,4,'separate rectangle walls keep their logos');
- // Two shallow turns in a bent frontage are still one visible side.
- const folded=[[0,0],[-30,-63],[-4,-76],[10,-67],[48,-23],[94,-45],[100,-36],[15,7]];
- const chosen=buildingLogoWallIndices(folded);
- assert.equal(chosen.size,4,'long bent facade receives one building logo');
- assert.ok(chosen.has(0)&&!chosen.has(6),'the left sign remains, not a second sign on the same facade');
+ assert.equal(buildingLogoWallIndices(base).size,4,'four distinct directions retain their logos');
+ // A deep recess has two outer walls with parallel outward normals,
+ // plus an inward-facing return wall. No additional building logo belongs
+ // inside that return wall, regardless of OSM vertex segmentation.
+ const recessed=[[0,0],[-30,-63],[-4,-76],[10,-67],[48,-23],[94,-45],[100,-36],[15,7]];
+ const chosen=buildingLogoWallIndices(recessed,3);
+ assert.equal(chosen.size,4,'one logo per building-relative direction');
+ assert.ok(chosen.has(3),'the main frontage owns its building logo');
+ assert.ok(!chosen.has(4),'the recessed return wall does not get another logo');
+ assert.ok(!chosen.has(5),'a second wall facing the main direction is deduplicated');
  const stores=[{key:'way/building',brand:{id:'building'}},
   {key:'node/shop',brand:{id:'shop'},level:'3'}];
- const result=buildingLogoSignLayout(stores,'way/building',{'building:levels':'4'},12,null,folded,[6]);
+ const result=buildingLogoSignLayout(stores,'way/building',{'building:levels':'4'},12,null,
+  recessed,[0,3,4,5],null,null,3);
  assert.equal(result.get('way/building').length,chosen.size);
- assert.equal(result.get('node/shop').length,1,'tenant on the original main wall is kept');
- console.log('Continuous building facade logo deduplication PASS');
+ assert.deepEqual(result.get('node/shop').map(rect=>rect.wallIndex),[3],
+  'tenant signs stay only on the selected main frontage');
+ const otherMain=buildingLogoSignLayout(stores,'way/building',{'building:levels':'4'},12,null,
+  recessed,[0,3,4,5],null,null,0);
+ assert.deepEqual(otherMain.get('node/shop').map(rect=>rect.wallIndex),[0],
+  'changing entrance frontage moves tenants to only that frontage');
+ console.log('Building logo directions and main tenant frontage PASS');
 }

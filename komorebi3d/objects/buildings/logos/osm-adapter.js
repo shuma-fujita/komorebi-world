@@ -10,6 +10,7 @@ import {paintImageFacade} from './facade.js?v=roof-facade-color-20261206';
 import {registerWikidataFacade,registerRegistryFacade,hasLocalFacadePng} from '../../../maps/map-facade-textures.js?v=startup-direct-20261207';
 import {resolveMappedLogoDomain,resolveMappedLogoDisplay,resolveMappedLogoEmission,resolveMappedLogoPlacement,resolveMappedFacadeLines,registryLogoChoice,registryLogoTargets} from '../../../maps/logo-registry-source.js?v=emission-settings-20261208';
 import {imageFacadeMode} from '../brand-facade.js?v=roof-facade-color-20261206';
+import {selectFourDirectionLogoWalls,facadeRoadRank} from '../../../maps/entrance-wall-selection.js';
 import {isIgnoredWikidataLogo} from './wikidata-logo-ignore.js';
 const normalize=value=>String(value??'').normalize('NFKC').toLowerCase()
  .replace(/[\s\u2010-\u2015\u2212\uff0d-]/g,'');
@@ -69,49 +70,55 @@ export function hasOwnBuildingLogo(stores,ownerKey){
   Boolean(s.brand.wikidataId)||Boolean(s.brand.registryDomain)||hasLocalFacadePng(s.brand.id)));
 }
 
-// Neighboring OSM edges often form one visually continuous facade.
-// Group turns gentler than a building corner, then place the single logo
-// at the visual left end of each group. Tenant frontage is independent.
-export function buildingLogoWallIndices(polygon){
+// Group walls by the building's own four directions, not OSM edge adjacency.
+// Prefer a physically exposed representative over the back of a deep recess.
+// A road-facing main frontage retains its building logo on that same wall.
+export function buildingLogoWallIndices(polygon,mainWall=null,blockedWalls=null,facadeAssessment=null){
  const count=polygon?.length??0;
  if(count<3)return new Set();
- const edges=polygon.map((a,i)=>{
-  const b=polygon[(i+1)%count],dx=b[0]-a[0],dz=b[1]-a[1];
-  return {dx,dz,length:Math.hypot(dx,dz),index:i};
- });
- const breaks=[];
- for(let i=0;i<count;i++){
-  const prev=edges[(i+count-1)%count],next=edges[i];
-  if(prev.length<1e-6||next.length<1e-6||
-   (prev.dx*next.dx+prev.dz*next.dz)/(prev.length*next.length)<=.5)breaks.push(i);
- }
  const winding=polygon.reduce((sum,p,i)=>{
-  const q=polygon[(i+1)%count];
-  return sum+p[0]*q[1]-q[0]*p[1];
+  const q=polygon[(i+1)%count];return sum+p[0]*q[1]-q[0]*p[1];
  },0);
- const selected=new Set();
- if(!breaks.length){
-  const longest=edges.reduce((best,e)=>e.length>best.length?e:best);
-  if(longest.length>=.6)selected.add(longest.index);
-  return selected;
- }
- for(let n=0;n<breaks.length;n++){
-  const start=breaks[n],stop=breaks[(n+1)%breaks.length];
-  const members=[];
-  for(let i=start;;i=(i+1)%count){
-   members.push(edges[i]);
-   if((i+1)%count===stop)break;
-  }
-  // Clockwise and counterclockwise OSM polygons describe the same wall.
-  const visualLeftFirst=winding<0;
-  const ordered=visualLeftFirst?members:[...members].reverse();
-  const anchor=ordered.find(e=>e.length>=.6);
-  if(anchor)selected.add(anchor.index);
+ if(Math.abs(winding)<1e-8)return new Set();
+ const sign=Math.sign(winding),edges=polygon.map((a,i)=>{
+  const b=polygon[(i+1)%count],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+  const normal=len?[sign*dz/len,-sign*dx/len]:[0,0];
+  const midpoint=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+  const support=Math.max(...polygon.map(p=>p[0]*normal[0]+p[1]*normal[1]));
+  const depth=support-midpoint[0]*normal[0]-midpoint[1]*normal[1];
+  return {i,len,normal,depth};
+ });
+ const allowed=edges.filter(e=>e.len>=1.2&&!blockedWalls?.has(e.i));
+ const widths=new Map(allowed.map(e=>[e.i,e.len]));
+ const directions=selectFourDirectionLogoWalls(polygon,facadeAssessment,widths);
+ const selected=new Set(),dot=(a,b)=>a.normal[0]*b.normal[0]+a.normal[1]*b.normal[1];
+ for(const axisIndex of directions){
+  const axis=edges[axisIndex];
+  const options=allowed.filter(edge=>dot(edge,axis)>=Math.cos(Math.PI/6))
+   .sort((a,b)=>Number(b.i===mainWall)-Number(a.i===mainWall)||
+    a.depth-b.depth||b.len-a.len||a.i-b.i);
+  const chosen=options.find(edge=>!selected.has(edge.i));
+  if(chosen)selected.add(chosen.i);
  }
  return selected;
 }
 
-export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices){
+function mainTenantLogoWall(polygon,logoWallIndices,blockedWalls,facadeAssessment,entranceEdgeIndex){
+ const usable=i=>Number.isInteger(i)&&i>=0&&i<polygon.length&&!blockedWalls?.has(i)&&
+  Math.hypot(polygon[(i+1)%polygon.length][0]-polygon[i][0],
+   polygon[(i+1)%polygon.length][1]-polygon[i][1])>=1.2;
+ // Shared entrance selection already considers roads and obstructions.
+ if(usable(entranceEdgeIndex))return entranceEdgeIndex;
+ const assessments=new Map((facadeAssessment||[]).map(e=>[e.i,e]));
+ const ranked=(logoWallIndices||[]).filter(usable);
+ if(!ranked.length)return null;
+ ranked.sort((a,b)=>facadeRoadRank(assessments.get(b))-facadeRoadRank(assessments.get(a))||
+  Math.hypot(polygon[(b+1)%polygon.length][0]-polygon[b][0],polygon[(b+1)%polygon.length][1]-polygon[b][1])-
+  Math.hypot(polygon[(a+1)%polygon.length][0]-polygon[a][0],polygon[(a+1)%polygon.length][1]-polygon[a][1])||a-b);
+ return ranked[0];
+}
+
+export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices,blockedWalls=null,facadeAssessment=null,entranceEdgeIndex=null){
  const own=(stores||[]).filter(s=>s.key===ownerKey&&s.brand);
  if(!own.length||!Number.isFinite(height)||height<=0)return null;
  const explicit=Number(tags['building:levels']);
@@ -120,7 +127,8 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
  const step=height/count,topBottom=Math.max(0,height-Math.min(2,count)*step);
  const winding=polygon.reduce((sum,p,i)=>{const q=polygon[(i+1)%polygon.length];return sum+p[0]*q[1]-q[0]*p[1];},0);
  const signs=new Map(),ownKeys=new Set(own.map(s=>s.key));
- const buildingLogoWalls=buildingLogoWallIndices(polygon);
+ const mainWall=mainTenantLogoWall(polygon,logoWallIndices,blockedWalls,facadeAssessment,entranceEdgeIndex);
+ const buildingLogoWalls=buildingLogoWallIndices(polygon,mainWall,blockedWalls,facadeAssessment);
  const put=(key,rect)=>{if(!signs.has(key))signs.set(key,[]);signs.get(key).push(rect);};
  const floors=new Map();
  for(const s of stores){
@@ -141,7 +149,8 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
    const [start,end]=orient(.035,.35);
    put(s.key,{wallIndex:i,start,end,bottom:topBottom+.08,top:height-.08});
   }
-  if(!logoWallIndices?.includes(i))continue;
+  // Tenants occupy exactly one main frontage, never the neighboring sides.
+  if(i!==mainWall)continue;
   for(const [floor,tenants] of floors){
    // All floors use the same initial slots. Do not reserve the left part
    // simply because this floor is within the building logo's two-floor span.
@@ -171,7 +180,7 @@ export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredL
  // Keep the building's registered sign layout fixed across off/logo/all
  // tenant split modes and before/after asynchronous image availability.
  const signLayout=hasOwnBuildingLogo(stores,ownerKey)
-  ?buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices):null;
+  ?buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices,blockedWalls,facadeAssessment,entranceEdgeIndex):null;
  const genericIds=[...new Set((stores||[]).map(s=>s.brand?.wikidataId).filter(id=>id&&enabledGenericLogos?.has(id)))];
  const registryEntries=registryLogoTargets(stores).map(target=>({
   registryDomain:target.domain,
