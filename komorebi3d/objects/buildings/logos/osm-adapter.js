@@ -109,7 +109,12 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
 
 export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredLevels,texturedFaces,ownerKey,occupied=[],entranceEdgeIndex=null,blockedWalls=null,logoWallIndices=null,paintedGroups=null,facadeAssessment=null,enabledGenericLogos=null,remoteOnlyId=null,coveredRegistryDomains=null,tenantPlan=null,groundFacadeBlocked=null){
  let count=0;
- const signLayout=buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices);
+ // A Wikidata ID by itself does not guarantee that a logo image is registered.
+ const ownLogoAvailable=(stores||[]).some(store=>store.key===ownerKey&&store.brand&&(
+  LOGO_BRANDS.some(entry=>entry.brand.id===store.brand.id)||
+  store.brand.registryDomain&&!!registryLogoChoice(store.brand.registryDomain,true,store.brand.registryDisplay)||
+  store.brand.wikidataId&&enabledGenericLogos?.has(store.brand.wikidataId)));
+ const signLayout=ownLogoAvailable?buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices):null;
  const genericIds=[...new Set((stores||[]).map(s=>s.brand?.wikidataId).filter(id=>id&&enabledGenericLogos?.has(id)))];
  const registryEntries=registryLogoTargets(stores).map(target=>({
   registryDomain:target.domain,
