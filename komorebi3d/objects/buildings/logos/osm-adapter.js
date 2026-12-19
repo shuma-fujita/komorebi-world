@@ -10,7 +10,7 @@ import {paintImageFacade} from './facade.js?v=roof-facade-color-20261206';
 import {registerWikidataFacade,registerRegistryFacade,hasLocalFacadePng} from '../../../maps/map-facade-textures.js?v=startup-direct-20261207';
 import {resolveMappedLogoDomain,resolveMappedLogoDisplay,resolveMappedLogoEmission,resolveMappedLogoPlacement,resolveMappedFacadeLines,registryLogoChoice,registryLogoTargets} from '../../../maps/logo-registry-source.js?v=emission-settings-20261208';
 import {imageFacadeMode} from '../brand-facade.js?v=roof-facade-color-20261206';
-import {selectFourDirectionLogoWalls,facadeRoadRank} from '../../../maps/entrance-wall-selection.js';
+import {facadeRoadRank} from '../../../maps/entrance-wall-selection.js';
 import {isIgnoredWikidataLogo} from './wikidata-logo-ignore.js';
 const normalize=value=>String(value??'').normalize('NFKC').toLowerCase()
  .replace(/[\s\u2010-\u2015\u2212\uff0d-]/g,'');
@@ -70,52 +70,75 @@ export function hasOwnBuildingLogo(stores,ownerKey){
   Boolean(s.brand.wikidataId)||Boolean(s.brand.registryDomain)||hasLocalFacadePng(s.brand.id)));
 }
 
-// Group walls by the building's own four directions, not OSM edge adjacency.
-// Prefer a physically exposed representative over the back of a deep recess.
-// A road-facing main frontage retains its building logo on that same wall.
-export function buildingLogoWallIndices(polygon,mainWall=null,blockedWalls=null,facadeAssessment=null){
- const count=polygon?.length??0;
- if(count<3)return new Set();
- const winding=polygon.reduce((sum,p,i)=>{
-  const q=polygon[(i+1)%count];return sum+p[0]*q[1]-q[0]*p[1];
- },0);
- if(Math.abs(winding)<1e-8)return new Set();
- const sign=Math.sign(winding),edges=polygon.map((a,i)=>{
-  const b=polygon[(i+1)%count],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
-  const normal=len?[sign*dz/len,-sign*dx/len]:[0,0];
-  const midpoint=[(a[0]+b[0])/2,(a[1]+b[1])/2];
-  const support=Math.max(...polygon.map(p=>p[0]*normal[0]+p[1]*normal[1]));
-  const depth=support-midpoint[0]*normal[0]-midpoint[1]*normal[1];
-  return {i,len,normal,depth};
+// Upper building signs and tenant frontage signs use distinct criteria.
+// Four local axes are fitted to the footprint, not to compass directions.
+function buildingSignWallPlan(polygon,blockedWalls=null,facadeAssessment=null){
+ const n=polygon?.length??0;
+ if(n<3)return {building:new Set(),tenants:new Set()};
+ const area=polygon.reduce((sum,p,i)=>{const q=polygon[(i+1)%n];return sum+p[0]*q[1]-q[0]*p[1];},0);
+ if(Math.abs(area)<1e-8)return {building:new Set(),tenants:new Set()};
+ const sign=Math.sign(area);
+ const edges=polygon.map((a,i)=>{
+  const b=polygon[(i+1)%n],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+  const angle=Math.atan2(-sign*dx,sign*dz);
+  return {i,a,b,len,angle,normal:[Math.cos(angle),Math.sin(angle)]};
  });
- const allowed=edges.filter(e=>e.len>=1.2&&!blockedWalls?.has(e.i));
- const widths=new Map(allowed.map(e=>[e.i,e.len]));
- const directions=selectFourDirectionLogoWalls(polygon,facadeAssessment,widths);
- const selected=new Set(),dot=(a,b)=>a.normal[0]*b.normal[0]+a.normal[1]*b.normal[1];
- for(const axisIndex of directions){
-  const axis=edges[axisIndex];
-  const options=allowed.filter(edge=>dot(edge,axis)>=Math.cos(Math.PI/6))
-   .sort((a,b)=>Number(b.i===mainWall)-Number(a.i===mainWall)||
-    a.depth-b.depth||b.len-a.len||a.i-b.i);
-  const chosen=options.find(edge=>!selected.has(edge.i));
-  if(chosen)selected.add(chosen.i);
+ const valid=edges.filter(e=>e.len>=1.2);
+ if(!valid.length)return {building:new Set(),tenants:new Set()};
+ const c=valid.reduce((s,e)=>s+e.len*Math.cos(4*e.angle),0);
+ const d=valid.reduce((s,e)=>s+e.len*Math.sin(4*e.angle),0);
+ const total=valid.reduce((s,e)=>s+e.len,0);
+ const longest=valid.reduce((a,b)=>a.len>=b.len?a:b);
+ const axis=Math.hypot(c,d)>total*.15?Math.atan2(d,c)/4:longest.angle;
+ const groups=[[],[],[],[]];
+ const dot=(a,b)=>a.normal[0]*b.normal[0]+a.normal[1]*b.normal[1];
+ const cross=(a,b)=>a[0]*b[1]-a[1]*b[0];
+ // A recessed wall can still have an exposed portion. Reject walls whose
+ // outward rays are mostly intercepted by their own building.
+ function exposed(edge){
+  let open=0;
+  for(const t of [.1,.3,.5,.7,.9]){
+   const p=edge.a.map((v,k)=>v+(edge.b[k]-v)*t);
+   const hit=edges.some(other=>{
+    if(other===edge)return false;
+    const v=other.b.map((x,k)=>x-other.a[k]),w=other.a.map((x,k)=>x-p[k]);
+    const den=cross(edge.normal,v);
+    if(Math.abs(den)<1e-9)return false;
+    const distance=cross(w,v)/den,u=cross(w,edge.normal)/den;
+    return distance>1e-6&&u>1e-7&&u<1-1e-7;
+   });
+   if(!hit)open++;
+  }
+  return open>=3;
  }
- return selected;
+ // Comparable faces favour the one adjoining a broader perpendicular
+ // frontage (more useful corner visibility), then road evidence.
+ const cornerWidth=e=>Math.max(...[edges[(e.i+n-1)%n],edges[(e.i+1)%n]]
+  .map(other=>Math.abs(dot(e,other))<.5?other.len:0));
+ const ranks=new Map((facadeAssessment??[]).map(e=>[e.i,facadeRoadRank(e)]));
+ for(const e of valid){
+  const step=Math.round((e.angle-axis)/(Math.PI/2));
+  if(Math.abs(e.angle-axis-step*Math.PI/2)>Math.PI/6+1e-8||!exposed(e))continue;
+  groups[(step%4+4)%4].push(e);
+ }
+ const representatives=groups.flatMap(group=>{
+  if(!group.length)return [];
+  const width=Math.max(...group.map(e=>e.len));
+  return [group.filter(e=>e.len>=width*.95).sort((a,b)=>
+   cornerWidth(b)-cornerWidth(a)||(ranks.get(b.i)??0)-(ranks.get(a.i)??0)||b.len-a.len||a.i-b.i)[0]];
+ });
+ // Ground obstruction is not a reason to suppress an upper building logo.
+ // Tenant rows are limited to exposed, broad representative faces.
+ const accessible=representatives.filter(e=>!blockedWalls?.has(e.i));
+ const maxWidth=Math.max(0,...representatives.map(e=>e.len));
+ const broad=accessible.filter(e=>e.len>=maxWidth*.55);
+ const main=broad.length?broad:accessible.sort((a,b)=>b.len-a.len).slice(0,1);
+ const roadMain=main.filter(e=>(ranks.get(e.i)??0)>0);
+ return {building:new Set(representatives.map(e=>e.i)),tenants:new Set((roadMain.length?roadMain:main).map(e=>e.i))};
 }
 
-function mainTenantLogoWall(polygon,logoWallIndices,blockedWalls,facadeAssessment,entranceEdgeIndex){
- const usable=i=>Number.isInteger(i)&&i>=0&&i<polygon.length&&!blockedWalls?.has(i)&&
-  Math.hypot(polygon[(i+1)%polygon.length][0]-polygon[i][0],
-   polygon[(i+1)%polygon.length][1]-polygon[i][1])>=1.2;
- // Shared entrance selection already considers roads and obstructions.
- if(usable(entranceEdgeIndex))return entranceEdgeIndex;
- const assessments=new Map((facadeAssessment||[]).map(e=>[e.i,e]));
- const ranked=(logoWallIndices||[]).filter(usable);
- if(!ranked.length)return null;
- ranked.sort((a,b)=>facadeRoadRank(assessments.get(b))-facadeRoadRank(assessments.get(a))||
-  Math.hypot(polygon[(b+1)%polygon.length][0]-polygon[b][0],polygon[(b+1)%polygon.length][1]-polygon[b][1])-
-  Math.hypot(polygon[(a+1)%polygon.length][0]-polygon[a][0],polygon[(a+1)%polygon.length][1]-polygon[a][1])||a-b);
- return ranked[0];
+export function buildingLogoWallIndices(polygon,mainWall=null,blockedWalls=null,facadeAssessment=null){
+ return buildingSignWallPlan(polygon,blockedWalls,facadeAssessment).building;
 }
 
 export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices,blockedWalls=null,facadeAssessment=null,entranceEdgeIndex=null){
@@ -127,8 +150,7 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
  const step=height/count,topBottom=Math.max(0,height-Math.min(2,count)*step);
  const winding=polygon.reduce((sum,p,i)=>{const q=polygon[(i+1)%polygon.length];return sum+p[0]*q[1]-q[0]*p[1];},0);
  const signs=new Map(),ownKeys=new Set(own.map(s=>s.key));
- const mainWall=mainTenantLogoWall(polygon,logoWallIndices,blockedWalls,facadeAssessment,entranceEdgeIndex);
- const buildingLogoWalls=buildingLogoWallIndices(polygon,mainWall,blockedWalls,facadeAssessment);
+ const {building:buildingLogoWalls,tenants:mainWalls}=buildingSignWallPlan(polygon,blockedWalls,facadeAssessment);
  const put=(key,rect)=>{if(!signs.has(key))signs.set(key,[]);signs.get(key).push(rect);};
  const floors=new Map();
  for(const s of stores){
@@ -149,8 +171,8 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
    const [start,end]=orient(.035,.35);
    put(s.key,{wallIndex:i,start,end,bottom:topBottom+.08,top:height-.08});
   }
-  // Tenants occupy exactly one main frontage, never the neighboring sides.
-  if(i!==mainWall)continue;
+  // Tenants occupy only the broad representative frontages.
+  if(!mainWalls.has(i))continue;
   for(const [floor,tenants] of floors){
    // All floors use the same initial slots. Do not reserve the left part
    // simply because this floor is within the building logo's two-floor span.
