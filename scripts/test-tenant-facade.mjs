@@ -101,8 +101,8 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  ];
  const layout=buildingLogoSignLayout(stores,owner,{'building:levels':'4'},12,null,polygon,[0]);
  assert.equal(layout.get(owner).length,4,'building logo on each wall');
- assert.equal(layout.get('node/1').length,1,'tenant signs only on main facade');
- assert.equal(layout.get('node/2').length,1,'all tenants share their floor');
+ assert.equal(layout.get('node/1').length,2,'tenant signs on both broad representative facades');
+ assert.equal(layout.get('node/2').length,2,'all tenants share their floor on both main facades');
  const main=layout.get(owner)[0],tenant=layout.get('node/1')[0];
  assert.equal(main.bottom,6.08,'building logo spans top two actual floors');
  assert.ok(tenant.top<=6&&tenant.bottom>=3,'tenant stays on its recorded floor');
@@ -171,8 +171,8 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  assert.ok(paintLogoBuilding(()=>{},mesh,polygon,stores,{'building:levels':'4'},12,null,
   faces,owner,occupied,null,null,[0],claims)>0);
  assert.equal(claims.filter(g=>g.tenantKey===owner).length,4,'building logo on all walls');
- assert.equal(claims.filter(g=>g.tenantKey==='node/1').length,1,'tenant logo on main wall only');
- assert.equal(claims.filter(g=>g.tenantKey==='node/2').length,1,'top-floor tenant also visible');
+ assert.equal(claims.filter(g=>g.tenantKey==='node/1').length,2,'tenant logo on broad main walls');
+ assert.equal(claims.filter(g=>g.tenantKey==='node/2').length,2,'top-floor tenant also visible on both main walls');
  assert.ok(claims.every(g=>g.tenantWallSpans.length===1),'no full-floor wall cut');
  assert.ok(facadeWallSlices(claims,0).some(s=>s.groups.length===0),'unclaimed wall remains');
  assert.ok(facadeWallSlices(claims,0).some(s=>s.groups.length>0),'accepted sign cuts the base wall');
@@ -287,19 +287,27 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  const recessed=[[0,0],[-30,-63],[-4,-76],[10,-67],[48,-23],[94,-45],[100,-36],[15,7]];
  const chosen=buildingLogoWallIndices(recessed,3);
  assert.equal(chosen.size,4,'one logo per building-relative direction');
- assert.ok(chosen.has(3),'the main frontage owns its building logo');
- assert.ok(!chosen.has(4),'the recessed return wall does not get another logo');
- assert.ok(!chosen.has(5),'a second wall facing the main direction is deduplicated');
  const stores=[{key:'way/building',brand:{id:'building'}},
   {key:'node/shop',brand:{id:'shop'},level:'3'}];
  const result=buildingLogoSignLayout(stores,'way/building',{'building:levels':'4'},12,null,
   recessed,[0,3,4,5],null,null,3);
- assert.equal(result.get('way/building').length,chosen.size);
- assert.deepEqual(result.get('node/shop').map(rect=>rect.wallIndex),[3],
-  'tenant signs stay only on the selected main frontage');
+ const tenantWalls=result.get('node/shop').map(rect=>rect.wallIndex);
+ assert.ok(tenantWalls.length>0&&tenantWalls.every(i=>chosen.has(i)),
+  'tenant signs are restricted to representative building walls');
  const otherMain=buildingLogoSignLayout(stores,'way/building',{'building:levels':'4'},12,null,
   recessed,[0,3,4,5],null,null,0);
- assert.deepEqual(otherMain.get('node/shop').map(rect=>rect.wallIndex),[0],
-  'changing entrance frontage moves tenants to only that frontage');
+ assert.deepEqual(otherMain.get('node/shop'),result.get('node/shop'),
+  'ground entrance selection must not relocate upper facade signs');
+ // Long narrow footprint with divided sides and a short end jog.
+ // Rotating the shape must not change the selected physical edges.
+ const outline=[[0,0],[8,0],[8,65],[8,92],[-7,92],[-7,50],[-7,9],[2,9]];
+ const blocked=new Set([0,3]);
+ const check=p=>buildingLogoSignLayout(stores,'way/building',{'building:levels':'4'},12,null,p,[],blocked);
+ const normal=check(outline),rotated=check(outline.map(([x,z])=>[x*.6-z*.8,x*.8+z*.6]));
+ const indices=(layout,key)=>layout.get(key).map(r=>r.wallIndex).sort((a,b)=>a-b);
+ assert.deepEqual(indices(normal,'way/building'),[1,3,4,6]);
+ assert.deepEqual(indices(normal,'node/shop'),[1,4]);
+ assert.deepEqual(indices(rotated,'way/building'),indices(normal,'way/building'));
+ assert.deepEqual(indices(rotated,'node/shop'),indices(normal,'node/shop'));
  console.log('Building logo directions and main tenant frontage PASS');
 }
