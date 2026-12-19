@@ -133,7 +133,8 @@ export function createLateLogoCandidateIndex(map,halfSize=1000,tenantFacades=fal
     const missing=!Number.isFinite(Number(b.tags?.height))&&
      !Number.isFinite(Number(b.tags?.['building:levels']));
     const inferredLevels=missing?inferred.get(b.osmId)||null:null;
-     const tenantPlan=tenants?planTenantFacades(b.points,tenants.get(b.osmId)||[],b.tags,b.height,inferredLevels,tenantFacades,stores):null;
+     const tenantPlan=tenants&&!hasOwnBuildingLogo(stores,b.osmType+'/'+b.osmId)
+     ?planTenantFacades(b.points,tenants.get(b.osmId)||[],b.tags,b.height,inferredLevels,tenantFacades,stores):null;
      const candidate=describeRemoteLogoCandidate(stores,b.tags,b.height,
      missing?inferred.get(b.osmId)||null:null,b.osmType+'/'+b.osmId,
      (bounds[0]+bounds[1])/2,(bounds[2]+bounds[3])/2,tenantPlan);
