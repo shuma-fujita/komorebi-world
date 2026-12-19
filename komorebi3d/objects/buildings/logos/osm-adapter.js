@@ -99,6 +99,7 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
     if(half<=0)continue;
     const [start,end]=orient(center-half,center+half);
     const panelHeight=Math.min(step*.65,2.1),middle=(floor+.5)*step;
+    if(end<=start||(end-start)*wallLength<.12||panelHeight<.12)continue;
     put(tenants[n].key,{wallIndex:i,start,end,bottom:middle-panelHeight/2,
      top:middle+panelHeight/2});
    }
@@ -164,8 +165,24 @@ export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredL
     if(store.brand?.id!==brand.id)continue;
     const signRectangles=signLayout.get(store.key);
     if(!signRectangles?.length)continue;
+    // Image panels and normal-wall exclusions use the same exact intervals.
+    // Ignore legacy whole-floor claims: the building's sign layout owns this facade.
+    const accepted=signRectangles.filter(rect=>{
+     const group={tenantKey:store.key,bottom:rect.bottom,top:rect.top,
+      tenantWallSpans:[{wallIndex:rect.wallIndex,start:rect.start,end:rect.end}]};
+     return !occupied.some(other=>other.tenantWallSpans&&facadeGroupsOverlap(group,other));
+    });
+    if(!accepted.length)continue;
     if(paint(quad,mesh,polygon,{bottom:0,top:height,texturedFaces,ownerKey,
-     signRectangles,entranceEdgeIndex,blockedWalls,logoWallIndices,facadeAssessment}))count++;
+     signRectangles:accepted,entranceEdgeIndex,blockedWalls,logoWallIndices,facadeAssessment})){
+     for(const rect of accepted){
+      const group={tenantKey:store.key,bottom:rect.bottom,top:rect.top,
+       tenantWallSpans:[{wallIndex:rect.wallIndex,start:rect.start,end:rect.end}]};
+      occupied.push(group);
+      paintedGroups?.push(group);
+     }
+     count++;
+    }
    }
    continue;
   }

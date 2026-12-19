@@ -66,7 +66,8 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
   typeof texture!=='string'||!texture||!Array.isArray(backgroundUV)||backgroundUV.length!==2||backgroundUV.some(v=>!Number.isFinite(v)||v<0||v>1)||!Number.isFinite(logoAspectRatio)||logoAspectRatio<=0||!Number.isInteger(backgroundColor)||backgroundColor<0||backgroundColor>0xffffff)return false;
  if(Array.isArray(tenantFloors)&&tenantFloors.length>1)return paintContinuousTenant(quad,mesh,polygon,{bottom,top,texturedFaces,ownerKey,texture,backgroundColor,drawFallbackLogo,logoAspectRatio,backgroundUV,backgroundSample,groundGlassTop,entranceEdgeIndex,logoOnGroundFasciaOnly,blockedWalls,logoWallIndices,facadeAssessment,sideBands,logoVerticalRange,logoSidePadding,bandsAcrossLogo,fitUpperRegion,facadeLines,logoWallMode,tenantFloors,tenantKey,groundFacadeBlocked});
 
- // Independent sign images leave the original wall and floor ownership untouched.
+ // Sign rectangles replace equal-sized sections of the opaque building wall.
+ // Background strips and the image are disjoint parts of a single plane.
  if(Array.isArray(signRectangles)){
   if(!Array.isArray(texturedFaces)||!signRectangles.length)return false;
   const ratio=getFacadeImageAspectRatio(texture,logoAspectRatio);
@@ -74,6 +75,7 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
   if(Math.abs(winding)<.01)return false;
   const surface={texture,ownerKey,bottom,top,backgroundColor,backgroundUV,backgroundSample:'corners',
    logoAspectRatio:ratio,positions:[],uvs:[],backgroundPositions:[],colorBands:[]};
+  const panel=(a,b,c,d)=>surface.backgroundPositions.push(...a,...b,...c,...a,...c,...d);
   for(const r of signRectangles){
    const p=polygon[r.wallIndex],q=polygon[(r.wallIndex+1)%polygon.length];
    if(!p||!q||!Number.isFinite(r.start)||!Number.isFinite(r.end)||!Number.isFinite(r.bottom)||
@@ -82,15 +84,16 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
    const dx=q[0]-p[0],dz=q[1]-p[1],length=Math.hypot(dx,dz);
    const width=length*(r.end-r.start),height=r.top-r.bottom;
    if(width<.12||height<.12)continue;
-   const pos=(u,y,offset)=>[p[0]+dx*u/length+Math.sign(winding)*dz/length*offset,y,
-    p[1]+dz*u/length-Math.sign(winding)*dx/length*offset];
-   const panel=[pos(length*r.start,r.bottom,.027),pos(length*r.end,r.bottom,.027),
-    pos(length*r.end,r.top,.027),pos(length*r.start,r.top,.027)];
-   surface.backgroundPositions.push(...panel[0],...panel[1],...panel[2],...panel[0],...panel[2],...panel[3]);
-   const iw=Math.min(width*.9,height*.88*ratio),ih=iw/ratio,middle=length*(r.start+r.end)/2;
-   const y0=(r.bottom+r.top-ih)/2;
-   const corners=[pos(middle-iw/2,y0,.03),pos(middle+iw/2,y0,.03),
-    pos(middle+iw/2,y0+ih,.03),pos(middle-iw/2,y0+ih,.03)];
+   const pos=(u,y)=>[p[0]+dx*u/length+Math.sign(winding)*dz/length*WALL_IMAGE_OFFSET_M,y,
+    p[1]+dz*u/length-Math.sign(winding)*dx/length*WALL_IMAGE_OFFSET_M];
+   const left=length*r.start,right=length*r.end;
+   const iw=Math.min(width*.9,height*.88*ratio),ih=iw/ratio,middle=(left+right)/2;
+   const imageLeft=middle-iw/2,imageRight=middle+iw/2,y0=(r.bottom+r.top-ih)/2,y1=y0+ih;
+   panel(pos(left,r.bottom),pos(imageLeft,r.bottom),pos(imageLeft,r.top),pos(left,r.top));
+   panel(pos(imageRight,r.bottom),pos(right,r.bottom),pos(right,r.top),pos(imageRight,r.top));
+   panel(pos(imageLeft,r.bottom),pos(imageRight,r.bottom),pos(imageRight,y0),pos(imageLeft,y0));
+   panel(pos(imageLeft,y1),pos(imageRight,y1),pos(imageRight,r.top),pos(imageLeft,r.top));
+   const corners=[pos(imageLeft,y0),pos(imageRight,y0),pos(imageRight,y1),pos(imageLeft,y1)];
    const uv=winding>0?[[1,0],[0,0],[0,1],[1,1]]:[[0,0],[1,0],[1,1],[0,1]];
    texturedQuad(surface,...corners,...uv);
   }

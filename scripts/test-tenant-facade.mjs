@@ -117,7 +117,7 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  }),true);
  assert.equal(signs.length,1);
  assert.equal(signs[0].positions.length,36);
- assert.equal(signs[0].backgroundPositions.length,36);
+ assert.ok(signs[0].backgroundPositions.length>0);
  assert.ok(signs[0].positions.every(Number.isFinite));
  assert.equal(paintImageFacade(()=>{},mesh,polygon,{
   bottom:0,top:12,texture:'test',backgroundColor:0xffffff,texturedFaces:[],
@@ -126,4 +126,44 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  assert.equal(buildingLogoSignLayout(stores,'way/other',{'building:levels':'4'},12,null,polygon,[0]),null,
   'no building-own logo retains previous facade mode');
  console.log('Building logo and tenant sign inlay layout PASS');
+}
+
+{
+ // Building-sign panels must register the same wall cuts as their images.
+ const {paintLogoBuilding}=await import('../komorebi3d/objects/buildings/logos/osm-adapter.js');
+ const {facadeWallSlices}=await import('../komorebi3d/objects/buildings/tenant-facade-plan.js');
+ const {welcia}=await import('../komorebi3d/objects/buildings/logos/brands/welcia.js');
+ const owner='way/100',stores=[
+  {key:owner,brand:welcia},
+  {key:'node/1',brand:welcia,level:'1'},
+  {key:'node/2',brand:welcia,level:'3'}
+ ];
+ const faces=[],claims=[],occupied=[];
+ assert.ok(paintLogoBuilding(()=>{},mesh,polygon,stores,{'building:levels':'4'},12,null,
+  faces,owner,occupied,null,null,[0],claims)>0);
+ assert.equal(claims.filter(g=>g.tenantKey===owner).length,4,'building logo on all walls');
+ assert.equal(claims.filter(g=>g.tenantKey==='node/1').length,1,'tenant logo on main wall only');
+ assert.equal(claims.filter(g=>g.tenantKey==='node/2').length,1,'top-floor tenant also visible');
+ assert.ok(claims.every(g=>g.tenantWallSpans.length===1),'no full-floor wall cut');
+ assert.ok(facadeWallSlices(claims,0).some(s=>s.groups.length===0),'unclaimed wall remains');
+ assert.ok(facadeWallSlices(claims,0).some(s=>s.groups.length>0),'accepted sign cuts the base wall');
+ const rect={wallIndex:0,start:.1,end:.5,bottom:6,top:11.9},textures=[];
+ assert.equal(paintImageFacade(()=>{},mesh,polygon,{
+  bottom:0,top:12,texture:'test',backgroundColor:0xffffff,texturedFaces:textures,
+  signRectangles:[rect],logoAspectRatio:2}),true);
+ const face=textures[0];
+ const triangles=values=>Array.from({length:values.length/9},(_,i)=>{
+  const pts=values.slice(i*9,(i+1)*9);
+  return {x:[pts[0],pts[3],pts[6]],y:[pts[1],pts[4],pts[7]],z:[pts[2],pts[5],pts[8]]};
+ });
+ const imageTris=triangles(face.positions),backgroundTris=triangles(face.backgroundPositions);
+ assert.ok(imageTris.length&&backgroundTris.length);
+ for(const img of imageTris)for(const bg of backgroundTris){
+  // All inlay geometry is on the same plane, with no depth-biased overlay.
+  assert.ok(Math.abs(img.z[0]-bg.z[0])<1e-8);
+  const width=Math.min(Math.max(...img.x),Math.max(...bg.x))-Math.max(Math.min(...img.x),Math.min(...bg.x));
+  const height=Math.min(Math.max(...img.y),Math.max(...bg.y))-Math.max(Math.min(...img.y),Math.min(...bg.y));
+  assert.ok(width<=1e-8||height<=1e-8,'image and panel do not overlap');
+ }
+ console.log('Sign replacement wall-cut and disjoint image panels PASS');
 }
