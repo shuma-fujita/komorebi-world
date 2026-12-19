@@ -40,9 +40,8 @@ export async function loadMap({onLog=()=>{},signal,source='old',tileId=TEST_TILE
   throw Error(label+' タイルID/サイズ/原点が不正: '+tileId);
  // Retain the exact filename chosen by this map's index.json, not a guessed timestamp.
  map.tileFilename=filename;
- // Preserve the existing Builder contract: only the validated new Matsudo tile
- // may reconcile or apply saved edits. Never modify the previous generation.
- if(source==='new'&&tileId===TEST_TILE_ID){
+ // Apply saved edits to every validated new tile, never the previous generation.
+ if(source==='new'){
   const options={source,onWarning:msg=>onLog('OSM差分: '+msg)};
   reconcilePendingOsmTagChanges(map,options);
   const applied=applySavedOsmTagChangesToMap(map,options);
