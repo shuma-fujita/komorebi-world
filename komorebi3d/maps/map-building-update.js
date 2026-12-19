@@ -14,7 +14,7 @@ export function updateMapElement(world,{type,id,tags,version}={},createMeshGeome
  const index=map.elements.findIndex(e=>e.type===type&&String(e.id)===String(id));
  if(index<0)return {applied:false,reason:'not-in-tile'};
  const old=map.elements[index];
- if(type==='way'&&(!Array.isArray(old.geometry)||!world.mapFeatures.some(f=>f.type==='building'&&f.osmType+'/'+f.osmId===key)))return {applied:false,reason:'not-a-building'};
+ if(type==='way'&&!Array.isArray(old.geometry))return {applied:false,reason:'invalid-geometry'};
  if(type==='node'&&(!Number.isFinite(old.lat)||!Number.isFinite(old.lon)))return {applied:false,reason:'invalid-point'};
  if(type==='node'&&!facilities.some(k=>old.tags?.[k]||tags[k]))return {applied:false,reason:'not-a-facility'};
  if(version!=null&&Number(old.version)>Number(version))return {applied:false,reason:'newer-in-map'};
@@ -58,7 +58,8 @@ export function updateMapElement(world,{type,id,tags,version}={},createMeshGeome
  staged.genericReady.delete(key);staged.genericPending.delete(key);staged.genericFallbacks.delete(key);
  staged.genericLogoPriority.centers.delete(key);staged.genericLogoPriority.dirty=true;
  const f=staged.mapFeatures.findIndex(item=>item.type==='building'&&item.osmType+'/'+item.osmId===key);
- staged.mapFeatures.splice(f,1,...(replacement.feature?[replacement.feature]:[]));
+ if(f>=0)staged.mapFeatures.splice(f,1,...(replacement.feature?[replacement.feature]:[]));
+ else if(replacement.feature)staged.mapFeatures.push(replacement.feature);
  const l=staged.labels.findIndex(item=>item.kind==='building'&&item.osmType+'/'+item.osmId===key);
  if(l>=0)staged.labels.splice(l,1,...(replacement.label?[replacement.label]:[]));
  else if(replacement.label)staged.labels.push(replacement.label);
