@@ -389,6 +389,9 @@
         "background": "auto",
         "reversed": false
       }
+    },
+    "way/72570793": {
+      "hidden": true
     }
   },
   "tags": {
