@@ -174,7 +174,7 @@ export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredL
     });
     if(!accepted.length)continue;
     if(paint(quad,mesh,polygon,{bottom:0,top:height,texturedFaces,ownerKey,
-     signRectangles:accepted,entranceEdgeIndex,blockedWalls,logoWallIndices,facadeAssessment})){
+     signRectangles:accepted,tenantKey:store.key,entranceEdgeIndex,blockedWalls,logoWallIndices,facadeAssessment})){
      for(const rect of accepted){
       const group={tenantKey:store.key,bottom:rect.bottom,top:rect.top,
        tenantWallSpans:[{wallIndex:rect.wallIndex,start:rect.start,end:rect.end}]};
