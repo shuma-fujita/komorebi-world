@@ -7,7 +7,7 @@ import {plannedLogoGroups,facadeGroupsOverlap} from '../tenant-facade-plan.js';
 import {resolveLogoLevels} from './levels.js?v=storey-height-20261206';
 import {resolveTopLogoPlacement} from '../store-levels.js?v=storey-height-20261206';
 import {paintImageFacade} from './facade.js?v=roof-facade-color-20261206';
-import {registerWikidataFacade,registerRegistryFacade,hasLocalFacadePng} from '../../../maps/map-facade-textures.js?v=startup-direct-20261207';
+import {registerWikidataFacade,registerRegistryFacade,hasLocalFacadePng,getFacadeImageAspectRatio} from '../../../maps/map-facade-textures.js?v=startup-direct-20261207';
 import {isMappedLogoHidden,resolveMappedLogoDomain,resolveMappedLogoDisplay,resolveMappedLogoEmission,resolveMappedLogoPlacement,resolveMappedFacadeLines,registryLogoChoice,registryLogoTargets} from '../../../maps/logo-registry-source.js?v=emission-settings-20261208';
 import {imageFacadeMode} from '../brand-facade.js?v=roof-facade-color-20261206';
 import {facadeRoadRank} from '../../../maps/entrance-wall-selection.js';
@@ -142,7 +142,7 @@ export function buildingLogoWallIndices(polygon,mainWall=null,blockedWalls=null,
  return buildingSignWallPlan(polygon,blockedWalls,facadeAssessment).building;
 }
 
-export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices,blockedWalls=null,facadeAssessment=null,entranceEdgeIndex=null){
+export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices,blockedWalls=null,facadeAssessment=null,entranceEdgeIndex=null,ownerAspectRatio=null){
  const own=(stores||[]).filter(s=>s.key===ownerKey&&s.brand);
  if(!own.length||!Number.isFinite(height)||height<=0)return null;
  const explicit=Number(tags['building:levels']);
@@ -151,6 +151,15 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
  const step=height/count,topBottom=Math.max(0,height-step);
  const winding=polygon.reduce((sum,p,i)=>{const q=polygon[(i+1)%polygon.length];return sum+p[0]*q[1]-q[0]*p[1];},0);
  const signs=new Map(),ownKeys=new Set(own.map(s=>s.key));
+ // Reserve enough room for any available owner image source. Metadata is
+ // shared by shell and overlay generation, not scoped to the incoming tenant.
+ const ratios=own.flatMap(s=>{
+  const brand=s.brand,choice=brand.registryDomain?registryLogoChoice(brand.registryDomain,true,brand.registryDisplay):null;
+  return [choice?getFacadeImageAspectRatio(choice.id,choice.ratio):null,
+   brand.wikidataId?getFacadeImageAspectRatio('wikidata:'+brand.wikidataId,null):null,
+   hasLocalFacadePng(brand.id)?getFacadeImageAspectRatio(brand.id,null):null];
+ }).filter(r=>Number.isFinite(r)&&r>0);
+ const ratio=Number.isFinite(ownerAspectRatio)&&ownerAspectRatio>0?ownerAspectRatio:ratios.length?Math.max(...ratios):1;
  const {building:buildingLogoWalls,tenants:mainWalls}=buildingSignWallPlan(polygon,blockedWalls,facadeAssessment);
  const put=(key,rect)=>{if(!signs.has(key))signs.set(key,[]);signs.get(key).push(rect);};
  const floors=new Map();
@@ -175,12 +184,20 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
   const left=.035,right=.965,gap=.016;
   const maxTenants=Math.max(1,...[...floors.values()].map(row=>row.length));
   const nominalHalf=Math.min((right-left-gap)/2,2.4/wallLength,.14);
-  const firstLeft=.5-nominalHalf;
-  // One building-wide column grid per facade; keep the original single-sign
-  // left edge and shrink only if the largest row cannot fit to its right.
-  const width=Math.min(2*nominalHalf,(right-firstLeft-(maxTenants-1)*gap)/maxTenants);
-  const upperRows=mainWalls.has(i)?[...floors].filter(([floor])=>floor===count-1):[];
-  if(upperRows.length)signRight=Math.min(signRight,firstLeft-.01);
+  let firstLeft=.5-nominalHalf;
+  const nominalWidth=Math.min(2*nominalHalf,(right-firstLeft-(maxTenants-1)*gap)/maxTenants);
+  const rowWidth=maxTenants*nominalWidth+(maxTenants-1)*gap;
+  const upperRows=mainWalls.has(i)?floors.get(count-1):null;
+  // Height-first owner image. Match the painter's 88% vertical / 90%
+  // horizontal fit, moving the complete aligned tenant grid only as needed.
+  // Preserve the existing small-window size; shrink the owner only when
+  // the full row and owner cannot both fit on this physical wall.
+  if(upperRows?.length&&buildingLogoWalls.has(i)){
+   const wantedRight=signLeft+Math.max(0,step-.16)*.88*ratio/(.9*wallLength);
+   firstLeft=Math.max(firstLeft,Math.min(right-rowWidth,wantedRight+.01));
+   signRight=Math.min(signRight,firstLeft-.01);
+  }
+  const width=nominalWidth;
   if(buildingLogoWalls.has(i)&&signRight>signLeft)for(const s of own){
    const [start,end]=orient(signLeft,signRight);
    put(s.key,{wallIndex:i,start,end,bottom:topBottom+.08,top:height-.08,anchor:'top-left'});

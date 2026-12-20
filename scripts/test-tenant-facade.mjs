@@ -168,6 +168,22 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
   assert.ok(t.end<=main.start||main.end<=t.start,
    'multiple upper-floor signs must not overlap the main building logo');
  }
+ const broad=[[0,0],[60,0],[60,30],[0,30]];
+ const wideStores=[{key:owner,brand:{id:'mall'}},
+  {key:'node/top',brand:{id:'top'},level:'3'},
+  {key:'node/lower',brand:{id:'lower'},level:'0'}];
+ const layoutFor=ratio=>buildingLogoSignLayout(wideStores,owner,{'building:levels':'4'},16,null,broad,[],null,null,null,ratio);
+ const compact=layoutFor(1),wide=layoutFor(8);
+ for(const rect of wide.get('node/top')){
+  const old=compact.get('node/top').find(r=>r.wallIndex===rect.wallIndex);
+  const lower=wide.get('node/lower').find(r=>r.wallIndex===rect.wallIndex);
+  const main=wide.get(owner).find(r=>r.wallIndex===rect.wallIndex);
+  assert.deepEqual([rect.start,rect.end],[lower.start,lower.end]);
+  assert.ok(Math.abs((rect.end-rect.start)-(old.end-old.start))<1e-8,'reflow preserves window width');
+  assert.ok(rect.end<=main.start||main.end<=rect.start,'owner and tenant are disjoint');
+  assert.ok(rect.end<=old.end+1e-8,'positive winding moves right, never left');
+ }
+ assert.ok(wide.get('node/top').some(rect=>rect.end<compact.get('node/top').find(r=>r.wallIndex===rect.wallIndex).end-1e-8),'wide owner moves the whole column');
   console.log('Building logo and tenant sign inlay layout PASS');
 }
 

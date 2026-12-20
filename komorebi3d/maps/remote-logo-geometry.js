@@ -134,13 +134,13 @@ export function refreshRemoteLogoBuilding(world,id,ids,createMeshGeometry){
  const isBackdrop=face=>face.ownerKey===id&&face.positions?.length===0&&face.roofPositions?.length>0;
  const wasBranded=(world.texturedFaces||[]).some(isBackdrop);
  const nowBranded=shell.texturedFaces.some(isBackdrop);
- if(nowBranded&&!wasBranded){
-  // Previously downloaded tenants might be full-floor legacy facades.
-  // Once the building's own logo is available, regenerate each as a small
-  // sign rather than retaining its old overlay against the new wall shell.
+ if(nowBranded&&(!wasBranded||[...incoming.values()].some(part=>part.texturedFaces.some(face=>face.tenantKey===id)))){
+  // Owner metadata can move the entire aligned tenant column. Rebuild all
+  // ready overlays for this building when its own image becomes available
+  // or is replaced, so their cuts agree with the freshly generated shell.
   for(const candidate of accepted){
    const part=overlay(candidate,covered,accepted);
-   if(valid(part,candidate))incoming.set(candidate,part);
+   incoming.set(candidate,part);
   }
  }
  const nextGeometry=new Map();
