@@ -390,6 +390,20 @@
         "background": "auto",
         "reversed": false
       }
+    },
+    "プラーレ松戸": {
+      "domain": "plare-shopping.com",
+      "match": [
+        "name"
+      ],
+      "horizontal": {
+        "background": "auto",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
     }
   },
   "stores": {
