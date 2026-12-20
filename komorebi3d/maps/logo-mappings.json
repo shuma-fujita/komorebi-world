@@ -420,6 +420,17 @@
     },
     "way/72570793": {
       "hidden": true
+    },
+    "way/41895809": {
+      "domain": "kitemite.co.jp",
+      "horizontal": {
+        "background": "auto",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
     }
   },
   "tags": {
