@@ -9,8 +9,12 @@ import {buildTenantLayout} from '../objects/buildings/tenant-layout.js';
 import {collectBuildingTenants} from '../objects/buildings/store-matching.js?v=way-owner-20261219';
 export const worldPreview=Object.freeze({placeObjectPoint,DEFAULT_STOREY_HEIGHT_M,estimateBuildingHeight,validBuildingHeight,buildMap,createMapCoordinates,refreshRemoteLogoBuilding,subscribeLogoRegistryEntries,buildTenantLayout});
 export function getBuildingOccupants(world,feature){
- if(!world?.sourceMap?.elements||!world.coordinates?.xy||!feature?.bounds||!world.ready)throw Error('地図データ未準備');
+ const checks={sourceMap:Boolean(world?.sourceMap?.elements),coordinates:typeof world?.coordinates?.xy==='function',building:Array.isArray(feature?.bounds),ready:Boolean(world?.ready)};
+ const fail=(message,cause)=>Object.assign(new Error(message),{floorDiagnostic:{operation:'getBuildingOccupants',checks,cause}});
+ const missing=Object.keys(checks).filter(key=>!checks[key]);
+ if(missing.length)throw fail('地図データ未準備',missing.map(key=>({sourceMap:'world.sourceMap.elements',coordinates:'world.coordinates.xy',building:'feature.bounds',ready:'world.ready'}[key])+' = unavailable').join(', '));
  const current=world.mapFeatures.find(f=>f.type==='building'&&f.osmType===feature.osmType&&String(f.osmId)===String(feature.osmId));
- if(!current)throw Error('建物が地図にありません');
- return collectBuildingTenants(world.sourceMap.elements,world.coordinates.xy,Math.max(1000,...current.bounds.map(Math.abs))+30).get(current.osmId)||[];
+ if(!current){checks.building=false;throw fail('建物が地図にありません','mapFeatures: building not found');}
+ try{return collectBuildingTenants(world.sourceMap.elements,world.coordinates.xy,Math.max(1000,...current.bounds.map(Math.abs))+30).get(current.osmId)||[];}
+ catch(error){throw fail('店舗情報取得失敗',String(error?.message||error));}
 }
