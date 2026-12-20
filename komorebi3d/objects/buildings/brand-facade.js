@@ -75,7 +75,7 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
   if(Math.abs(winding)<.01)return false;
   const surface={texture,ownerKey,bottom,top,backgroundColor,backgroundUV,backgroundSample:'corners',
    logoAspectRatio:ratio,positions:[],uvs:[],backgroundPositions:[],colorBands:[],
-   ...(signRectangles.every(r=>r.anchor==='top-left')?{logoAnchor:'top-left'}:{})};
+   ...(signRectangles.every(r=>r.anchor==='left-center')?{logoAnchor:'left-center'}:{})};
   const panel=(a,b,c,d)=>surface.backgroundPositions.push(...a,...b,...c,...a,...c,...d);
   for(const r of signRectangles){
    const p=polygon[r.wallIndex],q=polygon[(r.wallIndex+1)%polygon.length];
@@ -104,10 +104,10 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
     left+=thickness;right-=thickness;lower+=thickness;upper-=thickness;
    }
    const iw=Math.min((right-left)*.9,(upper-lower)*.88*ratio),ih=iw/ratio,middle=(left+right)/2;
-   const anchored=r.anchor==='top-left';
+   const anchored=r.anchor==='left-center';
    const imageLeft=anchored?(winding>0?right-iw:left):middle-iw/2;
    const imageRight=imageLeft+iw;
-   const y1=anchored?upper:(lower+upper+ih)/2,y0=y1-ih;
+   const y1=(lower+upper+ih)/2,y0=y1-ih;
    panel(pos(left,lower),pos(imageLeft,lower),pos(imageLeft,upper),pos(left,upper));
    panel(pos(imageRight,lower),pos(right,lower),pos(right,upper),pos(imageRight,upper));
    panel(pos(imageLeft,lower),pos(imageRight,lower),pos(imageRight,y0),pos(imageLeft,y0));

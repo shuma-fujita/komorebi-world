@@ -182,7 +182,7 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
   const width=Math.min(previousWidth,(right-firstLeft-(maxTenants-1)*gap)/maxTenants);
   if(buildingLogoWalls.has(i)&&signRight>signLeft)for(const s of own){
    const [start,end]=orient(signLeft,signRight);
-   put(s.key,{wallIndex:i,start,end,bottom:topBottom+.08,top:height-.08,anchor:'top-left'});
+   put(s.key,{wallIndex:i,start,end,bottom:topBottom+.08,top:height-.08,anchor:'left-center'});
   }
   if(!mainWalls.has(i))continue;
   for(const [floor,tenants] of floors){

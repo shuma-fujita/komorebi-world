@@ -346,7 +346,7 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  assert.deepEqual(indices(normal,'node/shop'),[1,4]);
  assert.deepEqual(indices(rotated,'way/building'),indices(normal,'way/building'));
  assert.deepEqual(indices(rotated,'node/shop'),indices(normal,'node/shop'));
- // On different-width walls the image is top-left aligned; only a
+ // On different-width walls the image is left-center aligned; only a
  // wall that cannot fit the full-height logo may reduce its size.
  const wideOutline=[[0,0],[60,0],[60,9],[0,9]];
  const signs=buildingLogoSignLayout(stores.slice(0,1),'way/building',{'building:levels':'4'},12,null,wideOutline,[]);
@@ -358,7 +358,7 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  const heights=rectangles.map((r,i)=>{
   const pts=positions.slice(i*18,(i+1)*18);
   const ys=pts.filter((_,j)=>j%3===1);
-  assert.ok(Math.abs(Math.max(...ys)-r.top)<1e-7,'image is top aligned');
+  assert.ok(Math.abs((Math.max(...ys)+Math.min(...ys))/2-(r.top+r.bottom)/2)<1e-7,'image is vertically centered');
   const a=wideOutline[r.wallIndex],b=wideOutline[(r.wallIndex+1)%wideOutline.length];
   const len=Math.hypot(b[0]-a[0],b[1]-a[1]);
   const us=Array.from({length:6},(_,j)=>((pts[j*3]-a[0])*(b[0]-a[0])+(pts[j*3+2]-a[1])*(b[1]-a[1]))/len);
@@ -372,13 +372,15 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
 
 {
  const {fitFacadeLogoImage}=await import('../komorebi3d/maps/map-facade-textures.js');
- assert.deepEqual(fitFacadeLogoImage(512,512,640,100,6.4,0,'top-left'),{x:0,y:0,width:512,height:512});
+ assert.deepEqual(fitFacadeLogoImage(512,512,640,100,6.4,0,'left-center'),{x:0,y:0,width:512,height:512});
  const centered=fitFacadeLogoImage(512,512,640,100,6.4,.2);
  assert.ok(centered.x>100&&centered.y>100,'tenant padding stays centered');
- const owner=fitFacadeLogoImage(512,512,400,100,6.4,0,'top-left');
- assert.equal(owner.x,0);assert.equal(owner.y,0);
+ const owner=fitFacadeLogoImage(512,512,400,100,6.4,0,'left-center');
+ const wideOwner=fitFacadeLogoImage(512,512,800,100,6.4,0,'left-center');
+ assert.equal(wideOwner.x,0);assert.ok(wideOwner.y>0);assert.ok(Math.abs(wideOwner.y*2+wideOwner.height-512)<1e-8);
+ assert.equal(owner.x,0);assert.ok(Math.abs(owner.y-(512-owner.height)/2)<1e-8);
  assert.ok(Math.abs(owner.width/owner.height*6.4-4)<1e-8,'owner crop preserves aspect');
  const output=[];
- assert.equal(paintImageFacade(()=>{},mesh,polygon,{bottom:0,top:12,texture:'test',backgroundColor:0xffffff,texturedFaces:output,signRectangles:[{wallIndex:0,start:.1,end:.5,bottom:9,top:11.9,anchor:'top-left'}]}),true);
- assert.equal(output[0].logoAnchor,'top-left');
+ assert.equal(paintImageFacade(()=>{},mesh,polygon,{bottom:0,top:12,texture:'test',backgroundColor:0xffffff,texturedFaces:output,signRectangles:[{wallIndex:0,start:.1,end:.5,bottom:9,top:11.9,anchor:'left-center'}]}),true);
+ assert.equal(output[0].logoAnchor,'left-center');
 }

@@ -60,7 +60,7 @@ export const hasLocalFacadePng=brandId=>Boolean(TEXTURE_URLS[brandId]);
   const maxWidth=canvasWidth*(1-2*padding),maxHeight=canvasHeight*(1-2*padding);
   const uvRatio=(sourceWidth/sourceHeight)/facadeAspect;
   const width=Math.min(maxWidth,maxHeight*uvRatio),height=width/uvRatio;
-  return {x:anchor==='top-left'?0:(canvasWidth-width)/2,y:anchor==='top-left'?0:(canvasHeight-height)/2,width,height};
+  return {x:anchor==='left-center'?0:(canvasWidth-width)/2,y:(canvasHeight-height)/2,width,height};
  }
  export function prepareFacadeImageMetadata(){
   if(typeof Image==='undefined')return Promise.resolve(imageAspectRatios.size);
@@ -192,7 +192,7 @@ export function createMapFacadeTextureLayer(renderer,{workQueue=null}={}){
  // PNG-free Commons brands use the same texture path with no network-dependent placeholder file.
  // Every brand owns its texture; all geometry and camera operations remain
  // identical across the fixed WebGL1/Three.js rendering backends.
- const resourceKey=(name,anchor)=>anchor==='top-left'?name+'|top-left':name;
+ const resourceKey=(name,anchor)=>anchor==='left-center'?name+'|left-center':name;
  const faceResourceKey=face=>resourceKey(face.texture,face.logoAnchor);
  const ensureResource=(name,url,anchor='center')=>{
   const key=resourceKey(name,anchor);
@@ -318,7 +318,7 @@ export function createMapFacadeTextureLayer(renderer,{workQueue=null}={}){
     // The visible alpha bounds may have a DIFFERENT aspect from the full file.
     // Preserve that visible aspect too, even when padding/cropping is applied.
     const corners=await runImageWork(()=>measureStartup("logo:background:"+backend,name,()=>inspectCommonsCorners(remote)));
-    const padding=anchor!=='top-left'&&geometryMatchesCommons&&corners.transparent!==false ? .2 : 0;
+    const padding=anchor!=='left-center'&&geometryMatchesCommons&&corners.transparent!==false ? .2 : 0;
     const fitted=fitFacadeLogoImage(width,height,sw,sh,actualAspect,padding,anchor);
     if(!fitted)throw Error('Invalid logo or facade aspect ratio');
     const signOverride=wikidataId?WIKIDATA_SIGN_OVERRIDES[wikidataId]:null;
