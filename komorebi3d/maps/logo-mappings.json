@@ -433,6 +433,20 @@
         "background": "auto",
         "reversed": false
       }
+    },
+    "保険の窓口": {
+      "domain": "hokennomadoguchi.com",
+      "match": [
+        "name"
+      ],
+      "horizontal": {
+        "background": "auto",
+        "reversed": true
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
     }
   },
   "stores": {
