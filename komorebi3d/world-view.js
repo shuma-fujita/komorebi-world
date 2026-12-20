@@ -16,6 +16,7 @@ import {createForestScene} from './forest-scene.js';
 import {createMapGeometrySession,reusableBuilding,publishSharedBatch,shareLiveBuilding} from './maps/map-geometry-session.js';
 import {createMapCoordinates} from './maps/map-coordinates.js?v=wgs84-grid-20261210';
 import {mapObjectRenderPose,mapCameraRenderPose} from './maps/map-render-pose.js';
+import {syncSavedDrafts,observeSavedDrafts} from './maps/saved-draft-overlay.js';
 import {updateMapElement} from './maps/map-building-update.js';
 import {getBuildingOccupants,getBuildingFacadeDecision} from './maps/editor-world-access.js';
 import {selectMapBuilding} from './maps/map-building-selection.js';
@@ -106,6 +107,8 @@ function releaseRemovedGeometry(){
 const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,getFocus:()=>poseState,createMeshGeometry,status,onSwap:(world,key)=>shareLiveBuilding(session,world,key)});
 
 
+ let draftDirty=false;
+ const stopDraftObserver=observeSavedDrafts(()=>{if(world?.ready&&!busy)syncSavedDrafts(world,world.mapSource,createMeshGeometry,logos);else draftDirty=true;});
  function release(){
   physical?.dispose();physical=null;
   detachMap?.();detachMap=null;detach?.();detach=null;facades?.dispose();facades=null;renderer?.dispose();renderer=null;uploadedCandidates.clear();world=null;forest=null;ready=false;lastRenderPose=null;lastChartCamera=null;lastFocus=null;
@@ -132,13 +135,14 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
    // Visibility overrides must be resolved before any local or remote logo geometry.
    await prepareLogoVisibility();check();
    world={tenantFacades:normalizeTenantFacades(tenantFacades),mapSource:source,sourceMap:map,coordinates:createMapCoordinates(map.tile),tileId,transportIndices:new Map(),ready:false,meshes:[],texturedFaces:[],buildingSlices:new Map(),liveMeshes:new Map(),genericReady:new Map(),genericPending:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},mapFeatures:[],labels:[]};
+   syncSavedDrafts(world,source,createMeshGeometry,logos);draftDirty=false;
    const occluder=skyOccluderFor(world.coordinates);renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);
    detachMap=session.attach(world);
    const steps=createMapBuildSteps(map,{tenantFacades:world.tenantFacades,halfSize:1000,priorityX:poseState.x,priorityZ:poseState.z,timeBatched:true,splitPreparation:true,independentPlainBuildings:true,independentTransport:true,independentSurfaces:true,plainBuildingReuse:(key,input)=>reusableBuilding(session,world,key,input)});
    let control,started=performance.now();
    for(;;){
     check();const result=steps.next(control);control=undefined;
-    if(result.done){world.ready=true;world.mapFeatures=result.value.mapFeatures;world.labels=result.value.labels;status('地図生成完了: '+result.value.counts.buildings+' 建物');return result.value.counts;}
+    if(result.done){world.ready=true;world.mapFeatures=result.value.mapFeatures;world.labels=result.value.labels;if(draftDirty){syncSavedDrafts(world,source,createMeshGeometry,logos);draftDirty=false;}status('地図生成完了: '+result.value.counts.buildings+' 建物');return result.value.counts;}
     const step=result.value;
     if(step.type==='batch'){
      publishSharedBatch(session,world,step.batch,mesh=>createMeshGeometry({id:'world:'+ ++geometrySerial,positions:mesh.positions,normals:mesh.normals,colors:mesh.colors,side:mesh.side,backOpacity:mesh.backOpacity}));
@@ -204,5 +208,5 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   return {applied,pending,faces,failed:[...new Set([...ids,...applied,...pending])].filter(id=>facades?.genericFailure(id))};
  }
  function preloadLogo(id){return !disposed&&ready&&logos.preload(id);}
- return {load,render,environment,preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState,getBuildingOccupants:feature=>getBuildingOccupants(world,feature),getBuildingFacadeDecision:feature=>getBuildingFacadeDecision(world,feature),getTenantFacades:()=>world?.tenantFacades??'off',updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
+ return {load,render,environment,preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState,getBuildingOccupants:feature=>getBuildingOccupants(world,feature).filter(t=>Number(t.id)>=0),getBuildingFacadeDecision:feature=>getBuildingFacadeDecision(world,feature),getTenantFacades:()=>world?.tenantFacades??'off',updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;stopDraftObserver();controller?.abort();logos.dispose();if(!busy)release();}};
 }
