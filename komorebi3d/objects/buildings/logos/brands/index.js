@@ -16,8 +16,6 @@ import {daikokuya} from './daikokuya.js?v=doutor-daikokuya-v1-20261124';
 import {paintDaikokuyaFacade} from './daikokuya-sign.js?v=roof-facade-color-20261206';
 import {mosBurger} from './mos-burger.js?v=mos-burger-v1-20261125';
 import {paintMosBurgerFacade} from './mos-burger-sign.js?v=roof-facade-color-20261206';
-import {matsumotoKiyoshi} from './matsumoto-kiyoshi.js?v=matsumoto-kiyoshi-v1-20261127';
-import {paintMatsumotoKiyoshiFacade} from './matsumoto-kiyoshi-sign.js?v=roof-facade-color-20261206';
 export const LOGO_BRANDS=Object.freeze([
  {brand:kaikatsu,paint:paintKaikatsuFacade},
  {brand:bamiyan,paint:paintBamiyanFacade},
@@ -26,6 +24,5 @@ export const LOGO_BRANDS=Object.freeze([
  {brand:doutor,paint:paintDoutorFacade},
  {brand:daikokuya,paint:paintDaikokuyaFacade},
  {brand:welcia,paint:paintWelciaFacade},
- {brand:mosBurger,paint:paintMosBurgerFacade},
- {brand:matsumotoKiyoshi,paint:paintMatsumotoKiyoshiFacade}
+ {brand:mosBurger,paint:paintMosBurgerFacade}
 ]);

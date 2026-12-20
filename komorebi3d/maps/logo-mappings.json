@@ -456,6 +456,13 @@
         "background": "auto",
         "reversed": false
       }
+    },
+    "マツモトキヨシ": {
+      "domain": "matsukiyococokara.com",
+      "match": [
+        "brand",
+        "name"
+      ]
     }
   },
   "stores": {
