@@ -172,39 +172,29 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
   // height budget. Reserve horizontal space only for upper-floor tenants.
   const margin=Math.min(.25,wallLength*.035),signLeft=margin/wallLength;
   let signRight=1-signLeft;
+  const left=.035,right=.965,gap=.016;
+  const maxTenants=Math.max(1,...[...floors.values()].map(row=>row.length));
+  const nominalHalf=Math.min((right-left-gap)/2,2.4/wallLength,.14);
+  const firstLeft=.5-nominalHalf;
+  // One building-wide column grid per facade; keep the original single-sign
+  // left edge and shrink only if the largest row cannot fit to its right.
+  const width=Math.min(2*nominalHalf,(right-firstLeft-(maxTenants-1)*gap)/maxTenants);
   const upperRows=mainWalls.has(i)?[...floors].filter(([floor])=>floor>=count-2):[];
-  if(upperRows.length){
-   const maxTenants=Math.max(...upperRows.map(([,tenants])=>tenants.length));
-   // Keep a single centered tenant unchanged when possible. For several
-   // tenants retain a usable right-hand strip on every affected floor.
-   const singleStart=.5-Math.min((.93-.016)/2,2.4/wallLength,.14);
-   const minTenantStrip=Math.min(wallLength*.65,Math.max(wallLength*.4,maxTenants*.8));
-   signRight=Math.min(signRight,maxTenants===1?singleStart-.01:1-signLeft-minTenantStrip/wallLength);
-  }
+  if(upperRows.length)signRight=Math.min(signRight,firstLeft-.01);
   if(buildingLogoWalls.has(i)&&signRight>signLeft)for(const s of own){
    const [start,end]=orient(signLeft,signRight);
    put(s.key,{wallIndex:i,start,end,bottom:topBottom+.08,top:height-.08,anchor:'top-left'});
   }
-  // Tenants occupy only the broad representative frontages.
   if(!mainWalls.has(i))continue;
   for(const [floor,tenants] of floors){
-   // All floors use the same initial slots. Do not reserve the left part
-   // simply because this floor is within the building logo's two-floor span.
-   const left=.035,right=.965,regularSlot=(right-left)/tenants.length;
-   const firstCenter=left+regularSlot/2;
-   const regularHalf=Math.min((regularSlot-.016)/2,2.4/wallLength,.14);
-   // If several top-floor signs would physically intersect the building
-   // logo, use the remaining width only then; never suppress a tenant.
-   const from=buildingLogoWalls.has(i)&&floor>=count-2&&firstCenter-regularHalf<signRight+.01-1e-9?Math.max(left,signRight+.01):left;
-   const slot=(right-from)/tenants.length;
    for(let n=0;n<tenants.length;n++){
-    const center=from+(n+.5)*slot,half=Math.min((slot-.016)/2,2.4/wallLength,.14);
+    const half=width/2,center=firstLeft+half+n*(width+gap);
     if(half<=0)continue;
     const [start,end]=orient(center-half,center+half);
     const panelHeight=Math.min(step*.65,2.1),middle=(floor+.5)*step;
     if(end<=start||(end-start)*wallLength<.12||panelHeight<.12)continue;
     put(tenants[n].key,{wallIndex:i,start,end,bottom:middle-panelHeight/2,
-     top:middle+panelHeight/2});
+     top:middle+panelHeight/2,frame:true});
    }
   }
  }

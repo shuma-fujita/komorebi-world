@@ -86,16 +86,31 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
    if(width<.12||height<.12)continue;
    const pos=(u,y)=>[p[0]+dx*u/length+Math.sign(winding)*dz/length*WALL_IMAGE_OFFSET_M,y,
     p[1]+dz*u/length-Math.sign(winding)*dx/length*WALL_IMAGE_OFFSET_M];
-   const left=length*r.start,right=length*r.end;
-   const iw=Math.min(width*.9,height*.88*ratio),ih=iw/ratio,middle=(left+right)/2;
+   let left=length*r.start,right=length*r.end;
+   let lower=r.bottom,upper=r.top;
+   if(r.frame){
+    const thickness=Math.min(.05,width*.08,height*.08);
+    let band=surface.colorBands.find(item=>item.color===0x808080);
+    if(!band){band={color:0x808080,positions:[]};surface.colorBands.push(band);}
+    const strip=(u0,u1,y0,y1)=>{
+     const a=pos(u0,y0),b=pos(u1,y0),c=pos(u1,y1),d=pos(u0,y1);
+     band.positions.push(...a,...b,...c,...a,...c,...d);
+    };
+    strip(left,right,lower,lower+thickness);
+    strip(left,right,upper-thickness,upper);
+    strip(left,left+thickness,lower+thickness,upper-thickness);
+    strip(right-thickness,right,lower+thickness,upper-thickness);
+    left+=thickness;right-=thickness;lower+=thickness;upper-=thickness;
+   }
+   const iw=Math.min((right-left)*.9,(upper-lower)*.88*ratio),ih=iw/ratio,middle=(left+right)/2;
    const anchored=r.anchor==='top-left';
    const imageLeft=anchored?(winding>0?right-iw:left):middle-iw/2;
    const imageRight=imageLeft+iw;
-   const y1=anchored?r.top:(r.bottom+r.top+ih)/2,y0=y1-ih;
-   panel(pos(left,r.bottom),pos(imageLeft,r.bottom),pos(imageLeft,r.top),pos(left,r.top));
-   panel(pos(imageRight,r.bottom),pos(right,r.bottom),pos(right,r.top),pos(imageRight,r.top));
-   panel(pos(imageLeft,r.bottom),pos(imageRight,r.bottom),pos(imageRight,y0),pos(imageLeft,y0));
-   panel(pos(imageLeft,y1),pos(imageRight,y1),pos(imageRight,r.top),pos(imageLeft,r.top));
+   const y1=anchored?upper:(lower+upper+ih)/2,y0=y1-ih;
+   panel(pos(left,lower),pos(imageLeft,lower),pos(imageLeft,upper),pos(left,upper));
+   panel(pos(imageRight,lower),pos(right,lower),pos(right,upper),pos(imageRight,upper));
+   panel(pos(imageLeft,lower),pos(imageRight,lower),pos(imageRight,y0),pos(imageLeft,y0));
+   panel(pos(imageLeft,y1),pos(imageRight,y1),pos(imageRight,upper),pos(imageLeft,upper));
    const corners=[pos(imageLeft,y0),pos(imageRight,y0),pos(imageRight,y1),pos(imageLeft,y1)];
    const uv=winding>0?[[1,0],[0,0],[0,1],[1,1]]:[[0,0],[1,0],[1,1],[0,1]];
    texturedQuad(surface,...corners,...uv);

@@ -137,6 +137,19 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
   [sameRow.get('node/upper')[0].start,sameRow.get('node/upper')[0].end],
   [sameRow.get('node/lower')[0].start,sameRow.get('node/lower')[0].end],
   'a building logo does not shift an otherwise identical tenant row');
+ const mixedRows=buildingLogoSignLayout([
+  {key:owner,brand:{id:'mall'}},
+  {key:'node/upper',brand:{id:'upper'},level:'3'},
+  ...['a','b','c'].map(key=>({key:'node/'+key,brand:{id:key},level:'0'}))
+ ],owner,{'building:levels':'4'},12,null,polygon,[0]);
+ for(const upper of mixedRows.get('node/upper')){
+  const row=['a','b','c'].map(key=>mixedRows.get('node/'+key).find(r=>r.wallIndex===upper.wallIndex));
+  assert.deepEqual([row[0].start,row[0].end],[upper.start,upper.end]);
+  assert.ok(row.every(r=>r.frame));
+  assert.ok(row[0].start>=row[1].end&&row[1].start>=row[2].end,'exterior rightward slots are disjoint');
+  assert.ok(Math.abs(row[0].start-row[1].end-(row[1].start-row[2].end))<1e-8);
+ }
+ assert.ok(signs[0].colorBands.some(b=>b.color===0x808080&&b.positions.length===72),'four disjoint frame strips');
  const narrow=[[0,0],[10,0],[10,10],[0,10]];
  const narrowLayout=buildingLogoSignLayout([
   {key:owner,brand:{id:'mall'}},
