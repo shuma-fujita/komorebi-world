@@ -18,7 +18,7 @@ export function logoMappingKey(item,scope){
  const name=typeof tags.name==='string'?tags.name:'';
  const permitted=s=>s.trim()&&!['__proto__','prototype','constructor'].includes(s);
  if(scope==='brand')return permitted(brand)?brand:null;
- if(scope==='name')return !brand.trim()&&permitted(name)?name:null;
+ if(scope==='name')return permitted(name)?name:null;
  return null;
 }
 const isPlain=value=>Boolean(value)&&typeof value==='object'&&!Array.isArray(value)&&Object.getPrototypeOf(value)===Object.prototype;
@@ -183,7 +183,7 @@ export function resolveLogoMappingEntry(data,item){
  }
  return best===null?null:data.tags[best];
 }
-// Store override > exact brand > exact name (brand absent) > exact tag.
+// Store override > exact brand > exact name > exact tag.
 export function resolveLogoMapping(data,item){
  return resolveLogoMappingEntry(data,item)?.domain??'';
 }
