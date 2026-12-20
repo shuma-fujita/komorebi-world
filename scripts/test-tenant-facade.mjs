@@ -104,7 +104,7 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  assert.equal(layout.get('node/1').length,2,'tenant signs on both broad representative facades');
  assert.equal(layout.get('node/2').length,2,'all tenants share their floor on both main facades');
  const main=layout.get(owner)[0],tenant=layout.get('node/1')[0];
- assert.equal(main.bottom,6.08,'building logo spans top two actual floors');
+ assert.ok(main.bottom>=9&&main.top<=12&&main.top>main.bottom,'building logo stays within the top actual floor');
  assert.ok(tenant.top<=6&&tenant.bottom>=3,'tenant stays on its recorded floor');
  assert.ok(layout.get('node/3')[0].bottom>=0);
  const upper=buildingLogoSignLayout([...stores.slice(0,2),{key:'node/top',brand:{id:'upper'},level:'3'}],owner,{'building:levels':'4'},12,null,polygon,[0]);

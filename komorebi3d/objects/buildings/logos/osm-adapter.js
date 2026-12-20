@@ -148,7 +148,7 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
  const explicit=Number(tags['building:levels']);
  const count=Number.isSafeInteger(explicit)&&explicit>0?explicit:
   Number.isSafeInteger(inferredLevels)&&inferredLevels>0?inferredLevels:Math.max(1,Math.ceil(height/3));
- const step=height/count,topBottom=Math.max(0,height-Math.min(2,count)*step);
+ const step=height/count,topBottom=Math.max(0,height-step);
  const winding=polygon.reduce((sum,p,i)=>{const q=polygon[(i+1)%polygon.length];return sum+p[0]*q[1]-q[0]*p[1];},0);
  const signs=new Map(),ownKeys=new Set(own.map(s=>s.key));
  const {building:buildingLogoWalls,tenants:mainWalls}=buildingSignWallPlan(polygon,blockedWalls,facadeAssessment);
@@ -168,7 +168,7 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
   const wallLength=Math.hypot(q[0]-p[0],q[1]-p[1]);
   if(wallLength<.6)continue;
   const orient=(start,end)=>winding>0?[1-end,1-start]:[start,end];
-  // Fixed physical left margin, with the upper two floors as the image
+  // Fixed physical left margin, with the top floor as the image
   // height budget. Reserve horizontal space only for upper-floor tenants.
   const margin=Math.min(.25,wallLength*.035),signLeft=margin/wallLength;
   let signRight=1-signLeft;
@@ -179,7 +179,7 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
   // One building-wide column grid per facade; keep the original single-sign
   // left edge and shrink only if the largest row cannot fit to its right.
   const width=Math.min(2*nominalHalf,(right-firstLeft-(maxTenants-1)*gap)/maxTenants);
-  const upperRows=mainWalls.has(i)?[...floors].filter(([floor])=>floor>=count-2):[];
+  const upperRows=mainWalls.has(i)?[...floors].filter(([floor])=>floor===count-1):[];
   if(upperRows.length)signRight=Math.min(signRight,firstLeft-.01);
   if(buildingLogoWalls.has(i)&&signRight>signLeft)for(const s of own){
    const [start,end]=orient(signLeft,signRight);
