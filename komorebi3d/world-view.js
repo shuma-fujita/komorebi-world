@@ -17,7 +17,7 @@ import {createMapGeometrySession,reusableBuilding,publishSharedBatch,shareLiveBu
 import {createMapCoordinates} from './maps/map-coordinates.js?v=wgs84-grid-20261210';
 import {mapObjectRenderPose,mapCameraRenderPose} from './maps/map-render-pose.js';
 import {updateMapElement} from './maps/map-building-update.js';
-import {getBuildingOccupants} from './maps/editor-world-access.js';
+import {getBuildingOccupants,getBuildingFacadeDecision} from './maps/editor-world-access.js';
 import {selectMapBuilding} from './maps/map-building-selection.js';
 const sessions=new WeakMap();
 let geometrySerial=0;
@@ -204,5 +204,5 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   return {applied,pending,faces,failed:[...new Set([...ids,...applied,...pending])].filter(id=>facades?.genericFailure(id))};
  }
  function preloadLogo(id){return !disposed&&ready&&logos.preload(id);}
- return {load,render,environment,preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState,getBuildingOccupants:feature=>getBuildingOccupants(world,feature),getTenantFacades:()=>world?.tenantFacades??'off',updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
+ return {load,render,environment,preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState,getBuildingOccupants:feature=>getBuildingOccupants(world,feature),getBuildingFacadeDecision:feature=>getBuildingFacadeDecision(world,feature),getTenantFacades:()=>world?.tenantFacades??'off',updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;controller?.abort();logos.dispose();if(!busy)release();}};
 }
