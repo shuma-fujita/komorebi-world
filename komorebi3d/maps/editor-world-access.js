@@ -1,7 +1,7 @@
 // Shared editing capabilities; consumers receive the running World's module identity.
 import {placeObjectPoint} from './object-placement.js';
 import {DEFAULT_STOREY_HEIGHT_M,estimateBuildingHeight,validBuildingHeight} from './building-height.js?v=storey-height-20261206';
-import {buildMap} from './map-builder.js?v=production-share-3';
+import {buildMap,getEditorFacadeDecision} from './map-builder.js?v=production-share-3';
 import {createMapCoordinates} from './map-coordinates.js?v=wgs84-grid-20261210';
 import {refreshRemoteLogoBuilding} from './remote-logo-geometry.js';
 import {subscribeLogoRegistryEntries} from './logo-registry-source.js?v=emission-settings-20261208';
@@ -19,3 +19,5 @@ export function getBuildingOccupants(world,feature){
  try{return collectBuildingTenants(world.sourceMap.elements,world.coordinates.xy,Math.max(1000,...current.bounds.map(Math.abs))+30).get(current.osmId)||[];}
  catch(error){throw fail('店舗情報取得失敗',String(error?.message||error));}
 }
+
+export function getBuildingFacadeDecision(world,feature){return getEditorFacadeDecision(world?.sourceMap,feature);}

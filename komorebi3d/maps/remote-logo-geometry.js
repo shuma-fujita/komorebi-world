@@ -10,7 +10,7 @@ const projected=(e,origin)=>origin.xy(e);
 const inBounds=(x,z,b,m=0)=>x>=b[0]-m&&x<=b[1]+m&&z>=b[2]-m&&z<=b[3]+m;
 function localContext(map,raw,origin){
  const coords=(raw.geometry||[]).map(p=>projected(p,origin));
- if(!coords.length)return {tile:map.tile,elements:[raw]};
+ if(!coords.length)return {tile:map.tile,editorFacadeDecision:map.editorFacadeDecision,elements:[raw]};
  const xs=coords.map(p=>p[0]),zs=coords.map(p=>p[1]);
  const bounds=[Math.min(...xs),Math.max(...xs),Math.min(...zs),Math.max(...zs)];
  const elements=[raw];
@@ -29,7 +29,7 @@ function localContext(map,raw,origin){
    }))elements.push(e);
   }
  }
- return {tile:map.tile,elements};
+ return {tile:map.tile,editorFacadeDecision:map.editorFacadeDecision,elements};
 }
 // Generic local building regeneration; also used by the remote facade path.
 export function rebuildOne(map,building,origin,enabledGenericLogos=null,remoteLogoOnly=null,coveredRegistryDomains=null,wallShellReadyLogos=null,sharedContext=null,swapPreparation=null,tenantFacades=false){

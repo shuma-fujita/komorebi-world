@@ -161,6 +161,35 @@ function roadStyle(highway){
  const width=pedestrian?(highway==='pedestrian'?6:2.2):['primary','secondary','tertiary','trunk'].includes(highway)?10:['service','residential','unclassified'].includes(highway)?5.5:3.2;
  return {pedestrian,width,highway};
 }
+// Shared wall decision; editor requests it only on opening a building.
+function resolveFacadeDecision(p,roadSegments,nearbyBuildings){
+ const blockedWalls=blockedBuildingWalls(p,nearbyBuildings);
+ const groundFacadeBlocked=groundFacadeBlockedWalls(p,blockedWalls,CONVENIENCE_DOOR_WIDTH_M);
+ const facadeAssessment=assessFacadeWalls(p,roadSegments,nearbyBuildings,blockedWalls);
+ const frontEdge=selectEntranceWall(p,roadSegments,nearbyBuildings,CONVENIENCE_DOOR_WIDTH_M,blockedWalls,facadeAssessment);
+ const logoWallIndices=selectLogoWalls(p,roadSegments,nearbyBuildings,blockedWalls,facadeAssessment);
+ return {blockedWalls,groundFacadeBlocked,facadeAssessment,frontEdge,logoWallIndices};
+}
+export function getEditorFacadeDecision(map,feature){
+ if(!map?.elements||!feature?.points?.length)return null;
+ const p=feature.points,{xy}=createMapCoordinates(map.tile);
+ const xs=p.map(q=>q[0]),zs=p.map(q=>q[1]),minX=Math.floor((Math.min(...xs)-35)/50),maxX=Math.floor((Math.max(...xs)+35)/50),minZ=Math.floor((Math.min(...zs)-35)/50),maxZ=Math.floor((Math.max(...zs)+35)/50);
+ const roads=[],nearby=new Map();
+ for(const way of map.elements){
+  if(way.tags?.highway&&!['construction','proposed'].includes(way.tags.highway)){
+   const pts=(way.geometry||[]).map(xy),style=roadStyle(way.tags.highway);
+   for(let i=1;i<pts.length;i++)roads.push([pts[i-1],pts[i],style]);
+  }
+  if(way.id===feature.osmId||!way.tags?.building||way.tags.building==='no'||!Array.isArray(way.geometry)||way.geometry.length<4)continue;
+  const pts=way.geometry.map(xy);
+  if(Math.hypot(pts[0][0]-pts.at(-1)[0],pts[0][1]-pts.at(-1)[1])>.5)continue;
+  pts.pop();
+  const x=pts.map(q=>q[0]),z=pts.map(q=>q[1]);
+  if(Math.floor(Math.max(...x)/50)>=minX&&Math.floor(Math.min(...x)/50)<=maxX&&Math.floor(Math.max(...z)/50)>=minZ&&Math.floor(Math.min(...z)/50)<=maxZ)nearby.set(way.id,pts);
+ }
+ const d=resolveFacadeDecision(p,roads,[...nearby.values()]);
+ return {...d,ownerKey:feature.osmType+'/'+feature.osmId,blockedWalls:[...d.blockedWalls],groundFacadeBlocked:[...d.groundFacadeBlocked]};
+}
 // Convert verified OSM map data into renderer-independent meshes and roof labels.
 // Defaults preserve the original Matsudo 500m test snapshot.
 // One geometry implementation feeds both the legacy synchronous builder and
@@ -492,11 +521,10 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
      for(const other of buildingCells.get(cellKey(x,z))||[])
       if(other.id!==e.id)nearby.set(other.id,other.points);
    const nearbyBuildings=[...nearby.values()];
-   const blockedWalls=blockedBuildingWalls(p,nearbyBuildings);
-    const groundFacadeBlocked=groundFacadeBlockedWalls(p,blockedWalls,CONVENIENCE_DOOR_WIDTH_M);
-   const facadeAssessment=assessFacadeWalls(p,roadSegments,nearbyBuildings,blockedWalls);
-   const frontEdge=selectEntranceWall(p,roadSegments,nearbyBuildings,CONVENIENCE_DOOR_WIDTH_M,blockedWalls,facadeAssessment);
-   const logoWallIndices=selectLogoWalls(p,roadSegments,nearbyBuildings,blockedWalls,facadeAssessment);
+   const decision=map.editorFacadeDecision?.ownerKey===ownerKey?map.editorFacadeDecision:null;
+   const {blockedWalls,groundFacadeBlocked,facadeAssessment,frontEdge,logoWallIndices}=decision
+    ?{...decision,blockedWalls:new Set(decision.blockedWalls),groundFacadeBlocked:new Set(decision.groundFacadeBlocked)}
+    :resolveFacadeDecision(p,roadSegments,nearbyBuildings);
    // Shared POI / building association. The tagged
    // zero-based 'level' owns placement; no station/building/floor IDs here.
    // Only actual rendered storefront spans can reserve a floor against a PNG logo.
