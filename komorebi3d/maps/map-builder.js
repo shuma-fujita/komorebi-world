@@ -99,7 +99,11 @@ export function describeRemoteLogoCandidate(stores,tags,height,inferredLevels,os
   const spans=stores.some(s=>s.key===osmKey&&s.brand)?[{bottom:0,top:height}]:target.placement?resolveTopLogoPlacement(eligible,tags,height,inferredLevels,target.brandId,target.placement):resolveLogoLevels(eligible,tags,height,inferredLevels,target.brandId);
   const {legacy,shared}=plannedLogoGroups(eligible,target.brandId,target.placement,tenantPlan,spans);
    const ground=legacy.find(span=>Math.abs(span.bottom)<1e-8);
-  const variants=[...new Set([...contiguousLogoGroups(legacy),...shared].map(group=>{
+  // Building sign rectangles are painted without groundGlassTop (upper-only).
+  // Request the same variant as paintLogoBuilding's sign-layout branch.
+  const variants=hasOwnBuildingLogo(stores,osmKey)
+   ?[registryLogoChoice(target.domain,true,target.display)?.id].filter(Boolean)
+   :[...new Set([...contiguousLogoGroups(legacy),...shared].map(group=>{
    const groundOnly=!target.placement&&(group.tenantWallSpans?group.groundGlassTop!==null&&group.top<=group.groundGlassTop+1e-8:ground&&group.bottom<1e-8&&group.top<=ground.top+1e-8);
    return registryLogoChoice(target.domain,!groundOnly,target.display)?.id;
   }).filter(Boolean))];
