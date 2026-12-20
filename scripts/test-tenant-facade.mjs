@@ -172,18 +172,21 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  const wideStores=[{key:owner,brand:{id:'mall'}},
   {key:'node/top',brand:{id:'top'},level:'3'},
   {key:'node/lower',brand:{id:'lower'},level:'0'}];
- const layoutFor=ratio=>buildingLogoSignLayout(wideStores,owner,{'building:levels':'4'},16,null,broad,[],null,null,null,ratio);
- const compact=layoutFor(1),wide=layoutFor(8);
- for(const rect of wide.get('node/top')){
-  const old=compact.get('node/top').find(r=>r.wallIndex===rect.wallIndex);
-  const lower=wide.get('node/lower').find(r=>r.wallIndex===rect.wallIndex);
-  const main=wide.get(owner).find(r=>r.wallIndex===rect.wallIndex);
+ const fixed=buildingLogoSignLayout(wideStores,owner,{'building:levels':'4'},16,null,broad,[]);
+ for(const rect of fixed.get('node/top')){
+  const lower=fixed.get('node/lower').find(r=>r.wallIndex===rect.wallIndex);
+  const main=fixed.get(owner).find(r=>r.wallIndex===rect.wallIndex);
   assert.deepEqual([rect.start,rect.end],[lower.start,lower.end]);
-  assert.ok(Math.abs((rect.end-rect.start)-(old.end-old.start))<1e-8,'reflow preserves window width');
-  assert.ok(rect.end<=main.start||main.end<=rect.start,'owner and tenant are disjoint');
-  assert.ok(rect.end<=old.end+1e-8,'positive winding moves right, never left');
+  assert.ok(Math.abs(main.start-2/3)<1e-8,'positive winding owner ends at exterior left third');
+  assert.ok(Math.abs(rect.end-(2/3-.016))<1e-8,'tenant starts just after the fixed third');
+  assert.ok(rect.end<=main.start,'owner and tenant are disjoint');
  }
- assert.ok(wide.get('node/top').some(rect=>rect.end<compact.get('node/top').find(r=>r.wallIndex===rect.wallIndex).end-1e-8),'wide owner moves the whole column');
+ const reversed=buildingLogoSignLayout(wideStores,owner,{'building:levels':'4'},16,null,[...broad].reverse(),[]);
+ for(const rect of reversed.get('node/top')){
+  assert.ok(Math.abs(rect.start-(1/3+.016))<1e-8,'negative winding uses the same exterior-left boundary');
+ }
+ const noUpper=buildingLogoSignLayout(wideStores.filter(s=>s.level!=='3'),owner,{'building:levels':'4'},16,null,broad,[]);
+ assert.deepEqual(noUpper.get('node/lower'),fixed.get('node/lower'),'top-floor occupancy does not shift columns');
   console.log('Building logo and tenant sign inlay layout PASS');
 }
 
