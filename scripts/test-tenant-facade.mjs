@@ -366,3 +366,16 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  assert.ok(Math.abs(heights[0]-heights[2])<1e-7,'equal available height gives equal size');
  console.log('Building logo directions and main tenant frontage PASS');
 }
+
+{
+ const {fitFacadeLogoImage}=await import('../komorebi3d/maps/map-facade-textures.js');
+ assert.deepEqual(fitFacadeLogoImage(512,512,640,100,6.4,0,'top-left'),{x:0,y:0,width:512,height:512});
+ const centered=fitFacadeLogoImage(512,512,640,100,6.4,.2);
+ assert.ok(centered.x>100&&centered.y>100,'tenant padding stays centered');
+ const owner=fitFacadeLogoImage(512,512,400,100,6.4,0,'top-left');
+ assert.equal(owner.x,0);assert.equal(owner.y,0);
+ assert.ok(Math.abs(owner.width/owner.height*6.4-4)<1e-8,'owner crop preserves aspect');
+ const output=[];
+ assert.equal(paintImageFacade(()=>{},mesh,polygon,{bottom:0,top:12,texture:'test',backgroundColor:0xffffff,texturedFaces:output,signRectangles:[{wallIndex:0,start:.1,end:.5,bottom:9,top:11.9,anchor:'top-left'}]}),true);
+ assert.equal(output[0].logoAnchor,'top-left');
+}

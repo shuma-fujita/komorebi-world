@@ -53,14 +53,14 @@ export const hasLocalFacadePng=brandId=>Boolean(TEXTURE_URLS[brandId]);
  // A rectangular source is stored in a square UV texture. The physical sign
  // stretches that texture by facadeAspect, so compensate in the destination
  // rectangle: its physical width/height must equal the cropped source ratio.
- export function fitFacadeLogoImage(canvasWidth,canvasHeight,sourceWidth,sourceHeight,facadeAspect,padding=0){
+ export function fitFacadeLogoImage(canvasWidth,canvasHeight,sourceWidth,sourceHeight,facadeAspect,padding=0,anchor='center'){
   if(![canvasWidth,canvasHeight,sourceWidth,sourceHeight,facadeAspect].every(
    v=>Number.isFinite(v)&&v>0)||!Number.isFinite(padding)||padding<0||padding>=.5)
    return null;
   const maxWidth=canvasWidth*(1-2*padding),maxHeight=canvasHeight*(1-2*padding);
   const uvRatio=(sourceWidth/sourceHeight)/facadeAspect;
   const width=Math.min(maxWidth,maxHeight*uvRatio),height=width/uvRatio;
-  return {x:(canvasWidth-width)/2,y:(canvasHeight-height)/2,width,height};
+  return {x:anchor==='top-left'?0:(canvasWidth-width)/2,y:anchor==='top-left'?0:(canvasHeight-height)/2,width,height};
  }
  export function prepareFacadeImageMetadata(){
   if(typeof Image==='undefined')return Promise.resolve(imageAspectRatios.size);
@@ -192,8 +192,11 @@ export function createMapFacadeTextureLayer(renderer,{workQueue=null}={}){
  // PNG-free Commons brands use the same texture path with no network-dependent placeholder file.
  // Every brand owns its texture; all geometry and camera operations remain
  // identical across the fixed WebGL1/Three.js rendering backends.
- const ensureResource=(name,url)=>{
-  if(resources.has(name))return resources.get(name);
+ const resourceKey=(name,anchor)=>anchor==='top-left'?name+'|top-left':name;
+ const faceResourceKey=face=>resourceKey(face.texture,face.logoAnchor);
+ const ensureResource=(name,url,anchor='center')=>{
+  const key=resourceKey(name,anchor);
+  if(resources.has(key))return resources.get(key);
   const resource={name,url,ready:false,failed:false,image:new Image(),texture:null,material:null,colors:new Map()};
   resource.texture=renderer.createSurfaceTexture();
   const image=resource.image;
@@ -315,8 +318,8 @@ export function createMapFacadeTextureLayer(renderer,{workQueue=null}={}){
     // The visible alpha bounds may have a DIFFERENT aspect from the full file.
     // Preserve that visible aspect too, even when padding/cropping is applied.
     const corners=await runImageWork(()=>measureStartup("logo:background:"+backend,name,()=>inspectCommonsCorners(remote)));
-    const padding=geometryMatchesCommons&&corners.transparent!==false ? .2 : 0;
-    const fitted=fitFacadeLogoImage(width,height,sw,sh,actualAspect,padding);
+    const padding=anchor!=='top-left'&&geometryMatchesCommons&&corners.transparent!==false ? .2 : 0;
+    const fitted=fitFacadeLogoImage(width,height,sw,sh,actualAspect,padding,anchor);
     if(!fitted)throw Error('Invalid logo or facade aspect ratio');
     const signOverride=wikidataId?WIKIDATA_SIGN_OVERRIDES[wikidataId]:null;
     const display=registryId?registryLogoForId(registryId)?.display:null;
@@ -333,7 +336,7 @@ export function createMapFacadeTextureLayer(renderer,{workQueue=null}={}){
      if(prepared?.vector){
       // Use the full vector viewBox; original pixel crop coordinates do not
       // necessarily match the decoded transformed SVG dimensions.
-      const vectorFit=fitFacadeLogoImage(width,height,logoSource.naturalWidth,logoSource.naturalHeight,actualAspect,padding);
+      const vectorFit=fitFacadeLogoImage(width,height,logoSource.naturalWidth,logoSource.naturalHeight,actualAspect,padding,anchor);
       if(!vectorFit)throw Error('Invalid vector logo aspect ratio');
       ctx.drawImage(logoSource,vectorFit.x,vectorFit.y,vectorFit.width,vectorFit.height);
       maskFit={sx:0,sy:0,sw:remote.naturalWidth,sh:remote.naturalHeight,dest:vectorFit};
@@ -376,7 +379,7 @@ export function createMapFacadeTextureLayer(renderer,{workQueue=null}={}){
   image.onerror=()=>{
    if(!disposed&&url){resource.failed=true;console.warn('PNG facade not found:',url);}
   };
-  resources.set(name,resource);
+  resources.set(key,resource);
   if(url)image.src=url;
   return resource;
  };
@@ -432,7 +435,7 @@ export function createMapFacadeTextureLayer(renderer,{workQueue=null}={}){
   prepare(faces){
    if(disposed)return [];
    const all=Array.isArray(faces)?faces.filter(isFace):[];
-   for(const face of all)if(!resources.has(face.texture))ensureResource(face.texture,null);
+   for(const face of all)if(!resources.has(faceResourceKey(face)))ensureResource(face.texture,TEXTURE_URLS[face.texture]??null,face.logoAnchor);
    const current=new Set(all);
    for(const [face,entry] of cache)if(!current.has(face))forget(face,entry);
    const valid=all;
@@ -441,8 +444,9 @@ export function createMapFacadeTextureLayer(renderer,{workQueue=null}={}){
    const geometryAspects=new Map();
    for(const face of valid){
     const aspect=face.logoAspectRatio;
-    const previous=geometryAspects.get(face.texture);
-    geometryAspects.set(face.texture,
+    const key=faceResourceKey(face);
+    const previous=geometryAspects.get(key);
+    geometryAspects.set(key,
      Number.isFinite(aspect)&&aspect>0&&(previous===undefined||previous!==null&&Math.abs(previous/aspect-1)<.01)
       ?aspect:null);
    }
@@ -451,14 +455,14 @@ export function createMapFacadeTextureLayer(renderer,{workQueue=null}={}){
     if(resource&&!resource.activated)resource.geometryAspect=aspect;
    }
    for(const face of valid){
-    const resource=resources.get(face.texture);
+    const resource=resources.get(faceResourceKey(face));
     resource?.activate?.();
     if(cache.has(face))geometryFor(face);
     else measureStartup(isThree?'facade:geometry-three':'facade:geometry-webgl',face.texture,()=>geometryFor(face));
    }
    const items=[];
    for(const face of valid){
-    const entry=cache.get(face),resource=resources.get(face.texture),color=sampledColor(face,resource);
+    const entry=cache.get(face),resource=resources.get(faceResourceKey(face)),color=sampledColor(face,resource);
     const config=face.emission;
     let emission=null;
     if(resource.dynamicReady&&config?.enabled&&config.intensity>0&&(config.mode==='full'||resource.emissionMask)){

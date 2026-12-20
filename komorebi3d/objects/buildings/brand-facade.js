@@ -74,7 +74,8 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
   const winding=polygon.reduce((s,p,i)=>{const q=polygon[(i+1)%polygon.length];return s+p[0]*q[1]-q[0]*p[1];},0);
   if(Math.abs(winding)<.01)return false;
   const surface={texture,ownerKey,bottom,top,backgroundColor,backgroundUV,backgroundSample:'corners',
-   logoAspectRatio:ratio,positions:[],uvs:[],backgroundPositions:[],colorBands:[]};
+   logoAspectRatio:ratio,positions:[],uvs:[],backgroundPositions:[],colorBands:[],
+   ...(signRectangles.every(r=>r.anchor==='top-left')?{logoAnchor:'top-left'}:{})};
   const panel=(a,b,c,d)=>surface.backgroundPositions.push(...a,...b,...c,...a,...c,...d);
   for(const r of signRectangles){
    const p=polygon[r.wallIndex],q=polygon[(r.wallIndex+1)%polygon.length];
