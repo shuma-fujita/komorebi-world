@@ -10,7 +10,7 @@ globalThis.fetch=async (input,options)=>{
 try{
  assert.deepEqual(await mapping.loadPublicLogoMappings(),{...data,version:3,tags:{}});
  assert.equal(mapping.resolveLogoMapping(data,{tags:{brand:'Example'}}),'example.org');
- assert.equal(mapping.resolveLogoMapping(data,{tags:{brand:'Other',name:'Example'}}),'');
+ assert.equal(mapping.resolveLogoMapping(data,{tags:{brand:'Other',name:'Example'}}),'example.org');
  for(const name of ['saveLogoMapping','saveLogoEmission','setLogoMapping','setLogoEmission','validLogoSelection'])assert.equal(mapping[name],undefined,name);
  console.log('World read-only logo data contract PASS');
 }finally{globalThis.fetch=original;}
@@ -23,7 +23,7 @@ assert.equal(resolve({amenity:'post_office',name:'新宿郵便局',brand:'日本
 assert.deepEqual(mapping.resolveLogoMappingEntry(v3,{tags:{amenity:'post_office'}}),post);
 assert.equal(resolve({amenity:'post_office',brand:'Example'}),'example.org');
 assert.equal(resolve({amenity:'post_office',name:'Example'}),'example.org');
-assert.equal(resolve({amenity:'post_office',brand:'Other',name:'Example'}),post.domain);
+assert.equal(resolve({amenity:'post_office',brand:'Other',name:'Example'}),'example.org');
 assert.equal(resolve({amenity:'post_office',brand:'Example'},1),'store.example');
 assert.equal(resolve({amenity:'post_offices'}),'');
 assert.equal(resolve({name:'post_office'}),'');
@@ -32,6 +32,13 @@ assert.equal(resolve({amenity:'post_office',shop:'other'}),post.domain);
 for(const key of ['amenity','amenity=',' =post_office','__proto__=x'])assert.throws(()=>mapping.parseLogoMappings({version:3,logos:{},stores:{},tags:{[key]:post}}));
 assert.throws(()=>mapping.parseLogoMappings({version:3,logos:{},stores:{}}));
 assert.throws(()=>mapping.parseLogoMappings({...data,tags:{'amenity=post_office':post}}));
+const priority=mapping.parseLogoMappings({version:3,logos:{Brand:{domain:'brand.example',match:['brand']},Name:{domain:'name.example',match:['name']},'ほけんの窓口':{domain:'hokennomadoguchi.com',match:['name']}},stores:{'node/1':{domain:'store.example'}},tags:{}});
+const pick=(tags,osmId=2)=>mapping.resolveLogoMapping(priority,{tags,osmType:'node',osmId});
+assert.equal(pick({brand:'Brand',name:'Name'}),'brand.example');
+assert.equal(pick({brand:'Unknown',name:'Name'}),'name.example');
+assert.equal(pick({brand:'ほけんの窓口',name:'ほけんの窓口'}),'hokennomadoguchi.com');
+assert.equal(pick({brand:'Brand',name:'Name'},1),'store.example');
+assert.equal(pick({brand:'Name'}),'');
 console.log('Logo v3 tag exact matching, priority, validation and v2 migration PASS');
 
 // Verify a domain that exists only in tags is actually fetched and renderable.
