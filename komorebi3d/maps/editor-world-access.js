@@ -16,7 +16,7 @@ export function getBuildingOccupants(world,feature){
  if(missing.length)throw fail('地図データ未準備',missing.map(key=>({sourceMap:'world.sourceMap.elements',coordinates:'world.coordinates.xy',building:'feature.bounds',ready:'world.ready'}[key])+' = unavailable').join(', '));
  const current=world.mapFeatures.find(f=>f.type==='building'&&f.osmType===feature.osmType&&String(f.osmId)===String(feature.osmId));
  if(!current){checks.building=false;throw fail('建物が地図にありません','mapFeatures: building not found');}
- try{return collectBuildingTenants(world.sourceMap.elements,world.coordinates.xy,Math.max(1000,...current.bounds.map(Math.abs))+30).get(current.osmId)||[];}
+ try{return collectBuildingTenants(world.sourceMap.elements.filter(e=>!e.komorebiDraft),world.coordinates.xy,Math.max(1000,...current.bounds.map(Math.abs))+30).get(current.osmId)||[];}
  catch(error){throw fail('店舗情報取得失敗',String(error?.message||error));}
 }
 

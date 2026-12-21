@@ -459,7 +459,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
   }
   // Point-of-interest nodes have coordinates, not a way geometry.
   // Keep their OSM position as the ground-level anchor.
-  if(e.type==='node'&&poiSourceByKey.get(e.type+':'+e.id)===e&&!publishedPoiKeys.has(e.type+':'+e.id)){
+  if(e.type==='node'&&!e.komorebiDraft&&poiSourceByKey.get(e.type+':'+e.id)===e&&!publishedPoiKeys.has(e.type+':'+e.id)){
    publishedPoiKeys.add(e.type+':'+e.id);
    const name=String(tags['name:ja']||tags.name||'').trim();
    if(name&&Number.isFinite(e.lat)&&Number.isFinite(e.lon)){
