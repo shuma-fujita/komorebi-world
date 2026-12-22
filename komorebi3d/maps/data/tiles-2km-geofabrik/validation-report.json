@@ -30,7 +30,7 @@
   "added_json_bytes": 89049,
   "terrain_ways": 231,
   "terrain_relations": 3,
-  "elapsed_seconds": 1124.54,
+  "elapsed_seconds": 2191.54,
   "additional_tiles": {
     "-6_-4": {
       "pbf_source": "https://download.geofabrik.de/asia/japan/kanto-latest.osm.pbf",
@@ -40,12 +40,12 @@
       ],
       "tile_id": "-6_-4",
       "tile_size_m": 2000,
-      "elements": 23071,
+      "elements": 23070,
       "buildings": 10451,
       "roads": 4444,
-      "facilities": 7893,
+      "facilities": 7892,
       "counts": {
-        "node": 6929,
+        "node": 6928,
         "way": 16137,
         "terrain_area_errors": 2,
         "relations_not_locatable": 5890,
@@ -53,14 +53,14 @@
         "terrain_multipolygons": 3,
         "terrain_unassembled_relations": 3
       },
-      "json_bytes": 7816401,
-      "legacy_filter_elements": 22856,
-      "legacy_filter_json_bytes": 7661306,
+      "json_bytes": 7816553,
+      "legacy_filter_elements": 22855,
+      "legacy_filter_json_bytes": 7661458,
       "added_elements": 215,
       "added_json_bytes": 155095,
       "terrain_ways": 416,
       "terrain_relations": 3,
-      "elapsed_seconds": 1121.12
+      "elapsed_seconds": 2185.18
     }
   }
 }
