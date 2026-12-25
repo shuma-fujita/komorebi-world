@@ -187,3 +187,35 @@ export const applyPendingOsmTagChangesToMap=applySavedOsmTagChangesToMap;
   if(osmChangeStorageKey(record.type,record.id)!==key)throw Error('OSM change key mismatch');
   return record;
  }
+
+ // Pure overlay plan. The caller supplies the original tile and its geographic
+ // membership predicate. Never reconcile against a previously overlaid map.
+ export function planOsmChanges(elements,values,{containsPosition,source}={}){
+  if(!Array.isArray(elements))throw Error('Invalid source elements');
+  if(source!=='new')return {elements:[...elements],absorbed:[]};
+  if(typeof containsPosition!=='function')throw Error('Tile membership predicate required');
+  const result=[...elements],absorbedKeys=[],indices=new Map();
+  for(let i=0;i<elements.length;i++){
+   const e=elements[i],key=e.type+'/'+e.id;
+   if(!indices.has(key))indices.set(key,i);
+  }
+  const records=new Map();
+  for(const value of values){
+   const entry=normalizeOsmChangeRecord(value),key=entry.type+'/'+entry.id;
+   if(records.has(key))throw Error('Duplicate OSM change identity');
+   records.set(key,entry);
+  }
+  for(const [key,entry] of records){
+   const index=indices.get(key),original=index===undefined?null:elements[index];
+   if(original&&absorbed(entry,original)){
+    absorbedKeys.push(osmChangeStorageKey(entry.type,entry.id));continue;
+   }
+   if(original){
+    result[index]={...original,tags:applyOsmTagChanges(original.tags,entry.changes),...(entry.osmVersion===null?{}:{version:entry.osmVersion})};
+   }else if(entry.operation==='create'&&containsPosition(entry.position)){
+    const draft=entry.osmVersion===null;
+    result.push({type:'node',id:draft?entry.id:Number(entry.id),...entry.position,tags:applyOsmTagChanges(entry.baseTags,entry.changes),...(draft?{komorebiDraft:entry.id}:{version:entry.osmVersion})});
+   }
+  }
+  return {elements:result,absorbed:absorbedKeys};
+ }
