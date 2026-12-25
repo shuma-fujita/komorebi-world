@@ -1,5 +1,6 @@
-import {reconcilePendingOsmTagChanges,applySavedOsmTagChangesToMap} from './osm-pending-changes.js?v=osm-base-changes-20261206';
+import {reconcilePendingOsmTagChanges,applySavedOsmTagChangesToMap,listOsmChanges,planOsmChanges,osmChangeStorageKey,normalizeOsmChangeRecord} from './osm-pending-changes.js?v=osm-base-changes-20261206';
 import {captureOsmSourceElements} from './osm-source-snapshot.js?v=osm-review-20261225';
+import {createTileGrid} from './tile-grid.js?v=wgs84-grid-20261210';
 // Two independent 2km Matsudo snapshots. No 500m or live Overpass fetch.
 // Code is pinned by consumers; map data follows World main independently.
 const MAP_DATA_ROOT='https://raw.githubusercontent.com/shuma-fujita/komorebi-world/main/komorebi3d/maps/';
@@ -46,8 +47,28 @@ export async function loadMap({onLog=()=>{},signal,source='old',tileId=TEST_TILE
  // Apply saved edits to every validated new tile, never the previous generation.
  if(source==='new'){
   const options={source,onWarning:msg=>onLog('OSM差分: '+msg)};
+  const records=listOsmChanges(options);
+  // Plan against raw Geofabrik, never against legacy overlays.
+  const grid=createTileGrid(map.tile);
+  const plan=planOsmChanges(records.length?map.elements.map(e=>({...e,tags:{...e.tags}})):map.elements,records,{source,containsPosition:p=>{
+   const [x,z]=grid.xy(p);
+   return x>=-1000&&x<1000&&z>-1000&&z<=1000;
+  }});
+  const raw=map.elements;
   reconcilePendingOsmTagChanges(map,options);
   const applied=applySavedOsmTagChangesToMap(map,options);
+  // v3 takes precedence for identities it owns; preserve unrelated v2 edits.
+  const owned=new Set(records.map(e=>e.type+'/'+e.id));
+  const planned=new Map(plan.elements.map(e=>[e.type+'/'+e.id,e]));
+  map.elements=map.elements.map(e=>owned.has(e.type+'/'+e.id)?planned.get(e.type+'/'+e.id):e);
+  for(const e of plan.elements.slice(raw.length))map.elements.push(e);
+  for(const key of plan.absorbed){
+   try{
+    const entry=records.find(e=>osmChangeStorageKey(e.type,e.id)===key);
+    const current=JSON.parse(localStorage.getItem(key));
+    if(current&&JSON.stringify(normalizeOsmChangeRecord(current))===JSON.stringify(entry))localStorage.removeItem(key);
+   }catch(error){options.onWarning('v3 release failed: '+error.message);}
+  }
   if(applied)onLog('OSMタグ変更: '+applied+'件を新2km表示に反映');
  }
  onLog('JSON: '+label+' 検証PASS / 要素 '+map.elements.length+'件 / '+Math.round(performance.now()-start)+'ms');

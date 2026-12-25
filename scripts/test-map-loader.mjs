@@ -20,3 +20,14 @@ const record=JSON.stringify({type:'way',id:'1',osmVersion:null,changes:{building
 globalThis.localStorage={length:1,key:()=>key,getItem:k=>k===key?record:null};
 assert.equal((await loadMap({source:'old',tileId:tileUnderTest})).elements[0].tags.building,'yes');
 assert.equal((await loadMap({source:'new',tileId:tileUnderTest})).elements[0].tags.building,'retail');
+
+const v3key='komorebi3d:osm-changes:v3:node/123';
+const v3={type:'node',id:'123',osmVersion:1,operation:'create',changes:{name:'Example'},baseTags:{},position:{lat:35.78444,lon:139.90061}};
+const data=new Map([[v3key,JSON.stringify(v3)]]);
+globalThis.localStorage={get length(){return data.size},key:i=>[...data.keys()][i],getItem:k=>data.get(k)??null,removeItem:k=>data.delete(k)};
+tileUnderTest='0_0';
+assert.equal((await loadMap({source:'old',tileId:tileUnderTest})).elements.some(e=>e.id===123),false);
+assert.equal((await loadMap({source:'new',tileId:tileUnderTest})).elements.filter(e=>e.id===123).length,1);
+elements.push({type:'node',id:123,version:1,lat:35.78444,lon:139.90061,tags:{name:'Example'}});
+assert.equal((await loadMap({source:'new',tileId:tileUnderTest})).elements.filter(e=>e.id===123).length,1);
+assert.equal(data.has(v3key),false);
