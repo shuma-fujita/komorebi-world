@@ -50,6 +50,9 @@ class TerrainExport(unittest.TestCase):
             self.assertEqual(set(elements),{("way",104),("way",106),("way",107),("relation",201)})
             r = elements["relation",201]
             self.assertEqual(r["version"],2)
+            self.assertIs(r["visible"], True)
+            self.assertEqual(elements["way",104]["nodes"], [9,10])
+            self.assertIs(elements["way",104]["visible"], True)
             self.assertEqual(len(r["members"]),3)
             self.assertEqual(len(r["polygons"]),1)
             self.assertEqual(len(r["polygons"][0]["outer"]),5)

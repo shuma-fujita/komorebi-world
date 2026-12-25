@@ -1,4 +1,5 @@
 import {reconcilePendingOsmTagChanges,applySavedOsmTagChangesToMap} from './osm-pending-changes.js?v=osm-base-changes-20261206';
+import {captureOsmSourceElements} from './osm-source-snapshot.js?v=osm-review-20261225';
 // Two independent 2km Matsudo snapshots. No 500m or live Overpass fetch.
 // Code is pinned by consumers; map data follows World main independently.
 const MAP_DATA_ROOT='https://raw.githubusercontent.com/shuma-fujita/komorebi-world/main/komorebi3d/maps/';
@@ -40,6 +41,8 @@ export async function loadMap({onLog=()=>{},signal,source='old',tileId=TEST_TILE
   throw Error(label+' タイルID/サイズ/原点が不正: '+tileId);
  // Retain the exact filename chosen by this map's index.json, not a guessed timestamp.
  map.tileFilename=filename;
+ // Capture the original OSM record before overlays mutate tags/version.
+ captureOsmSourceElements(map);
  // Apply saved edits to every validated new tile, never the previous generation.
  if(source==='new'){
   const options={source,onWarning:msg=>onLog('OSM差分: '+msg)};

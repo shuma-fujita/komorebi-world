@@ -90,7 +90,7 @@ def polygon_records(shape):
 
 def relation_record(r, tags):
     return {"type": "relation", "id": r.id, "version": r.version,
-            "tags": tags, "members": [
+            "visible": bool(r.visible), "tags": tags, "members": [
                 {"type": {"n": "node", "w": "way", "r": "relation"}.get(m.type, m.type),
                  "ref": m.ref, "role": m.role} for m in r.members
             ]}
@@ -157,6 +157,7 @@ def export(pbf: Path, destination: Path, *, minimum_pbf_bytes=100_000_000, minim
                     element = {
                         "type": "node", "id": n.id, "version": n.version,
                         "tags": tags, "lat": n.location.lat, "lon": n.location.lon,
+                        "visible": bool(n.visible),
                     }
                     if tile in tile_grid.assigned_tiles(element):
                         selected_nodes.add(n.id)
@@ -176,6 +177,8 @@ def export(pbf: Path, destination: Path, *, minimum_pbf_bytes=100_000_000, minim
                     element = {
                         "type": "way", "id": w.id, "version": w.version,
                         "tags": tags, "geometry": geometry,
+                        "visible": bool(w.visible),
+                        "nodes": [n.ref for n in w.nodes],
                     }
                     old_hit = legacy_way(tags) and tile in tile_grid.assigned_tiles(element)
                     if old_hit or (terrain_way(tags) and tile in way_tiles(element)):

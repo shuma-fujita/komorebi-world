@@ -7,6 +7,7 @@ import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-
 import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@017111601ca5a63ab19f97de1f2d9236aa9612ed/engine/graphics/renderer/MeshRenderSnapshot.js';
 import {prepareLogoVisibility} from './maps/logo-registry-source.js?v=emission-settings-20261208';
 import {loadMap} from './maps/map-loader.js';
+import {getOsmSourceElement} from './maps/osm-source-snapshot.js?v=osm-review-20261225';
 import {createMapBuildSteps} from './maps/map-builder.js?v=production-share-3';
 import {createMapFacadeTextureLayer} from './maps/map-facade-textures.js?v=startup-direct-20261207';
 import {createLogoWorkQueue} from './maps/logo-work-queue.js';
@@ -62,7 +63,8 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
   if(!element)return null;
   const key=type+'/'+id;
   const original=world.sourceMap.reviewStorageOriginalTags?.get(key);
-  return {source:world.mapSource,tileId:world.tileId,ready:world.ready&&!busy,tags:{...element.tags},baseTags:{...(original??element.tags)},version:element.version??null};
+  return {source:world.mapSource,tileId:world.tileId,ready:world.ready&&!busy,tags:{...element.tags},baseTags:{...(original??element.tags)},version:element.version??null,
+   osmSource:getOsmSourceElement(world.sourceMap,type,id)};
  }
  function updateBuilding(request){
   if(request?.type!=='way')return {applied:false,reason:'invalid-building'};
