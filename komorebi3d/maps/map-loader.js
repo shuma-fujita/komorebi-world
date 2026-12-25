@@ -58,6 +58,7 @@ export async function loadMap({onLog=()=>{},signal,source='old',tileId=TEST_TILE
   reconcilePendingOsmTagChanges(map,options);
   const applied=applySavedOsmTagChangesToMap(map,options);
   // v3 takes precedence for identities it owns; preserve unrelated v2 edits.
+  Object.defineProperty(map,'komorebiV3Modified',{value:new Set(records.filter(e=>e.operation==='modify').map(e=>e.type+'/'+e.id)),configurable:true});
   const owned=new Set(records.map(e=>e.type+'/'+e.id));
   const planned=new Map(plan.elements.map(e=>[e.type+'/'+e.id,e]));
   map.elements=map.elements.map(e=>owned.has(e.type+'/'+e.id)?planned.get(e.type+'/'+e.id):e);

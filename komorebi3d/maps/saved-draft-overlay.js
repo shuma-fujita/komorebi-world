@@ -7,6 +7,36 @@ import {collectBuildingTenants} from '../objects/buildings/store-matching.js';
 import {createTileGrid} from './tile-grid.js?v=wgs84-grid-20261210';
 export function syncSavedDrafts(world,source,createMeshGeometry,logos,storage=globalThis.localStorage){
  if(!world?.sourceMap||!storage)return;
+ // Reconcile existing-element v3 edits against immutable source metadata.
+ if(source==='new'&&world.ready){
+  const records=listOsmChanges({storage});
+  const active=new Map(records.filter(e=>e.operation==='modify').map(e=>[e.type+'/'+e.id,e]));
+  const tracked=new Set([...(world.sourceMap.komorebiV3Modified||[]),...active.keys()]);
+  for(const key of tracked){
+   const [type,id]=key.split('/');
+   const original=getOsmSourceElement(world.sourceMap,type,id);
+   if(!original)continue;
+   const current=world.sourceMap.elements.find(e=>e.type===type&&String(e.id)===id);
+   if(!current)continue;
+   const legacy=getSavedOsmTagChange(type,id);
+   const entry=active.get(key);
+   const plan=planOsmChanges([original],entry?[entry]:[],{source,containsPosition:()=>false});
+   const desired=entry?plan.elements[0]:legacy?{...original,tags:applyOsmTagChanges(original.tags,legacy.changes),version:legacy.osmVersion??original.version}:original;
+   if(JSON.stringify(current.tags)===JSON.stringify(desired.tags)&&current.version===desired.version)continue;
+   // Releasing a local overlay may restore an older source version. Stage
+   // the source version before invoking the normal guarded geometry update.
+   const before=world.sourceMap;
+   const staged=Object.defineProperties({},Object.getOwnPropertyDescriptors(before));
+   staged.elements=before.elements.map(e=>e===current?{...e,version:original.version}:e);
+   world.sourceMap=staged;
+   try{
+    const result=updateMapElement(world,{type,id,tags:desired.tags,version:desired.version},createMeshGeometry);
+    if(!result.applied){world.sourceMap=before;continue;}
+    logos?.invalidate();logos?.publishBatch({genericLogoCandidates:result.genericLogoCandidates,mapFeatures:[]});
+   }catch(error){world.sourceMap=before;console.warn('Unified modification update failed',error);}
+  }
+  Object.defineProperty(world.sourceMap,'komorebiV3Modified',{value:tracked,configurable:true});
+ }
  const prefix='komorebi:floor-node-drafts:v1:'+source+':';
  const wanted=new Map();
  for(const key of Array.from({length:storage.length},(_,i)=>storage.key(i))){if(!key?.startsWith(prefix))continue;
