@@ -219,3 +219,42 @@ export const applyPendingOsmTagChangesToMap=applySavedOsmTagChangesToMap;
   }
   return {elements:result,absorbed:absorbedKeys};
  }
+
+ // Storage primitives shared by the editor and map reconciliation.
+ export function listOsmChanges({storage=globalThis.localStorage,onWarning}={}){
+  if(!storage)return [];
+  const keys=Array.from({length:storage.length},(_,i)=>storage.key(i));
+  const result=[];
+  for(const key of keys){
+   if(!key?.startsWith(CHANGE_PREFIX))continue;
+   try{
+    const suffix=key.slice(CHANGE_PREFIX.length),slash=suffix.indexOf('/');
+    const entry=readOsmChange(suffix.slice(0,slash),suffix.slice(slash+1),storage);
+    if(entry)result.push(entry);
+   }catch(error){warn(onWarning,'OSM v3 read failed: '+error.message);}
+  }
+  return result;
+ }
+ export function writeOsmChange(value,storage=globalThis.localStorage){
+  const entry=normalizeOsmChangeRecord(value),key=osmChangeStorageKey(entry.type,entry.id);
+  const previous=readOsmChange(entry.type,entry.id,storage);
+  if(previous?.osmVersion!=null&&(entry.osmVersion===null||entry.osmVersion<previous.osmVersion))throw Error('Cannot replace confirmed OSM change with older state');
+  const serialized=JSON.stringify(entry);
+  storage.setItem(key,serialized);
+  if(storage.getItem(key)!==serialized)throw Error('OSM change write verification failed');
+  return entry;
+ }
+ export function confirmOsmCreation(draftId,officialId,version,storage=globalThis.localStorage){
+  const draft=readOsmChange('node',draftId,storage);
+  if(!draft||!draftId.startsWith('draft/')||draft.operation!=='create'||draft.osmVersion!==null)throw Error('Missing unconfirmed creation');
+  const next=normalizeOsmChangeRecord({...draft,id:String(officialId),osmVersion:version});
+  if(next.osmVersion===null||next.id.startsWith('draft/'))throw Error('Invalid confirmed creation');
+  const existing=readOsmChange('node',next.id,storage);
+  if(existing&&JSON.stringify(existing)!==JSON.stringify(next))throw Error('Official identity already has a different saved change');
+  const entry=writeOsmChange(next,storage);
+  const key=osmChangeStorageKey('node',draftId);
+  if(JSON.stringify(readOsmChange('node',draftId,storage))!==JSON.stringify(draft))throw Error('Draft changed during confirmation');
+  storage.removeItem(key);
+  if(storage.getItem(key)!==null)throw Error('Confirmed creation saved but draft release failed');
+  return entry;
+ }
