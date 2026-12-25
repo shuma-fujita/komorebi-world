@@ -97,9 +97,9 @@ assert.deepEqual(diag('way/2'),{applied:[],pending:[],faces:['other'],failed:[]}
 console.log('Selected object logo diagnostics PASS');
 
 const elementStart=view.indexOf(' function getElementState('),elementEnd=view.indexOf(' function updateBuilding(',elementStart);
-const elementState=new Function('disposed','world', 'busy',view.slice(elementStart,elementEnd)+'\nreturn getElementState;');
+const elementState=new Function('disposed','world','busy','getOsmSourceElement',view.slice(elementStart,elementEnd)+'\nreturn getElementState;');
 const sampleMap={mapSource:'new',tileId:'0_0',ready:true,sourceMap:{elements:[{type:'way',id:1,tags:{name:'edited'},version:2}],reviewStorageOriginalTags:new Map([['way/1',{name:'original'}]])}};
-const element=elementState(false,sampleMap,false)('way','1');assert.deepEqual(element,{source:'new',tileId:'0_0',ready:true,tags:{name:'edited'},baseTags:{name:'original'},version:2});element.baseTags.name='changed';assert.equal(sampleMap.sourceMap.reviewStorageOriginalTags.get('way/1').name,'original');
+const element=elementState(false,sampleMap,false,()=>null)('way','1');assert.deepEqual(element,{source:'new',tileId:'0_0',ready:true,tags:{name:'edited'},baseTags:{name:'original'},version:2,osmSource:null});element.baseTags.name='changed';assert.equal(sampleMap.sourceMap.reviewStorageOriginalTags.get('way/1').name,'original');
 assert.equal(elementState(false,sampleMap,true)('way',1).ready,false);assert.equal(elementState(true,sampleMap,false)('way',1),null);
 
 {
