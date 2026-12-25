@@ -20,3 +20,11 @@ assert.deepEqual(grouped.floors.map(f=>f.tenants.map(t=>t.key)),[['way/2','node/
 assert.deepEqual(grouped.unresolved.map(t=>t.key),['node/4']);
 assert.equal(grouped.floors[0].top,grouped.floors[1].bottom);
 console.log('Tenant layout input PASS');
+
+const {isRegisteredFacility,registeredNodeLabel}=await import('../komorebi3d/maps/facility-identity.js');
+const draft={type:'node',id:-123,komorebiDraft:'draft/1',tags:{name:'Example',brand:'Example',level:'1'},...p(4,4)};
+const confirmed={...draft,id:123,version:1};
+const absorbed={...confirmed};delete absorbed.komorebiDraft;
+assert.equal(isRegisteredFacility(draft),false);
+assert.equal(registeredNodeLabel(draft,project),null);
+for(const e of [confirmed,absorbed]){assert.equal(registeredNodeLabel(e,project).osmId,123);assert.equal(collectBuildingTenants([building,e,e],project,100).get(1).length,1);}

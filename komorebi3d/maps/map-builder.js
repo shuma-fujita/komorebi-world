@@ -1,3 +1,4 @@
+import {isRegisteredFacility} from './facility-identity.js';
 import {GROUND_SURFACE_RENDER} from '../ground-surface.js';
 import {objectPose,placeObjectPoint,placeObjectGeometry} from './object-placement.js';
 import {normalizeTenantFacades,planTenantFacades,plannedLogoGroups,facadeWallSlices,planBuildingRoof,roofMaterialKey} from '../objects/buildings/tenant-facade-plan.js';
@@ -318,7 +319,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
  let texturedFaces=[]; // UV-mapped facade surfaces live outside the fixed Engine mesh contract.
  const roofMaterialOwners=new Map(); // Accepted cap material keys per building.
  const floor=groundBuilder(),waterAndBanks=groundBuilder(),labels=[],mapFeatures=[],poiLabels=[];
- const facilityKeys=['shop','amenity','tourism','office','leisure','healthcare'];
+
  // Step 1: prioritize complete OSM features nearest the helicopter.
  // Step 2: group completed feature geometries for gradual display.
  // Step 3: yield between complete features when the caller's time budget expires.
@@ -411,7 +412,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
  const poiSourceByKey=new Map(),publishedPoiKeys=new Set();
  if(!targetOnly)measurePreparation('施設ラベル整理',()=>{
  for(const e of map.elements){
-   if(!['node','way'].includes(e.type)||!facilityKeys.some(key=>e.tags?.[key]))continue;
+   if(!['node','way'].includes(e.type)||!isRegisteredFacility(e))continue;
    const name=String(e.tags['name:ja']||e.tags.name||'').trim();
    if(!name)continue;
    if(e.type==='way'){
@@ -459,7 +460,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
   }
   // Point-of-interest nodes have coordinates, not a way geometry.
   // Keep their OSM position as the ground-level anchor.
-  if(e.type==='node'&&!e.komorebiDraft&&poiSourceByKey.get(e.type+':'+e.id)===e&&!publishedPoiKeys.has(e.type+':'+e.id)){
+  if(e.type==='node'&&poiSourceByKey.get(e.type+':'+e.id)===e&&!publishedPoiKeys.has(e.type+':'+e.id)){
    publishedPoiKeys.add(e.type+':'+e.id);
    const name=String(tags['name:ja']||tags.name||'').trim();
    if(name&&Number.isFinite(e.lat)&&Number.isFinite(e.lon)){

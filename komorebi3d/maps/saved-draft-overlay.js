@@ -1,3 +1,4 @@
+import {registeredNodeLabel} from './facility-identity.js';
 import {updateMapElement} from './map-building-update.js';
 // World owns the unified map overlay and releases absorbed creation records.
 import {getOsmSourceElement} from './osm-source-snapshot.js';
@@ -6,8 +7,7 @@ export function syncSavedDrafts(world,source,createMeshGeometry,logos,storage=gl
  if(!world?.sourceMap||!storage)return;
  const prefix='komorebi:floor-node-drafts:v1:'+source+':';
  const wanted=new Map();
- for(let i=0;i<storage.length;i++){
-  const key=storage.key(i);if(!key?.startsWith(prefix))continue;
+ for(const key of Array.from({length:storage.length},(_,i)=>storage.key(i))){if(!key?.startsWith(prefix))continue;
   const owner=key.slice(prefix.length),feature=world.sourceMap.elements.find(e=>e.tags?.building&&e.type+':'+e.id===owner);
   if(!feature)continue;
   let records;try{records=JSON.parse(storage.getItem(key));}catch{continue;}
@@ -46,6 +46,10 @@ export function syncSavedDrafts(world,source,createMeshGeometry,logos,storage=gl
   try{
    const result=updateMapElement(world,{type,id,tags:building.tags,version:building.version},createMeshGeometry);
    if(!result.applied){world.sourceMap=original;console.warn('Saved draft building update skipped',owner,result.reason);continue;}
+   const ids=new Set([...old,...next].map(e=>String(e.id)));
+   world.labels=world.labels.filter(l=>l.kind!=='poi'||!ids.has(String(l.osmId)));
+   const registered=world.sourceMap.elements.filter(e=>e.type==='node'&&ids.has(String(e.id)));
+   const seen=new Set();for(const e of registered){const label=registeredNodeLabel(e,world.coordinates.xy);if(label&&!seen.has(String(e.id))){seen.add(String(e.id));world.labels.push(label);}}
    logos?.invalidate();logos?.publishBatch({genericLogoCandidates:result.genericLogoCandidates,mapFeatures:[]});
   }catch(error){world.sourceMap=original;console.warn('Saved draft update failed',error);}
  }

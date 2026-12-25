@@ -1,7 +1,8 @@
+import {isFacility} from './facility-identity.js';
 // Local scene update for an existing building. No editor, storage or network dependency.
 import {rebuildOne,removeOriginalTriangles,refreshRemoteLogoBuilding} from './remote-logo-geometry.js';
 import {shopsInFocusedBuilding,TENANT_OUTSIDE_TOLERANCE_METRES} from './map-occupants.js?v=shared-outside-1m-20261119';
-const facilities=['shop','amenity','tourism','office','leisure','healthcare'];
+
 let serial=0;
 export function updateMapBuilding(world,request,createMeshGeometry){
  if(request?.type!=='way')return {applied:false,reason:'invalid-building'};
@@ -16,7 +17,7 @@ export function updateMapElement(world,{type,id,tags,version}={},createMeshGeome
  const old=map.elements[index];
  if(type==='way'&&!Array.isArray(old.geometry))return {applied:false,reason:'invalid-geometry'};
  if(type==='node'&&(!Number.isFinite(old.lat)||!Number.isFinite(old.lon)))return {applied:false,reason:'invalid-point'};
- if(type==='node'&&!facilities.some(k=>old.tags?.[k]||tags[k]))return {applied:false,reason:'not-a-facility'};
+ if(type==='node'&&!isFacility(old.tags)&&!isFacility(tags))return {applied:false,reason:'not-a-facility'};
  if(version!=null&&Number(old.version)>Number(version))return {applied:false,reason:'newer-in-map'};
  // Stage CPU collections only on demand; immutable geometry is shared until replaced.
  const next={...old,tags:{...tags},...(version==null?{}:{version})};
@@ -40,7 +41,7 @@ export function updateMapElement(world,{type,id,tags,version}={},createMeshGeome
   const owners=candidates.filter(f=>shopsInFocusedBuilding(world.mapFeatures,[poi],f.osmType+':'+f.osmId).length).sort((a,b)=>a.area-b.area);
   if(owners.length)affected.push(owners[0].osmType+'/'+owners[0].osmId);
   const labelIndex=staged.labels.findIndex(l=>l.kind==='poi'&&l.osmType===type&&String(l.osmId)===String(id));
-  const label=poi.name&&facilities.some(k=>tags[k])&&Math.abs(x)<=1000&&Math.abs(z)<=1000?poi:null;
+  const label=poi.name&&isFacility(tags)&&Math.abs(x)<=1000&&Math.abs(z)<=1000?poi:null;
   if(labelIndex>=0)staged.labels.splice(labelIndex,1,...(label?[label]:[]));
   else if(label)staged.labels.push(label);
  }

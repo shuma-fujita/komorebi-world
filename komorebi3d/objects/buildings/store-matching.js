@@ -1,3 +1,4 @@
+import {isFacility} from '../../maps/facility-identity.js';
 // Shared POI-to-OSM-footprint matcher: smallest containing building wins.
 // A POI outside all footprints may match only one unique nearby building.
 import {BUILDING_POI_OUTSIDE_TOLERANCE_METRES} from '../../maps/building-poi-match-const.js?v=shared-outside-1m-20261119';
@@ -120,7 +121,7 @@ export function matchStoreBuildings(elements,project,halfSize,identifyBrand){
  const matched=new Map(),facilityOwners=new Map();
  for(const element of elements){
   const brand=identifyBrand(element.tags,element);
-  const facility=['shop','amenity','tourism','office','leisure','healthcare'].some(k=>element.tags?.[k]);
+  const facility=isFacility(element.tags);
   if(!brand&&!facility)continue;
   const owner=locate(element);
   if(!owner)continue;
@@ -141,7 +142,7 @@ export function collectBuildingTenants(elements,project,halfSize){
  const {locate}=footprintContext(elements,project,halfSize);
  const result=new Map(),seen=new Set();
  for(const element of elements){
-  if(!['node','way'].includes(element.type)||!['shop','amenity','tourism','office','leisure','healthcare'].some(k=>element.tags?.[k]))continue;
+  if(!['node','way'].includes(element.type)||!isFacility(element.tags))continue;
   const key=element.type+'/'+element.id;
   if(seen.has(key))continue;
   const owner=locate(element);
@@ -173,7 +174,7 @@ export function collectBuildingTenants(elements,project,halfSize){
 export function collectWayOwners(elements,project,halfSize){
  const {locate}=footprintContext(elements,project,halfSize),result=new Map();
  for(const e of elements){
-  if(e.type!=='way'||!['shop','amenity','tourism','office','leisure','healthcare'].some(k=>e.tags?.[k]))continue;
+  if(e.type!=='way'||!isFacility(e.tags))continue;
   const owner=locate(e);
   result.set(e.id,owner?owner.id:null);
  }
