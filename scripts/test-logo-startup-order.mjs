@@ -100,7 +100,7 @@ const elementStart=view.indexOf(' function getElementState('),elementEnd=view.in
 const elementState=new Function('disposed','world','busy','getOsmSourceElement',view.slice(elementStart,elementEnd)+'\nreturn getElementState;');
 const sampleMap={mapSource:'new',tileId:'0_0',ready:true,sourceMap:{elements:[{type:'way',id:1,tags:{name:'edited'},version:2}],reviewStorageOriginalTags:new Map([['way/1',{name:'original'}]])}};
 const element=elementState(false,sampleMap,false,()=>null)('way','1');assert.deepEqual(element,{source:'new',tileId:'0_0',ready:true,tags:{name:'edited'},baseTags:{name:'original'},version:2,osmSource:null});element.baseTags.name='changed';assert.equal(sampleMap.sourceMap.reviewStorageOriginalTags.get('way/1').name,'original');
-assert.equal(elementState(false,sampleMap,true)('way',1).ready,false);assert.equal(elementState(true,sampleMap,false)('way',1),null);
+assert.equal(elementState(false,sampleMap,true,()=>null)('way',1).ready,false);assert.equal(elementState(true,sampleMap,false,()=>null)('way',1),null);
 
 {
  const {enqueueRemoteLogoCandidate}=await import('../komorebi3d/maps/remote-logo-queue.js');
