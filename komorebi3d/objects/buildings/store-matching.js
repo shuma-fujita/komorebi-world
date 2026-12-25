@@ -1,4 +1,4 @@
-import {isFacility} from '../../maps/facility-identity.js';
+import {isFacility,isRegisteredFacility} from '../../maps/facility-identity.js';
 // Shared POI-to-OSM-footprint matcher: smallest containing building wins.
 // A POI outside all footprints may match only one unique nearby building.
 import {BUILDING_POI_OUTSIDE_TOLERANCE_METRES} from '../../maps/building-poi-match-const.js?v=shared-outside-1m-20261119';
@@ -102,16 +102,16 @@ function footprintContext(elements,project,halfSize){
   if(!own&&(!point||Math.abs(point[0])>halfSize||Math.abs(point[1])>halfSize))return null;
   const local=own?[]:cells.get(cellKey(...point))||[];
   const nearby=own?[]:wide.length?[...local,...wide].sort((a,b)=>a.order-b.order):local;
-  let owner=own||null;
+  let owner=own||null,outsideFootprint=false;
   if(!own)for(const b of nearby){
    if(point[0]<b.minX||point[0]>b.maxX||point[1]<b.minZ||point[1]>b.maxZ)continue;
    if(inside(point,b.points)&&(!owner||b.area<owner.area))owner=b;
   }
   if(!owner&&tolerance>0){
    const near=nearby.filter(b=>point[0]>=b.minX-tolerance&&point[0]<=b.maxX+tolerance&&point[1]>=b.minZ-tolerance&&point[1]<=b.maxZ+tolerance&&outsideDistance(point,b.points)<=tolerance);
-   if(near.length===1)owner=near[0];
+   if(near.length===1){owner=near[0];outsideFootprint=true;}
   }
-  return owner?{id:owner.id,sameBuilding:Boolean(own)}:null;
+  return owner?{id:owner.id,sameBuilding:Boolean(own),outsideFootprint}:null;
  }
  const context={elements,halfSize,locate};
  if(contexts.has(project))contexts.set(project,context);return context;
@@ -165,7 +165,7 @@ export function collectBuildingTenants(elements,project,halfSize){
   seen.add(key);
   if(!result.has(owner.id))result.set(owner.id,[]);
   result.get(owner.id).push({key,type:element.type,id:element.id,level:element.tags?.level,
-   tags:{...element.tags},sameBuilding:owner.sameBuilding,point,polygon});
+   tags:{...element.tags},sameBuilding:owner.sameBuilding,version:element.version??null,outsideFootprint:Boolean(owner.outsideFootprint),point,polygon});
  }
  return result;
 }
@@ -179,4 +179,19 @@ export function collectWayOwners(elements,project,halfSize){
   result.set(e.id,owner?owner.id:null);
  }
  return result;
+}
+
+// Registered directory and editor use the same source ownership as facade generation.
+export function registeredBuildingTenants(elements,project,halfSize,buildingId){
+ return (collectBuildingTenants(elements.filter(e=>!e.komorebiDraft||isRegisteredFacility(e)),project,halfSize).get(buildingId)||[]);
+}
+export function buildingTenantDirectory(elements,project,halfSize,buildingId){
+ return registeredBuildingTenants(elements,project,halfSize,buildingId).filter(t=>!t.sameBuilding).flatMap(t=>{
+  const name=String(t.tags['name:ja']||t.tags.name||'').trim();
+  if(!name)return [];
+  const base={osmType:t.type,osmId:t.id,osmVersion:t.version,name,tags:t.tags};
+  if(t.type==='node'&&t.point)return [{...base,kind:'poi',x:t.point[0],z:t.point[1],y:.9,...(t.outsideFootprint?{outsideFootprint:true}:{})}];
+  if(t.type==='way'&&t.polygon)return [{...base,kind:'tenant-way',polygon:t.polygon,ownerBuildingId:buildingId}];
+  return [];
+ }).sort((a,b)=>{const x=Number.parseFloat(a.tags.level),y=Number.parseFloat(b.tags.level);return Number.isFinite(x)&&Number.isFinite(y)&&x!==y?y-x:Number.isFinite(x)!==Number.isFinite(y)?(Number.isFinite(x)?-1:1):a.name.localeCompare(b.name,'ja');});
 }

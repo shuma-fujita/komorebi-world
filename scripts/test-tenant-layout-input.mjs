@@ -28,3 +28,15 @@ const absorbed={...confirmed};delete absorbed.komorebiDraft;
 assert.equal(isRegisteredFacility(draft),false);
 assert.equal(registeredNodeLabel(draft,project),null);
 for(const e of [confirmed,absorbed]){assert.equal(registeredNodeLabel(e,project).osmId,123);assert.equal(collectBuildingTenants([building,e,e],project,100).get(1).length,1);}
+
+const {buildingTenantDirectory,registeredBuildingTenants,matchStoreBuildings}=await import('../komorebi3d/objects/buildings/store-matching.js?v=dual-tag-store-levels-20261206');
+for(const e of [draft,confirmed,absorbed]){
+ const elements=[building,e,e];
+ const logos=matchStoreBuildings(elements,project,100,t=>t?.brand).get(1);
+ assert.ok(logos?.length);
+ const directory=buildingTenantDirectory(elements,project,100,1);
+ const registered=registeredBuildingTenants(elements,project,100,1);
+ assert.equal(directory.length,e===draft?0:1);
+ assert.equal(registered.length,directory.length);
+ if(directory.length){assert.equal(directory[0].osmId,e.id);assert.equal(directory[0].osmVersion,1);assert.equal(directory[0].tags.level,'1');}
+}
