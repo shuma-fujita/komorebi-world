@@ -44,19 +44,35 @@ export function syncSavedDrafts(world,source,createMeshGeometry,logos,storage=gl
   const nodes=plan.elements.slice(originals.length);
   const base=world.sourceMap.elements.filter(e=>!e.komorebiDraft&&!e.komorebiV3Creation&&!(e.type==='node'&&nodes.some(n=>String(n.id)===String(e.id))));
   const owners=collectBuildingTenants(base.concat(nodes),world.coordinates.xy,1030);
+  const assigned=new Set();
   const byId=new Map(nodes.map(e=>[String(e.id),e]));
   for(const [id,tenants] of owners){
    for(const t of tenants){
     const node=t.type==='node'?byId.get(String(t.id)):null;
     if(!node)continue;
+    assigned.add(String(node.id));
     const owner='way:'+id,identity='v3:'+node.id;
     for(const [key,e] of wanted)if(String(e.id)===String(node.id))wanted.delete(key);
     wanted.set(identity,{...node,komorebiDraft:identity,komorebiOwner:owner,komorebiV3Creation:true});
    }
   }
+  // Standalone facilities have no building mesh to refresh, but still
+  // belong to the source map and registered POI directory.
+  for(const node of nodes){
+   if(assigned.has(String(node.id)))continue;
+   wanted.set('v3:'+node.id,{...node,komorebiV3Creation:true});
+  }
  }
  const previous=world.sourceMap.elements.filter(e=>e.komorebiDraft||e.komorebiV3Creation);
  if(!world.ready){world.sourceMap.elements=world.sourceMap.elements.filter(e=>!e.komorebiDraft&&!e.komorebiV3Creation).concat([...wanted.values()]);return;}
+ const standaloneOld=previous.filter(e=>e.komorebiV3Creation&&!e.komorebiOwner);
+ const standaloneNext=[...wanted.values()].filter(e=>e.komorebiV3Creation&&!e.komorebiOwner);
+ if(JSON.stringify(standaloneOld)!==JSON.stringify(standaloneNext)){
+  const ids=new Set([...standaloneOld,...standaloneNext].map(e=>String(e.id)));
+  world.sourceMap.elements=world.sourceMap.elements.filter(e=>!standaloneOld.includes(e)).concat(standaloneNext);
+  world.labels=world.labels.filter(l=>l.kind!=='poi'||!ids.has(String(l.osmId)));
+  for(const e of standaloneNext){const label=registeredNodeLabel(e,world.coordinates.xy);if(label)world.labels.push(label);}
+ }
  const affected=new Set([...previous,...wanted.values()].map(e=>e.komorebiOwner));
  for(const owner of affected){
   if(!owner)continue;
