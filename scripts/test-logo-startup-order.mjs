@@ -60,10 +60,12 @@ const other={...feature,osmId:2,points:[[20,20],[24,20],[24,24],[20,24]],bounds:
 const shop={kind:'poi',osmType:'node',osmId:9,x:0,z:0,name:'店舗',tags:{shop:'yes'}};
 const distant={...shop,osmId:10,x:22,z:22};
 const roof={kind:'building',osmType:'way',osmId:1,name:'対象'};
-const partial={ready:false,mapFeatures:[feature,other],labels:[shop,distant,roof]};
+const sourceBuilding=f=>({type:'way',id:f.osmId,tags:{building:'yes'},geometry:[...f.points,f.points[0]].map(([lon,lat])=>({lon,lat}))});
+const sourceShop=s=>({type:'node',id:s.osmId,version:1,lon:s.x,lat:s.z,tags:{...s.tags,name:s.name}});
+const partial={ready:false,mapFeatures:[feature,other],labels:[distant,roof],sourceMap:{elements:[sourceBuilding(feature),sourceBuilding(other),sourceShop(shop),sourceShop(distant)]},coordinates:{xy:e=>[e.lon,e.lat]}};
 const cam={eye:[0,5,15],target:[0,5,0],fovDegrees:45,far:100};
 const picked=selectMapBuilding(partial,cam,50,50,100,100);
-assert.equal(picked.key,'way:1');assert.equal(picked.building,feature);assert.equal(picked.building.previewSource.id,1);assert.equal(picked.label,roof);assert.deepEqual(picked.shops,[shop]);assert.equal(picked.complete,false);
+assert.equal(picked.key,'way:1');assert.equal(picked.building,feature);assert.equal(picked.building.previewSource.id,1);assert.equal(picked.label,roof);assert.deepEqual(picked.shops,[{...shop,osmVersion:1,y:.9,tags:{...shop.tags,name:shop.name}}]);assert.equal(picked.complete,false);
 assert.equal(selectMapBuilding(partial,cam,0,0,100,100),null);
 assert.equal(selectMapBuilding(null,cam,50,50,100,100),null);
 assert.equal(selectMapBuilding(partial,null,50,50,100,100),null);
