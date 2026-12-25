@@ -2,7 +2,9 @@ import {registeredNodeLabel} from './facility-identity.js';
 import {updateMapElement} from './map-building-update.js';
 // World owns the unified map overlay and releases absorbed creation records.
 import {getOsmSourceElement} from './osm-source-snapshot.js';
-import {getSavedOsmTagChange,applyOsmTagChanges} from './osm-pending-changes.js';
+import {getSavedOsmTagChange,applyOsmTagChanges,listOsmChanges,planOsmChanges} from './osm-pending-changes.js';
+import {collectBuildingTenants} from '../objects/buildings/store-matching.js';
+import {createTileGrid} from './tile-grid.js?v=wgs84-grid-20261210';
 export function syncSavedDrafts(world,source,createMeshGeometry,logos,storage=globalThis.localStorage){
  if(!world?.sourceMap||!storage)return;
  const prefix='komorebi:floor-node-drafts:v1:'+source+':';
@@ -30,10 +32,34 @@ export function syncSavedDrafts(world,source,createMeshGeometry,logos,storage=gl
   }
   if(absorbed.size){try{const remaining=records.filter(d=>!absorbed.has(d));if(remaining.length)storage.setItem(key,JSON.stringify(remaining));else storage.removeItem(key);}catch(error){console.warn('Absorbed creation release failed',error);}}
  }
- const previous=world.sourceMap.elements.filter(e=>e.komorebiDraft);
- if(!world.ready){world.sourceMap.elements=world.sourceMap.elements.filter(e=>!e.komorebiDraft).concat([...wanted.values()]);return;}
+ // Reuse the startup planner for v3 creations, with ownership determined
+ // by the same footprint policy as the normal storefront renderer.
+ if(source==='new'&&world.sourceMap.tile){
+  const records=listOsmChanges({storage}).filter(e=>e.operation==='create');
+  const grid=createTileGrid(world.sourceMap.tile);
+  const originals=[...(world.sourceMap.osmSourceElements?.values()||[])];
+  const plan=planOsmChanges(originals,records,{source,containsPosition:p=>{
+   const [x,z]=grid.xy(p);return x>=-1000&&x<1000&&z>-1000&&z<=1000;
+  }});
+  const nodes=plan.elements.slice(originals.length);
+  const base=world.sourceMap.elements.filter(e=>!e.komorebiDraft&&!e.komorebiV3Creation&&!(e.type==='node'&&nodes.some(n=>String(n.id)===String(e.id))));
+  const owners=collectBuildingTenants(base.concat(nodes),world.coordinates.xy,1030);
+  const byId=new Map(nodes.map(e=>[String(e.id),e]));
+  for(const [id,tenants] of owners){
+   for(const t of tenants){
+    const node=t.type==='node'?byId.get(String(t.id)):null;
+    if(!node)continue;
+    const owner='way:'+id,identity='v3:'+node.id;
+    for(const [key,e] of wanted)if(String(e.id)===String(node.id))wanted.delete(key);
+    wanted.set(identity,{...node,komorebiDraft:identity,komorebiOwner:owner,komorebiV3Creation:true});
+   }
+  }
+ }
+ const previous=world.sourceMap.elements.filter(e=>e.komorebiDraft||e.komorebiV3Creation);
+ if(!world.ready){world.sourceMap.elements=world.sourceMap.elements.filter(e=>!e.komorebiDraft&&!e.komorebiV3Creation).concat([...wanted.values()]);return;}
  const affected=new Set([...previous,...wanted.values()].map(e=>e.komorebiOwner));
  for(const owner of affected){
+  if(!owner)continue;
   const old=previous.filter(e=>e.komorebiOwner===owner),next=[...wanted.values()].filter(e=>e.komorebiOwner===owner);
   if(JSON.stringify(old)===JSON.stringify(next))continue;
   const [type,id]=owner.split(':');
@@ -41,7 +67,7 @@ export function syncSavedDrafts(world,source,createMeshGeometry,logos,storage=gl
   if(!building)continue;
   const original=world.sourceMap;
   const staged=Object.defineProperties({},Object.getOwnPropertyDescriptors(original));
-  staged.elements=original.elements.filter(e=>e.komorebiOwner!==owner).concat(next);
+  staged.elements=original.elements.filter(e=>e.komorebiOwner!==owner&&!(e.komorebiV3Creation&&next.some(n=>String(n.id)===String(e.id)))).concat(next);
   world.sourceMap=staged;
   try{
    const result=updateMapElement(world,{type,id,tags:building.tags,version:building.version},createMeshGeometry);
@@ -58,8 +84,8 @@ export function syncSavedDrafts(world,source,createMeshGeometry,logos,storage=gl
 export function observeSavedDrafts(sync,target=globalThis.window){
  if(!target?.addEventListener)return ()=>{};
  const changed=()=>sync();
- const deleted=e=>{if(e.detail?.key?.startsWith('komorebi:floor-node-drafts:v1:'))sync();};
- const storage=e=>{if(e.key===null||e.key?.startsWith('komorebi:floor-node-drafts:v1:'))sync();};
+ const deleted=e=>{if((e.detail?.key?.startsWith('komorebi:floor-node-drafts:v1:')||e.detail?.key?.startsWith('komorebi3d:osm-changes:v3:')))sync();};
+ const storage=e=>{if(e.key===null||(e.key?.startsWith('komorebi:floor-node-drafts:v1:')||e.key?.startsWith('komorebi3d:osm-changes:v3:')))sync();};
  target.addEventListener('komorebi:local-storage-mutated',changed);target.addEventListener('komorebi:floor-drafts-changed',changed);target.addEventListener('komorebi:local-storage-deleted',deleted);target.addEventListener('storage',storage);
  return ()=>{target.removeEventListener('komorebi:local-storage-mutated',changed);target.removeEventListener('komorebi:floor-drafts-changed',changed);target.removeEventListener('komorebi:local-storage-deleted',deleted);target.removeEventListener('storage',storage);};
 }

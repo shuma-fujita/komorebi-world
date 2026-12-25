@@ -61,7 +61,7 @@ export async function loadMap({onLog=()=>{},signal,source='old',tileId=TEST_TILE
   const owned=new Set(records.map(e=>e.type+'/'+e.id));
   const planned=new Map(plan.elements.map(e=>[e.type+'/'+e.id,e]));
   map.elements=map.elements.map(e=>owned.has(e.type+'/'+e.id)?planned.get(e.type+'/'+e.id):e);
-  for(const e of plan.elements.slice(raw.length))map.elements.push(e);
+  for(const e of plan.elements.slice(raw.length))map.elements.push({...e,komorebiV3Creation:true});
   for(const key of plan.absorbed){
    try{
     const entry=records.find(e=>osmChangeStorageKey(e.type,e.id)===key);
