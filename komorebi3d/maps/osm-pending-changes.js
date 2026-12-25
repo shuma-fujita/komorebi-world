@@ -156,3 +156,34 @@ export function applySavedOsmTagChangesToMap(map,{source,onWarning}={}){
 }
 // Backward-compatible exported name: applies the one canonical overlay.
 export const applyPendingOsmTagChangesToMap=applySavedOsmTagChangesToMap;
+
+ // v3 contract: stable local identity for unsent creations; official identity after confirmation.
+ // Legacy v2 records remain untouched until an explicitly approved migration.
+ const CHANGE_PREFIX='komorebi3d:osm-changes:v3:';
+ export function osmChangeStorageKey(type,id){
+  const value=String(id??'');
+  if(!TYPES.has(type)||(!/^[1-9]\d*$/.test(value)&&!(type==='node'&&/^draft\/[a-zA-Z0-9-]+$/.test(value))))throw Error('Invalid OSM change identity');
+  return CHANGE_PREFIX+type+'/'+value;
+ }
+ export function normalizeOsmChangeRecord(value){
+  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid OSM change');
+  const type=value.type,id=String(value.id??''),operation=value.operation;
+  osmChangeStorageKey(type,id);
+  const osmVersion=normalizeVersion(value.osmVersion),draft=id.startsWith('draft/');
+  if(!['create','modify'].includes(operation)||draft&&(operation!=='create'||osmVersion!==null)||operation==='create'&&(type!=='node'||(!draft&&osmVersion===null)))throw Error('Invalid OSM change state');
+  const changes=normalizeChanges(value.changes),baseTags=normalizeTags(value.baseTags);
+  const record={type,id,osmVersion,operation,changes,baseTags};
+  if(operation==='create'){
+   const {lat,lon}=value.position||{};
+   if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw Error('Invalid node position');
+   record.position={lat,lon};
+  }
+  return record;
+ }
+ export function readOsmChange(type,id,storage=globalThis.localStorage){
+  const key=osmChangeStorageKey(type,id),raw=storage.getItem(key);
+  if(raw===null)return null;
+  const record=normalizeOsmChangeRecord(JSON.parse(raw));
+  if(osmChangeStorageKey(record.type,record.id)!==key)throw Error('OSM change key mismatch');
+  return record;
+ }
