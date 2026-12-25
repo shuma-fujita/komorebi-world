@@ -173,6 +173,10 @@ export const applyPendingOsmTagChangesToMap=applySavedOsmTagChangesToMap;
   if(!['create','modify'].includes(operation)||draft&&(operation!=='create'||osmVersion!==null)||operation==='create'&&(type!=='node'||(!draft&&osmVersion===null)))throw Error('Invalid OSM change state');
   const changes=normalizeChanges(value.changes),baseTags=normalizeTags(value.baseTags);
   const record={type,id,osmVersion,operation,changes,baseTags};
+  if(value.createAttempt!==undefined){
+   if(!draft||operation!=='create'||!value.createAttempt||!/^\d+$/.test(String(value.createAttempt.changesetId)))throw Error('Invalid creation recovery state');
+   record.createAttempt={changesetId:String(value.createAttempt.changesetId)};
+  }
   if(operation==='create'){
    const {lat,lon}=value.position||{};
    if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw Error('Invalid node position');
@@ -239,6 +243,7 @@ export const applyPendingOsmTagChangesToMap=applySavedOsmTagChangesToMap;
   const entry=normalizeOsmChangeRecord(value),key=osmChangeStorageKey(entry.type,entry.id);
   const previous=readOsmChange(entry.type,entry.id,storage);
   if(previous?.osmVersion!=null&&(entry.osmVersion===null||entry.osmVersion<previous.osmVersion))throw Error('Cannot replace confirmed OSM change with older state');
+  if(previous?.createAttempt&&JSON.stringify(previous)!==JSON.stringify(entry))throw Error('Cannot overwrite an uncertain creation attempt');
   const serialized=JSON.stringify(entry);
   storage.setItem(key,serialized);
   if(storage.getItem(key)!==serialized)throw Error('OSM change write verification failed');
@@ -247,7 +252,8 @@ export const applyPendingOsmTagChangesToMap=applySavedOsmTagChangesToMap;
  export function confirmOsmCreation(draftId,officialId,version,storage=globalThis.localStorage){
   const draft=readOsmChange('node',draftId,storage);
   if(!draft||!draftId.startsWith('draft/')||draft.operation!=='create'||draft.osmVersion!==null)throw Error('Missing unconfirmed creation');
-  const next=normalizeOsmChangeRecord({...draft,id:String(officialId),osmVersion:version});
+  const {createAttempt,...submitted}=draft;
+  const next=normalizeOsmChangeRecord({...submitted,id:String(officialId),osmVersion:version});
   if(next.osmVersion===null||next.id.startsWith('draft/'))throw Error('Invalid confirmed creation');
   const existing=readOsmChange('node',next.id,storage);
   if(existing&&JSON.stringify(existing)!==JSON.stringify(next))throw Error('Official identity already has a different saved change');
@@ -257,4 +263,12 @@ export const applyPendingOsmTagChangesToMap=applySavedOsmTagChangesToMap;
   storage.removeItem(key);
   if(storage.getItem(key)!==null)throw Error('Confirmed creation saved but draft release failed');
   return entry;
+ }
+
+ // Persist the recovery marker BEFORE the caller attempts an OSM create.
+ // Never clear an uncertain attempt automatically or permit a second attempt.
+ export function beginOsmCreation(draftId,changesetId,storage=globalThis.localStorage){
+  const draft=readOsmChange('node',draftId,storage);
+  if(!draft||!draftId.startsWith('draft/')||draft.operation!=='create'||draft.createAttempt)throw Error('Creation unavailable or already attempted');
+  return writeOsmChange({...draft,createAttempt:{changesetId}},storage);
  }
