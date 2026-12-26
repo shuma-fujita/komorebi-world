@@ -21,7 +21,7 @@ export function syncSavedDrafts(world,source,createMeshGeometry,logos,storage=gl
    const entry=active.get(key);
    const plan=planOsmChanges([original],entry?[entry]:[],{source,containsPosition:()=>false});
    const desired=plan.elements[0];
-   if(JSON.stringify(current.tags)===JSON.stringify(desired.tags)&&current.version===desired.version)continue;
+   if(JSON.stringify(current.tags)===JSON.stringify(desired.tags)&&current.version===desired.version&&(type!=='node'||(current.lat===desired.lat&&current.lon===desired.lon)))continue;
    // Releasing a local overlay may restore an older source version. Stage
    // the source version before invoking the normal guarded geometry update.
    const before=world.sourceMap;
@@ -29,7 +29,7 @@ export function syncSavedDrafts(world,source,createMeshGeometry,logos,storage=gl
    staged.elements=before.elements.map(e=>e===current?{...e,version:original.version}:e);
    world.sourceMap=staged;
    try{
-    const result=updateMapElement(world,{type,id,tags:desired.tags,version:desired.version},createMeshGeometry);
+    const result=updateMapElement(world,{type,id,tags:desired.tags,version:desired.version,...(type==='node'?{position:{lat:desired.lat,lon:desired.lon}}:{})},createMeshGeometry);
     if(!result.applied){world.sourceMap=before;continue;}
     logos?.invalidate();logos?.publishBatch({genericLogoCandidates:result.genericLogoCandidates,mapFeatures:[]});
    }catch(error){world.sourceMap=before;console.warn('Unified modification update failed',error);}

@@ -108,3 +108,22 @@ assert.deepEqual(planOsmChanges([{...staleSource,version:3}],[confirmedRecord],o
  assert.equal(planOsmChanges([original],[confirmedMove],options).elements[0].version,2);
  assert.equal(planOsmChanges([{...original,version:3}],[confirmedMove],options).absorbed.length,1);
  console.log('Shared v3 node position modification contract PASS');
+
+// Execute the real scene update with isolated geometry adapters: old and new owners
+// must both be rebuilt, and releasing a saved position must restore the label.
+const {readFileSync}=await import('node:fs');
+const code=readFileSync(new URL('../komorebi3d/maps/map-building-update.js',import.meta.url),'utf8');
+const {updateMapElement}=new Function('isFacility','normalizeNodePosition','rebuildOne','removeOriginalTriangles','refreshRemoteLogoBuilding','shopsInFocusedBuilding','TENANT_OUTSIDE_TOLERANCE_METRES',code.replace(/^import .*$/gm,'').replaceAll('export function ','function ')+'\nreturn {updateMapElement};')(
+ tags=>!!tags?.name,p=>{if(!Number.isFinite(p.lat)||!Number.isFinite(p.lon))throw Error('bad point');return p;},
+ (map,building)=>({data:null,texturedFaces:[],feature:features.find(f=>f.osmId===building.id),label:null,genericLogoCandidates:[]}),
+ (world,key)=>rebuilt.push(key),()=>{},(buildings,labels,key)=>labels.filter(l=>{const f=buildings.find(b=>b.osmType+':'+b.osmId===key);return l.x>=f.bounds[0]&&l.x<=f.bounds[1];}),1);
+const features=[{type:'building',osmType:'way',osmId:1,bounds:[0,10,0,10],area:100},{type:'building',osmType:'way',osmId:2,bounds:[20,30,0,10],area:100}];
+const rebuilt=[];
+const scene={ready:true,sourceMap:{elements:[{type:'node',id:123,lat:5,lon:5,tags:{name:'Example'},version:1},...features.map(f=>({type:'way',id:f.osmId,tags:{building:'yes'},geometry:[]}))]},coordinates:{xy:p=>[p.lon,p.lat]},meshes:[],buildingSlices:new Map(),liveMeshes:new Map(),texturedFaces:[],mapFeatures:features.slice(),labels:[],genericReady:new Map(),genericPending:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()}};
+const first=updateMapElement(scene,{type:'node',id:123,tags:{name:'Example'},version:1,position:{lat:5,lon:25}},()=>null);
+assert.deepEqual(first.buildingKeys,['way/1','way/2']);assert.deepEqual(rebuilt,['way/1','way/2']);assert.equal(scene.labels[0].x,25);
+rebuilt.length=0;
+assert.deepEqual(updateMapElement(scene,{type:'node',id:123,tags:{name:'Example'},version:1,position:{lat:5,lon:5}},()=>null).buildingKeys,['way/2','way/1']);
+assert.equal(scene.labels[0].x,5);
+assert.equal(updateMapElement(scene,{type:'node',id:123,tags:{name:'Example'},position:{lat:NaN,lon:5}},()=>null).applied,false);
+console.log('Live node movement and release rebuild both owners PASS');

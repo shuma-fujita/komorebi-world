@@ -1,4 +1,5 @@
 import {isFacility} from './facility-identity.js';
+import {normalizeNodePosition} from './osm-pending-changes.js?v=osm-base-changes-20261206';
 // Local scene update for an existing building. No editor, storage or network dependency.
 import {rebuildOne,removeOriginalTriangles,refreshRemoteLogoBuilding} from './remote-logo-geometry.js';
 import {shopsInFocusedBuilding,TENANT_OUTSIDE_TOLERANCE_METRES} from './map-occupants.js?v=shared-outside-1m-20261119';
@@ -8,7 +9,7 @@ export function updateMapBuilding(world,request,createMeshGeometry){
  if(request?.type!=='way')return {applied:false,reason:'invalid-building'};
  return updateMapElement(world,request,createMeshGeometry);
 }
-export function updateMapElement(world,{type,id,tags,version}={},createMeshGeometry){
+export function updateMapElement(world,{type,id,tags,version,position}={},createMeshGeometry){
  if(!world?.ready||!world.sourceMap)return {applied:false,reason:'map-not-ready'};
  if(!['way','node'].includes(type)||id==null||!tags||typeof tags!=='object'||Array.isArray(tags))return {applied:false,reason:'invalid-element'};
  const key=type+'/'+id, map=world.sourceMap;
@@ -20,7 +21,12 @@ export function updateMapElement(world,{type,id,tags,version}={},createMeshGeome
  if(type==='node'&&!isFacility(old.tags)&&!isFacility(tags))return {applied:false,reason:'not-a-facility'};
  if(version!=null&&Number(old.version)>Number(version))return {applied:false,reason:'newer-in-map'};
  // Stage CPU collections only on demand; immutable geometry is shared until replaced.
- const next={...old,tags:{...tags},...(version==null?{}:{version})};
+ let point={};
+ if(position!==undefined){
+  if(type!=='node')return {applied:false,reason:'invalid-point'};
+  try{point=normalizeNodePosition(position);}catch{return {applied:false,reason:'invalid-point'};}
+ }
+ const next={...old,...point,tags:{...tags},...(version==null?{}:{version})};
  const elements=map.elements.slice();elements[index]=next;
  // Preserve non-enumerable source metadata across atomic replacement.
  const sourceMap=Object.defineProperties({},Object.getOwnPropertyDescriptors(map));
@@ -37,9 +43,14 @@ export function updateMapElement(world,{type,id,tags,version}={},createMeshGeome
  else{
   const [x,z]=world.coordinates.xy(next);
   const poi={kind:'poi',osmType:type,osmId:next.id,osmVersion:next.version??null,name:String(tags['name:ja']||tags.name||'').trim(),tags:{...tags},x,z,y:.9};
-  const candidates=world.mapFeatures.filter(f=>f.type==='building'&&f.bounds&&x>=f.bounds[0]-TENANT_OUTSIDE_TOLERANCE_METRES&&x<=f.bounds[1]+TENANT_OUTSIDE_TOLERANCE_METRES&&z>=f.bounds[2]-TENANT_OUTSIDE_TOLERANCE_METRES&&z<=f.bounds[3]+TENANT_OUTSIDE_TOLERANCE_METRES);
-  const owners=candidates.filter(f=>shopsInFocusedBuilding(world.mapFeatures,[poi],f.osmType+':'+f.osmId).length).sort((a,b)=>a.area-b.area);
-  if(owners.length)affected.push(owners[0].osmType+'/'+owners[0].osmId);
+  for(const node of [old,next]){
+   if(!isFacility(node.tags))continue;
+   const [nx,nz]=world.coordinates.xy(node);
+   const probe={...poi,x:nx,z:nz,tags:node.tags};
+   const candidates=world.mapFeatures.filter(f=>f.type==='building'&&f.bounds&&nx>=f.bounds[0]-TENANT_OUTSIDE_TOLERANCE_METRES&&nx<=f.bounds[1]+TENANT_OUTSIDE_TOLERANCE_METRES&&nz>=f.bounds[2]-TENANT_OUTSIDE_TOLERANCE_METRES&&nz<=f.bounds[3]+TENANT_OUTSIDE_TOLERANCE_METRES);
+   const owners=candidates.filter(f=>shopsInFocusedBuilding(world.mapFeatures,[probe],f.osmType+':'+f.osmId).length).sort((a,b)=>a.area-b.area);
+   if(owners.length){const owner=owners[0].osmType+'/'+owners[0].osmId;if(!affected.includes(owner))affected.push(owner);}
+  }
   const labelIndex=staged.labels.findIndex(l=>l.kind==='poi'&&l.osmType===type&&String(l.osmId)===String(id));
   const label=poi.name&&isFacility(tags)&&Math.abs(x)<=1000&&Math.abs(z)<=1000?poi:null;
   if(labelIndex>=0)staged.labels.splice(labelIndex,1,...(label?[label]:[]));
