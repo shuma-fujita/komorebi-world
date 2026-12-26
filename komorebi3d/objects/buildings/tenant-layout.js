@@ -52,10 +52,24 @@ function createLayoutModule(){
   return {outside,inside};
  }
  function basis(p){
-  // Prefer the longest actual wall; canonicalize the undirected orientation.
-  const edges=p.map((a,i)=>{const b=p[(i+1)%p.length],length=distance(a,b);let angle=Math.atan2(b[1]-a[1],b[0]-a[0]);angle=((angle% (Math.PI/2))+Math.PI/2)%(Math.PI/2);if(angle>Math.PI/2-EPS)angle=0;return {length,angle};});
-  edges.sort((a,b)=>b.length-a.length||a.angle-b.angle);
-  const angle=edges[0].angle;return [[Math.cos(angle),Math.sin(angle)],[-Math.sin(angle),Math.cos(angle)]];
+  // Group parallel and perpendicular walls by length, tolerating survey noise.
+  const period=Math.PI/2,tolerance=5*Math.PI/180,angularEps=1e-10;
+  const canonical=a=>((a%period)+period)%period;
+  const separation=(a,b)=>Math.min(Math.abs(a-b),period-Math.abs(a-b));
+  const edges=p.map((a,i)=>{const b=p[(i+1)%p.length];return {length:distance(a,b),angle:canonical(Math.atan2(b[1]-a[1],b[0]-a[0]))};});
+  edges.sort((a,b)=>a.angle-b.angle||b.length-a.length);
+  const lengthEps=edges.reduce((s,e)=>s+e.length,0)*1e-12;
+  let best=null;
+  for(const candidate of edges.flatMap(e=>[canonical(e.angle-tolerance),canonical(e.angle+tolerance),e.angle])){
+   const group=edges.filter(e=>separation(candidate,e.angle)<=tolerance+angularEps);
+   const weight=group.reduce((s,e)=>s+e.length,0);
+   const x=group.reduce((s,e)=>s+e.length*Math.cos(4*e.angle),0),y=group.reduce((s,e)=>s+e.length*Math.sin(4*e.angle),0);
+   let angle=canonical(Math.atan2(y,x)/4);
+   if(angle<angularEps||period-angle<angularEps)angle=0;
+   const alignment=Math.hypot(x,y);
+   if(!best||weight>best.weight+lengthEps||Math.abs(weight-best.weight)<=lengthEps&&(alignment>best.alignment+lengthEps||Math.abs(alignment-best.alignment)<=lengthEps&&angle<best.angle-angularEps))best={weight,alignment,angle};
+  }
+  const angle=best.angle;return [[Math.cos(angle),Math.sin(angle)],[-Math.sin(angle),Math.cos(angle)]];
  }
  const dot=(p,v)=>p[0]*v[0]+p[1]*v[1];
  const total=pieces=>pieces.reduce((s,p)=>s+area(p),0);

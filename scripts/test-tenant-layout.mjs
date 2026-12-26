@@ -47,4 +47,22 @@ assert.equal(passage.ok,true);
 assert.equal(passage.unassigned.length,0);
 assert.ok(Math.abs(total(passage.regions.find(r=>r.key==='a').pieces)-164)<1e-5);
 
+
+// Dominant wall direction must survive a longer diagonal and small survey noise.
+const trap=[[0,0],[30,0],[90,100],[0,100]];
+const noisy=[[0,0],[10,-.25],[20,.25],[30,0],[90,100],[60,100.5],[30,99.5],[0,100],[.5,67],[-.5,33]];
+const axisError=(axes,angle)=>Math.abs(Math.sin(4*(Math.atan2(axes[0][1],axes[0][0])-angle)))/4;
+for(const poly of [trap,noisy]){
+ for(const angle of [0,.43,1.56]){
+  const rot=([x,y])=>[x*Math.cos(angle)-y*Math.sin(angle),x*Math.sin(angle)+y*Math.cos(angle)];
+  const points=poly.map(rot),tenants=[node('a',10,20),node('b',25,80)].map(t=>({...t,point:rot(t.point)}));
+  const result=buildTenantLayout(points,tenants);
+  assert.equal(result.ok,true,result.reason);
+  assert.ok(axisError(result.axes,angle)<.02);
+  assert.ok(Math.abs(total(result.regions.flatMap(r=>r.pieces))-area(points))<1e-5);
+  const reversed=buildTenantLayout([...points].reverse(),tenants);
+  assert.ok(axisError(reversed.axes,Math.atan2(result.axes[0][1],result.axes[0][0]))<1e-8);
+ }
+}
+
 console.log('Tenant layout PASS');
