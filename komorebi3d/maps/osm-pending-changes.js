@@ -177,6 +177,29 @@ export const applyPendingOsmTagChangesToMap=applySavedOsmTagChangesToMap;
    if(!draft||operation!=='create'||!value.createAttempt||!/^\d+$/.test(String(value.createAttempt.changesetId)))throw Error('Invalid creation recovery state');
    record.createAttempt={changesetId:String(value.createAttempt.changesetId)};
   }
+  // Exact metadata from a successful tag-only PUT; never a display overlay.
+  if(value.confirmedSource!==undefined){
+   const source=value.confirmedSource;
+   if(osmVersion===null||!source||source.type!==type||String(source.id)!==id||source.version!==osmVersion||
+      (source.visible!==undefined&&source.visible!==true))throw Error('Invalid confirmed OSM source');
+   const tags=normalizeTags(source.tags);
+   if(tags===null)throw Error('Missing confirmed OSM tags');
+   const expected=applyOsmTagChanges(baseTags,changes);
+   if(Object.keys(tags).length!==Object.keys(expected).length||Object.entries(tags).some(([k,v])=>!own(expected,k)||expected[k]!==v))throw Error('Confirmed OSM tags mismatch');
+   const snapshot={type,id,version:osmVersion,tags,...(source.visible===true?{visible:true}:{})};
+   if(type==='node'){
+    const {lat,lon}=source;
+    if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw Error('Invalid confirmed node position');
+    Object.assign(snapshot,{lat,lon});
+   }else if(type==='way'){
+    if(!Array.isArray(source.nodes)||source.nodes.length<2||source.nodes.some(ref=>!/^[1-9]\d*$/.test(String(ref))))throw Error('Invalid confirmed way nodes');
+    snapshot.nodes=source.nodes.map(String);
+   }else{
+    if(!Array.isArray(source.members)||source.members.some(m=>!TYPES.has(m?.type)||!/^[1-9]\d*$/.test(String(m.ref))||typeof m.role!=='string'))throw Error('Invalid confirmed relation members');
+    snapshot.members=source.members.map(m=>({type:m.type,ref:String(m.ref),role:m.role}));
+   }
+   record.confirmedSource=snapshot;
+  }
   if(operation==='create'){
    const {lat,lon}=value.position||{};
    if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw Error('Invalid node position');

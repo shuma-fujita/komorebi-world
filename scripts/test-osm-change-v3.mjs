@@ -69,3 +69,12 @@ assert.equal(readOsmChange('node',recovery.id,storage),null);
 assert.equal(planOsmChanges([], [recovered],options).elements.length,1);
 assert.equal(planOsmChanges([{...original,id:124,version:2}], [recovered],options).absorbed.length,1);
 console.log('OSM v3 uncertain creation recovery PASS');
+
+ // Exact successful PUT metadata remains available without changing old records.
+ const confirmedSnapshot={type:'node',id:'991',version:2,lat:35.78,lon:139.90,tags:{name:'GU',shop:'clothes'}};
+ const confirmedRecord={type:'node',id:'991',operation:'modify',osmVersion:2,baseTags:{name:'GU'},changes:{shop:'clothes'},confirmedSource:confirmedSnapshot};
+ assert.deepEqual(JSON.parse(JSON.stringify(normalizeOsmChangeRecord(confirmedRecord))).confirmedSource,confirmedSnapshot);
+ assert.throws(()=>normalizeOsmChangeRecord({...confirmedRecord,confirmedSource:{...confirmedSnapshot,version:1}}));
+ assert.throws(()=>normalizeOsmChangeRecord({...confirmedRecord,confirmedSource:{...confirmedSnapshot,tags:{name:'GU'}}}));
+ assert.throws(()=>normalizeOsmChangeRecord({...confirmedRecord,confirmedSource:{...confirmedSnapshot,visible:false}}));
+ console.log('Confirmed OSM source metadata PASS');
