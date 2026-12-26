@@ -64,7 +64,7 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
   const key=type+'/'+id;
   const original=world.sourceMap.reviewStorageOriginalTags?.get(key);
   return {source:world.mapSource,tileId:world.tileId,ready:world.ready&&!busy,tags:{...element.tags},baseTags:{...(original??element.tags)},version:element.version??null,
-   osmSource:getOsmSourceElement(world.sourceMap,type,id)};
+   ...(type==='node'?{position:{lat:element.lat,lon:element.lon}}:{}),osmSource:getOsmSourceElement(world.sourceMap,type,id)};
  }
  function updateBuilding(request){
   if(request?.type!=='way')return {applied:false,reason:'invalid-building'};
