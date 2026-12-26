@@ -19,7 +19,8 @@ const key='komorebi3d:osm-tag-changes:v2:way/1';
 const record=JSON.stringify({type:'way',id:'1',osmVersion:null,changes:{building:'retail'},baseTags:{building:'yes'}});
 globalThis.localStorage={length:1,key:()=>key,getItem:k=>k===key?record:null};
 assert.equal((await loadMap({source:'old',tileId:tileUnderTest})).elements[0].tags.building,'yes');
-assert.equal((await loadMap({source:'new',tileId:tileUnderTest})).elements[0].tags.building,'retail');
+assert.equal((await loadMap({source:'new',tileId:tileUnderTest})).elements[0].tags.building,'yes');
+assert.equal(localStorage.getItem(key),record); // legacy data is ignored, never removed
 
 const v3key='komorebi3d:osm-changes:v3:node/123';
 const v3={type:'node',id:'123',osmVersion:1,operation:'create',changes:{name:'Example'},baseTags:{},position:{lat:35.78444,lon:139.90061}};

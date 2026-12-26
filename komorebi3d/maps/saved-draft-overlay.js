@@ -2,7 +2,7 @@ import {registeredNodeLabel} from './facility-identity.js';
 import {updateMapElement} from './map-building-update.js';
 // World owns the unified map overlay and releases absorbed creation records.
 import {getOsmSourceElement} from './osm-source-snapshot.js';
-import {getSavedOsmTagChange,applyOsmTagChanges,listOsmChanges,planOsmChanges} from './osm-pending-changes.js';
+import {listOsmChanges,planOsmChanges} from './osm-pending-changes.js';
 import {collectBuildingTenants} from '../objects/buildings/store-matching.js';
 import {createTileGrid} from './tile-grid.js?v=wgs84-grid-20261210';
 export function syncSavedDrafts(world,source,createMeshGeometry,logos,storage=globalThis.localStorage){
@@ -18,10 +18,9 @@ export function syncSavedDrafts(world,source,createMeshGeometry,logos,storage=gl
    if(!original)continue;
    const current=world.sourceMap.elements.find(e=>e.type===type&&String(e.id)===id);
    if(!current)continue;
-   const legacy=getSavedOsmTagChange(type,id);
    const entry=active.get(key);
    const plan=planOsmChanges([original],entry?[entry]:[],{source,containsPosition:()=>false});
-   const desired=entry?plan.elements[0]:legacy?{...original,tags:applyOsmTagChanges(original.tags,legacy.changes),version:legacy.osmVersion??original.version}:original;
+   const desired=plan.elements[0];
    if(JSON.stringify(current.tags)===JSON.stringify(desired.tags)&&current.version===desired.version)continue;
    // Releasing a local overlay may restore an older source version. Stage
    // the source version before invoking the normal guarded geometry update.
@@ -37,31 +36,7 @@ export function syncSavedDrafts(world,source,createMeshGeometry,logos,storage=gl
   }
   Object.defineProperty(world.sourceMap,'komorebiV3Modified',{value:tracked,configurable:true});
  }
- const prefix='komorebi:floor-node-drafts:v1:'+source+':';
  const wanted=new Map();
- for(const key of Array.from({length:storage.length},(_,i)=>storage.key(i))){if(!key?.startsWith(prefix))continue;
-  const owner=key.slice(prefix.length),feature=world.sourceMap.elements.find(e=>e.tags?.building&&e.type+':'+e.id===owner);
-  if(!feature)continue;
-  let records;try{records=JSON.parse(storage.getItem(key));}catch{continue;}
-  if(!Array.isArray(records))continue;
-  const absorbed=new Set();
-  for(const d of records){
-   if(!d?.draftNode||!Array.isArray(d.draftPoint)||d.draftPoint.length!==2||!d.draftPoint.every(Number.isFinite)||!d.tags)continue;
-   if(d.tileId!=null&&String(d.tileId)!==String(world.sourceMap.tile?.id))continue;
-   const official=String(d.createAttempt?.officialId??'');
-   if(official&&!/^[1-9]\d*$/.test(official))continue;
-   if(official&&source==='new'&&Number(getOsmSourceElement(world.sourceMap,'node',official)?.version)>=1){absorbed.add(d);continue;}
-   const geo=Number.isFinite(d.geo?.lat)&&Number.isFinite(d.geo?.lon)?d.geo:world.coordinates.osmAt(...d.draftPoint);
-   if(!Number.isFinite(geo.lat)||!Number.isFinite(geo.lon))continue;
-   const identity=owner+'/'+d.osmId;
-   let hash=0;for(const c of identity)hash=(Math.imul(hash,31)+c.charCodeAt(0))>>>0;
-   let id=-(10000000000+hash);while([...wanted.values()].some(e=>e.id===id))id--;
-   if(official)id=Number(official);
-   const saved=official?getSavedOsmTagChange('node',official):null;
-   wanted.set(identity,{type:'node',id,lat:geo.lat,lon:geo.lon,tags:saved?applyOsmTagChanges(d.tags,saved.changes):{...d.tags},...(official?{version:saved?.osmVersion??1}:{}),komorebiDraft:identity,komorebiOwner:owner});
-  }
-  if(absorbed.size){try{const remaining=records.filter(d=>!absorbed.has(d));if(remaining.length)storage.setItem(key,JSON.stringify(remaining));else storage.removeItem(key);}catch(error){console.warn('Absorbed creation release failed',error);}}
- }
  // Reuse the startup planner for v3 creations, with ownership determined
  // by the same footprint policy as the normal storefront renderer.
  if(source==='new'&&world.sourceMap.tile){
@@ -82,7 +57,6 @@ export function syncSavedDrafts(world,source,createMeshGeometry,logos,storage=gl
     if(!node)continue;
     assigned.add(String(node.id));
     const owner='way:'+id,identity='v3:'+node.id;
-    for(const [key,e] of wanted)if(String(e.id)===String(node.id))wanted.delete(key);
     wanted.set(identity,{...node,komorebiDraft:identity,komorebiOwner:owner,komorebiV3Creation:true});
    }
   }
@@ -130,8 +104,8 @@ export function syncSavedDrafts(world,source,createMeshGeometry,logos,storage=gl
 export function observeSavedDrafts(sync,target=globalThis.window){
  if(!target?.addEventListener)return ()=>{};
  const changed=()=>sync();
- const deleted=e=>{if((e.detail?.key?.startsWith('komorebi:floor-node-drafts:v1:')||e.detail?.key?.startsWith('komorebi3d:osm-changes:v3:')))sync();};
- const storage=e=>{if(e.key===null||(e.key?.startsWith('komorebi:floor-node-drafts:v1:')||e.key?.startsWith('komorebi3d:osm-changes:v3:')))sync();};
+ const deleted=e=>{if(e.detail?.key?.startsWith('komorebi3d:osm-changes:v3:'))sync();};
+ const storage=e=>{if(e.key===null||e.key?.startsWith('komorebi3d:osm-changes:v3:'))sync();};
  target.addEventListener('komorebi:local-storage-mutated',changed);target.addEventListener('komorebi:floor-drafts-changed',changed);target.addEventListener('komorebi:local-storage-deleted',deleted);target.addEventListener('storage',storage);
  return ()=>{target.removeEventListener('komorebi:local-storage-mutated',changed);target.removeEventListener('komorebi:floor-drafts-changed',changed);target.removeEventListener('komorebi:local-storage-deleted',deleted);target.removeEventListener('storage',storage);};
 }

@@ -1,4 +1,4 @@
-import {reconcilePendingOsmTagChanges,applySavedOsmTagChangesToMap,listOsmChanges,planOsmChanges,osmChangeStorageKey,normalizeOsmChangeRecord} from './osm-pending-changes.js?v=osm-base-changes-20261206';
+import {listOsmChanges,planOsmChanges,osmChangeStorageKey,normalizeOsmChangeRecord} from './osm-pending-changes.js?v=osm-base-changes-20261206';
 import {captureOsmSourceElements} from './osm-source-snapshot.js?v=osm-review-20261225';
 import {createTileGrid} from './tile-grid.js?v=wgs84-grid-20261210';
 // Two independent 2km Matsudo snapshots. No 500m or live Overpass fetch.
@@ -55,19 +55,15 @@ export async function loadMap({onLog=()=>{},signal,source='old',tileId=TEST_TILE
    return x>=-1000&&x<1000&&z>-1000&&z<=1000;
   }});
   const raw=map.elements;
-  reconcilePendingOsmTagChanges(map,options);
-  const applied=applySavedOsmTagChangesToMap(map,options);
-  // v3 takes precedence for identities it owns; preserve unrelated v2 edits.
+  Object.defineProperty(map,'reviewStorageOriginalTags',{value:new Map(),configurable:true});
+  // Only v3 records participate in rendering.
   Object.defineProperty(map,'komorebiV3Modified',{value:new Set(records.filter(e=>e.operation==='modify').map(e=>e.type+'/'+e.id)),configurable:true});
-  // v3 overlays must retain the same immutable baseline as legacy overlays.
+  // Retain the immutable baseline for editing and manual release.
   for(const entry of records){
    const key=entry.type+'/'+entry.id,original=map.osmSourceElements.get(key);
    if(original)map.reviewStorageOriginalTags.set(key,{...original.tags});
   }
-  const owned=new Set(records.map(e=>e.type+'/'+e.id));
-  const planned=new Map(plan.elements.map(e=>[e.type+'/'+e.id,e]));
-  map.elements=map.elements.map(e=>owned.has(e.type+'/'+e.id)?planned.get(e.type+'/'+e.id):e);
-  for(const e of plan.elements.slice(raw.length))map.elements.push({...e,komorebiV3Creation:true});
+  map.elements=plan.elements.map((e,i)=>i<raw.length?e:{...e,komorebiV3Creation:true});
   for(const key of plan.absorbed){
    try{
     const entry=records.find(e=>osmChangeStorageKey(e.type,e.id)===key);
@@ -75,7 +71,7 @@ export async function loadMap({onLog=()=>{},signal,source='old',tileId=TEST_TILE
     if(current&&JSON.stringify(normalizeOsmChangeRecord(current))===JSON.stringify(entry))localStorage.removeItem(key);
    }catch(error){options.onWarning('v3 release failed: '+error.message);}
   }
-  if(applied)onLog('OSMタグ変更: '+applied+'件を新2km表示に反映');
+  if(records.length)onLog('OSM v3記録: '+records.length+'件を照合');
  }
  onLog('JSON: '+label+' 検証PASS / 要素 '+map.elements.length+'件 / '+Math.round(performance.now()-start)+'ms');
  return map;
