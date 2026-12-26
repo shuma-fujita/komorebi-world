@@ -59,6 +59,11 @@ export async function loadMap({onLog=()=>{},signal,source='old',tileId=TEST_TILE
   const applied=applySavedOsmTagChangesToMap(map,options);
   // v3 takes precedence for identities it owns; preserve unrelated v2 edits.
   Object.defineProperty(map,'komorebiV3Modified',{value:new Set(records.filter(e=>e.operation==='modify').map(e=>e.type+'/'+e.id)),configurable:true});
+  // v3 overlays must retain the same immutable baseline as legacy overlays.
+  for(const entry of records){
+   const key=entry.type+'/'+entry.id,original=map.osmSourceElements.get(key);
+   if(original)map.reviewStorageOriginalTags.set(key,{...original.tags});
+  }
   const owned=new Set(records.map(e=>e.type+'/'+e.id));
   const planned=new Map(plan.elements.map(e=>[e.type+'/'+e.id,e]));
   map.elements=map.elements.map(e=>owned.has(e.type+'/'+e.id)?planned.get(e.type+'/'+e.id):e);

@@ -31,3 +31,12 @@ assert.equal((await loadMap({source:'new',tileId:tileUnderTest})).elements.filte
 elements.push({type:'node',id:123,version:1,lat:35.78444,lon:139.90061,tags:{name:'Example'}});
 assert.equal((await loadMap({source:'new',tileId:tileUnderTest})).elements.filter(e=>e.id===123).length,1);
 assert.equal(data.has(v3key),false);
+
+// An unsent v3 addition must not become its own editing baseline after reload.
+const editKey='komorebi3d:osm-changes:v3:node/21';
+data.set(editKey,JSON.stringify({type:'node',id:'21',operation:'modify',osmVersion:null,changes:{level:'0'},baseTags:{shop:'yes'}}));
+const edited=await loadMap({source:'new',tileId:'0_0'});
+assert.equal(edited.elements.find(e=>e.id===21&&e.type==='node').tags.level,'0');
+assert.deepEqual(edited.reviewStorageOriginalTags.get('node/21'),{shop:'yes'});
+assert.deepEqual(edited.osmSourceElements.get('node/21').tags,{shop:'yes'});
+assert.ok(data.has(editKey));
