@@ -1,9 +1,9 @@
 // Same-origin localStorage inventory for the fifth Komorebi panel.
 // No migration, bulk deletion, OSM API calls, or silent key removal.
-import {releaseStoredOsmTagChange} from './maps/osm-pending-changes.js?v=osm-base-changes-20261206';
+import {normalizeOsmChangeRecord} from './maps/osm-pending-changes.js?v=osm-base-changes-20261206';
 import {listLocalStorage,removeCheckedStorageKey} from './local-storage.js';
-const PREFIX='komorebi3d:osm-tag-changes:v2:';
-const RE_SHARED=/^(node|way|relation)\/([1-9]\d*)$/;
+const PREFIX='komorebi3d:osm-changes:v3:';
+const RE_SHARED=/^(node|way|relation)\/([1-9]\d*|draft\/[a-zA-Z0-9-]+)$/;
 const sensitiveKey=key=>/(?:token|oauth|secret|password|passwd|credential|auth|session|bearer|jwt|cookie|api[_:-]?key|private[_:-]?key)/i.test(key);
 const sensitiveValue=value=>/(?:access_token|refresh_token|client_secret|authorization|bearer\s+[a-z0-9._~-]|["'](?:token|secret|password|api[_-]?key|session)["']\s*:)/i.test(value);
 export function keyDescription(key){
@@ -13,9 +13,7 @@ export function keyDescription(key){
  if(key==='komorebi-builder-map-sources-v1')return 'BuilderのA/B地図世代選択';
  if(key==='komorebi3d-render-mode-dev')return '前回選択した描画モード（A / B / 比較）';
  if(key==='komorebi3d-osm-test-links-v1')return '本番OSM要素とテストOSMのコピー先IDの対応';
- if(key.startsWith(PREFIX))return '共通OSMタグ変更（osmVersion:null＝動作確認／整数＝本番送信成功）';
- if(key.startsWith('komorebi3d:osm-production-pending:v1:'))return '旧形式：本番OSM送信済みの変更記録（自動移行なし）';
- if(key.startsWith('komorebi3d:osm-review-storage-check:v1:'))return '旧形式：動作確認のタグ変更記録（自動移行なし）';
+ if(key.startsWith(PREFIX))return '共通OSM変更（作成・更新／位置・タグ・送信状態）';
  return 'サイト内の保存データ（用途はキー名・内容で確認）';
 }
 // Use only the saved diff and baseline to display an OSM name; no remote lookup.
@@ -37,13 +35,16 @@ export function storedOsmName(key,value){
  return '';
 }
 export {listLocalStorage};
-export function deleteLocalStorageKey(key,expectedValue,storage=globalThis.localStorage,{release=releaseStoredOsmTagChange}={}){
+export function deleteLocalStorageKey(key,expectedValue,storage=globalThis.localStorage){
  const suffix=typeof key==='string'&&key.startsWith(PREFIX)?key.slice(PREFIX.length):null;
  const match=suffix?.match(RE_SHARED);
- removeCheckedStorageKey(key,expectedValue,storage,{remove:k=>{
-  if(match&&storage===globalThis.localStorage)release(match[1],match[2]);
-  else storage.removeItem(k);
- }});
+ if(suffix!==null){
+  const record=normalizeOsmChangeRecord(JSON.parse(expectedValue));
+  if(!match||record.type!==match[1]||record.id!==match[2])throw Error('OSM変更の識別子が不正です。');
+  if(record.createAttempt||record.osmVersion!==null)throw Error('本番送信済みまたは登録結果の確認が必要な記録は削除できません。');
+ }
+ // Preserve obsolete records as ordinary inventory; never remove them automatically.
+ removeCheckedStorageKey(key,expectedValue,storage);
  return {key,osm:match?{type:match[1],id:match[2]}:null};
 }
 const text=(doc,tag,value,className)=>{
