@@ -13,7 +13,6 @@ function normalizeChanges(changes){
    throw Error('変更タグの名前または値が不正です。');
   result[key]=value;
  }
- if(!Object.keys(result).length)throw Error('保存するタグ変更がありません。');
  return result;
 }
 function normalizeTags(tags){
@@ -40,6 +39,15 @@ function normalizeVersion(version){
  if(!Number.isSafeInteger(version)||version<1)throw Error('本番OSMの確定バージョンが不正です。');
  return version;
 }
+export function normalizeNodePosition(value){
+ if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid node position');
+ const {lat,lon}=value;
+ if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw Error('Invalid node position');
+ return {lat,lon};
+}
+export function sameNodePosition(a,b){
+ return !!a&&!!b&&Number.isFinite(a.lat)&&Number.isFinite(a.lon)&&a.lat===b.lat&&a.lon===b.lon;
+}
 function absorbed(entry,element){
  if(entry.osmVersion!==null){
   const version=Number(element.version);
@@ -47,7 +55,7 @@ function absorbed(entry,element){
  }
  // An unsent local edit has no confirmed version; compare only its changes.
  const tags=element.tags||{};
- return Object.entries(entry.changes).every(([tag,val])=>
+ return (!entry.position||sameNodePosition(entry.position,element))&&Object.entries(entry.changes).every(([tag,val])=>
   val===null?!own(tags,tag):own(tags,tag)&&tags[tag]===val);
 }
  const CHANGE_PREFIX='komorebi3d:osm-changes:v3:';
@@ -68,7 +76,7 @@ function absorbed(entry,element){
    if(!draft||operation!=='create'||!value.createAttempt||!/^\d+$/.test(String(value.createAttempt.changesetId)))throw Error('Invalid creation recovery state');
    record.createAttempt={changesetId:String(value.createAttempt.changesetId)};
   }
-  // Exact metadata from a successful tag-only PUT; never a display overlay.
+  // Exact metadata from a successful PUT; never a display overlay.
   if(value.confirmedSource!==undefined){
    const source=value.confirmedSource;
    if(osmVersion===null||!source||source.type!==type||String(source.id)!==id||source.version!==osmVersion||
@@ -91,11 +99,21 @@ function absorbed(entry,element){
    }
    record.confirmedSource=snapshot;
   }
+  // Legacy v3 tag-only and creation records retain their exact representation.
+  // A modification with a coordinate diff must carry an explicit baseline.
   if(operation==='create'){
-   const {lat,lon}=value.position||{};
-   if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw Error('Invalid node position');
-   record.position={lat,lon};
+   record.position=normalizeNodePosition(value.position);
+   if(value.basePosition!==undefined){
+    if(value.basePosition!==null)throw Error('Creation has no base position');
+    record.basePosition=null;
+   }
+  }else if(value.position!==undefined||value.basePosition!==undefined){
+   if(type!=='node')throw Error('Only nodes may have a position change');
+   record.position=normalizeNodePosition(value.position);
+   record.basePosition=normalizeNodePosition(value.basePosition);
   }
+  if(record.position&&record.confirmedSource&&!sameNodePosition(record.position,record.confirmedSource))throw Error('Confirmed OSM position mismatch');
+  if(!Object.keys(changes).length&&!(operation==='modify'&&record.position&&!sameNodePosition(record.position,record.basePosition)))throw Error('保存する変更がありません。');
   return record;
  }
  export function readOsmChange(type,id,storage=globalThis.localStorage){
@@ -129,7 +147,7 @@ function absorbed(entry,element){
     absorbedKeys.push(osmChangeStorageKey(entry.type,entry.id));continue;
    }
    if(original){
-    result[index]={...original,tags:entry.confirmedSource?{...entry.confirmedSource.tags}:applyOsmTagChanges(original.tags,entry.changes),...(entry.osmVersion===null?{}:{version:entry.osmVersion})};
+    result[index]={...original,...(entry.position||{}),tags:entry.confirmedSource?{...entry.confirmedSource.tags}:applyOsmTagChanges(original.tags,entry.changes),...(entry.osmVersion===null?{}:{version:entry.osmVersion})};
    }else if(entry.operation==='create'&&containsPosition(entry.position)){
     const draft=entry.osmVersion===null;
     result.push({type:'node',id:draft?entry.id:Number(entry.id),...entry.position,tags:applyOsmTagChanges(entry.baseTags,entry.changes),...(draft?{komorebiDraft:entry.id}:{version:entry.osmVersion})});
