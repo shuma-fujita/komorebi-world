@@ -78,3 +78,7 @@ console.log('OSM v3 uncertain creation recovery PASS');
  assert.throws(()=>normalizeOsmChangeRecord({...confirmedRecord,confirmedSource:{...confirmedSnapshot,tags:{name:'GU'}}}));
  assert.throws(()=>normalizeOsmChangeRecord({...confirmedRecord,confirmedSource:{...confirmedSnapshot,visible:false}}));
  console.log('Confirmed OSM source metadata PASS');
+
+const staleSource={type:'node',id:991,version:1,lat:35.78,lon:139.90,tags:{name:'GU',obsolete:'yes'}};
+assert.deepEqual(planOsmChanges([staleSource],[confirmedRecord],options).elements[0].tags,confirmedSnapshot.tags);
+assert.deepEqual(planOsmChanges([{...staleSource,version:3}],[confirmedRecord],options).elements[0].tags,staleSource.tags);

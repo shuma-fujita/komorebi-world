@@ -238,7 +238,7 @@ export const applyPendingOsmTagChangesToMap=applySavedOsmTagChangesToMap;
     absorbedKeys.push(osmChangeStorageKey(entry.type,entry.id));continue;
    }
    if(original){
-    result[index]={...original,tags:applyOsmTagChanges(original.tags,entry.changes),...(entry.osmVersion===null?{}:{version:entry.osmVersion})};
+    result[index]={...original,tags:entry.confirmedSource?{...entry.confirmedSource.tags}:applyOsmTagChanges(original.tags,entry.changes),...(entry.osmVersion===null?{}:{version:entry.osmVersion})};
    }else if(entry.operation==='create'&&containsPosition(entry.position)){
     const draft=entry.osmVersion===null;
     result.push({type:'node',id:draft?entry.id:Number(entry.id),...entry.position,tags:applyOsmTagChanges(entry.baseTags,entry.changes),...(draft?{komorebiDraft:entry.id}:{version:entry.osmVersion})});
