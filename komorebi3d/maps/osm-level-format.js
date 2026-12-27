@@ -20,3 +20,12 @@ export function parseIntegerLevel(level,{unsigned=false}={}){
  const numbers=tokens.map(Number);
  return numbers.every(Number.isSafeInteger)?[...new Set(numbers)]:null;
 }
+
+// Directory order uses the first recorded integer floor, as before.
+// Reject malformed membership rather than accepting a numeric prefix.
+export function compareTenantLevel(a,b){
+ const x=parseIntegerLevel(a.tags?.level)?.[0],y=parseIntegerLevel(b.tags?.level)?.[0];
+ if(x!==undefined&&y!==undefined&&x!==y)return y-x;
+ if((x!==undefined)!==(y!==undefined))return x!==undefined?-1:1;
+ return a.name.localeCompare(b.name,'ja');
+}

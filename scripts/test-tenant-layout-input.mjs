@@ -40,3 +40,21 @@ for(const e of [draft,confirmed,absorbed]){
  assert.equal(registered.length,directory.length);
  if(directory.length){assert.equal(directory[0].osmId,e.id);assert.equal(directory[0].osmVersion,1);assert.equal(directory[0].tags.level,'1');}
 }
+
+// Both directory paths share strict OSM membership ordering, without rewriting tags.
+const {compareTenantLevel,parseIntegerLevel}=await import('../komorebi3d/maps/osm-level-format.js');
+const {shopsInFocusedBuilding}=await import('../komorebi3d/maps/map-occupants.js');
+const inputs=[['F','0,1,2'],['C','-1;0;1'],['A','3;4;5'],['D','2abc'],['E',undefined],['B','0'],['G','1;;2']];
+const nodes=inputs.map(([name,level],i)=>({type:'node',id:100+i,tags:{shop:'yes',name,...(level===undefined?{}:{level})},...p(5+i,5)}));
+const expected=['A','B','C','D','E','F','G'];
+assert.deepEqual(nodes.map(e=>({name:e.tags.name,tags:e.tags})).sort(compareTenantLevel).map(e=>e.name),expected);
+assert.deepEqual(buildingTenantDirectory([building,...nodes],project,100,1).map(e=>e.name),expected);
+const footprint={type:'building',osmType:'way',osmId:1,points:[[0,0],[20,0],[20,10],[0,10]]};
+const labels=nodes.map(e=>({kind:'poi',osmId:e.id,name:e.tags.name,tags:e.tags,x:e.lon,z:e.lat}));
+assert.deepEqual(shopsInFocusedBuilding([footprint],labels,'way:1').map(e=>e.name),expected);
+assert.deepEqual(nodes.map(e=>e.tags.level),inputs.map(e=>e[1]));
+assert.deepEqual(parseIntegerLevel('3;4;5'),[3,4,5]);
+assert.equal(parseIntegerLevel('0,1,2'),null);
+assert.equal(parseIntegerLevel('2abc'),null);
+assert.equal(parseIntegerLevel('1;;2'),null);
+console.log('Shared strict tenant level ordering PASS');

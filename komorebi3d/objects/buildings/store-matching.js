@@ -1,3 +1,4 @@
+import {compareTenantLevel} from '../../maps/osm-level-format.js?v=level-format-v1-20261124';
 import {isFacility,isRegisteredFacility} from '../../maps/facility-identity.js';
 // Shared POI-to-OSM-footprint matcher: smallest containing building wins.
 // A POI outside all footprints may match only one unique nearby building.
@@ -193,5 +194,5 @@ export function buildingTenantDirectory(elements,project,halfSize,buildingId){
   if(t.type==='node'&&t.point)return [{...base,kind:'poi',x:t.point[0],z:t.point[1],y:.9,...(t.outsideFootprint?{outsideFootprint:true}:{})}];
   if(t.type==='way'&&t.polygon)return [{...base,kind:'tenant-way',polygon:t.polygon,ownerBuildingId:buildingId}];
   return [];
- }).sort((a,b)=>{const x=Number.parseFloat(a.tags.level),y=Number.parseFloat(b.tags.level);return Number.isFinite(x)&&Number.isFinite(y)&&x!==y?y-x:Number.isFinite(x)!==Number.isFinite(y)?(Number.isFinite(x)?-1:1):a.name.localeCompare(b.name,'ja');});
+ }).sort(compareTenantLevel);
 }
