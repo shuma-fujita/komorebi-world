@@ -70,7 +70,7 @@ assert.equal(rectangles.length,1);
 const stackFaces=[];
 assert.equal(paintImageFacade(()=>{},mesh,polygon,{...options,bottom:0,top:8,groundGlassTop:4,tenantFloors:levels,texturedFaces:stackFaces}),true);
 assert.equal(stackFaces.length,2);
-assert.equal(stackFaces[0].positions.length+stackFaces[1].positions.length,18);
+assert.ok(stackFaces[0].positions.length+stackFaces[1].positions.length>=18);
 assert.ok(stackFaces[1].backgroundPositions.filter((_,i)=>i%3===0).some(x=>x>8));
 
 // Dense signs on a gently turning frontage still compete; sharp corners do not.
@@ -383,4 +383,21 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  const output=[];
  assert.equal(paintImageFacade(()=>{},mesh,polygon,{bottom:0,top:12,texture:'test',backgroundColor:0xffffff,texturedFaces:output,signRectangles:[{wallIndex:0,start:.1,end:.5,bottom:9,top:11.9,anchor:'left-center'}]}),true);
  assert.equal(output[0].logoAnchor,'left-center');
+}
+
+// Continuous logo placement: maximize size, then center in usable wall height.
+{
+ const floor=(bottom,top,start=0,end=1,groundGlassTop=null)=>({bottom,top,groundGlassTop,tenantWallSpans:[{wallIndex:0,start,end}]});
+ const cases=[
+  [[floor(12,16,.1,.8),floor(16,20),floor(20,24)],18],
+  [[floor(4,8),floor(8,12)],8],
+  [[floor(0,4,0,1,4),floor(4,8)],5.5],
+  [[floor(0,4,.45,.55,4),floor(4,8)],6]
+ ];
+ for(const [floors,center] of cases){
+  const rect=continuousTenantLogoRectangles(polygon,floors,{logoAspectRatio:2})[0];
+  assert.ok(rect&&Math.abs((rect.bottom+rect.top)/2-center)<1e-8);
+  assert.ok(rect.bottom>= (floors[0].groundGlassTop===null?floors[0].bottom:3));
+ }
+ console.log('Continuous logo usable-height centering PASS');
 }

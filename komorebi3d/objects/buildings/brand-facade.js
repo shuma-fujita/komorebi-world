@@ -420,7 +420,11 @@ export function continuousTenantLogoRectangles(polygon,floors,{logoAspectRatio=1
  const candidates=[];
  for(let i=0;i<lengths.length;i++){
   const length=lengths[i];if(length<=.1)continue;
-  let best=null;
+  // Center within this wall's usable occupied height, excluding ground glazing.
+  const usable=floors.filter(f=>!(f.groundGlassTop!==null&&blockedWalls?.has(i))&&f.tenantWallSpans.some(w=>w.wallIndex===i&&w.end>w.start+1e-8));
+  if(!usable.length)continue;
+  const centerY=(Math.min(...usable.map(f=>f.groundGlassTop!==null?groundGlazingTop(f.bottom,f.groundGlassTop):f.bottom))+Math.max(...usable.map(f=>f.top)))/2;
+  let best=null,bestDistance=Infinity;
   for(let lo=0;lo<floors.length;lo++){
    let common=[[0,1]];
    for(let hi=lo;hi<floors.length;hi++){
@@ -434,7 +438,8 @@ export function continuousTenantLogoRectangles(polygon,floors,{logoAspectRatio=1
      if(h<=0)continue;
      const half=h*logoAspectRatio/length/2,mid=(a+b)/2,center=(bottom+top)/2;
      const rect={i,start:mid-half,end:mid+half,bottom:center-h/2,top:center+h/2,height:h,length:(b-a)*length,rangeStart:a};
-     if(!best||h>best.height+1e-8||Math.abs(h-best.height)<=1e-8&&rect.top>best.top)best=rect;
+     const distance=Math.abs(center-centerY);
+     if(!best||h>best.height+1e-8||Math.abs(h-best.height)<=1e-8&&distance<bestDistance-1e-8){best=rect;bestDistance=distance;}
     }
    }
   }
