@@ -1,5 +1,5 @@
 import {DEFAULT_STOREY_HEIGHT_M} from '../../maps/building-height.js?v=storey-height-20261206';
-import {normalizeDrawingLevel} from '../../maps/osm-level-format.js?v=level-format-v1-20261124';
+import {parseIntegerLevel} from '../../maps/osm-level-format.js?v=level-format-v1-20261124';
 // One floor-span policy for legacy storefronts and image-backed brands.
 // Missing levels may be inferred only from dual-tagging or a known single storey.
 function positive(raw){
@@ -32,11 +32,9 @@ export function resolveStorePaint(stores,tags,height,inferredLevels=null){
    continue;
   }
   if(!knownGeometry)continue;
-  const raw=String(normalizeDrawingLevel(store.level)??'').trim();
-  if(!/^-?\d+(?:\s*;\s*-?\d+)*$/.test(raw))continue;
-  const levels=[...new Set(raw.split(';').map(Number))];
-  if(levels.some(n=>!Number.isSafeInteger(n)||n>=0&&((count!==null&&n>=count)||n*floorHeight>=height-1e-8)))continue;
-  for(const level of levels){
+  const membership=parseIntegerLevel(store.level);
+  if(!membership||membership.some(n=>n>=0&&((count!==null&&n>=count)||n*floorHeight>=height-1e-8)))continue;
+  for(const level of membership){
    if(level<0)continue;
    const bottom=level*floorHeight,top=Math.min(height,(level+1)*floorHeight);
    if(top>bottom)spans.push({bottom,top,brand:store.brand});

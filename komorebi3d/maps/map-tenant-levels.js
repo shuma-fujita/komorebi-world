@@ -1,5 +1,5 @@
 import {selectWayOwner,wayCandidates} from '../objects/buildings/store-matching.js?v=way-owner-20261219';
-import {normalizeDrawingLevel} from './osm-level-format.js?v=level-format-v1-20261124';
+import {parseIntegerLevel} from './osm-level-format.js?v=level-format-v1-20261124';
 // Infer floors from real OSM tenant nodes only when building metadata is missing.
 // One spatial-index pass per map; the progressive renderer only reads this map.
 const TENANT_TAGS=['shop','amenity','tourism','office','leisure','healthcare'];
@@ -17,10 +17,8 @@ function contains(x,z,points){
 }
 function maxTenantLevel(raw){
  if(raw===undefined||raw===null)return null;
- const values=normalizeDrawingLevel(raw).split(';').map(s=>s.trim());
- if(!values.length||values.some(s=>!/^\d+$/.test(s)))return null;
- const numbers=values.map(Number);
- return numbers.every(n=>Number.isSafeInteger(n)&&n>=0&&n<45)?Math.max(...numbers):null;
+ const numbers=parseIntegerLevel(raw,{unsigned:true});
+ return numbers&&numbers.every(n=>n<45)?Math.max(...numbers):null;
 }
 export function inferBuildingLevelsFromTenants(elements,project,halfSize,wayOwners=null){
  const cells=new Map(),results=new Map();
