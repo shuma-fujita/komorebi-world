@@ -41,6 +41,7 @@ const stacked=plannedLogoGroups([{key:'node/1',brand}],brand.id,null,plan,[{bott
 assert.equal(stacked.legacy.length,0);
 assert.equal(stacked.shared.length,1);
 assert.equal(stacked.shared[0].tenantFloors.length,3);
+assert.deepEqual(stacked.shared[0].tenantFloors.map(f=>f.shared),[true,false,false]);
 assert.equal(stacked.shared[0].tenantFloors[0].tenantWallSpans.find(w=>w.wallIndex===0).width,6);
 assert.equal(stacked.shared[0].tenantFloors[1].tenantWallSpans.find(w=>w.wallIndex===0).end,1);
 

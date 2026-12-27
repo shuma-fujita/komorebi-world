@@ -35,7 +35,7 @@ export function tenantFacadeGroups(plan,stores,brandId){
    const tenantWallSpans=floor.walls.filter(w=>w.tenantKey===store.key);
    if(!tenantWallSpans.length)continue;
    result.push({tenantKey:store.key,bottom:floor.bottom,top:floor.top,
-    groundGlassTop:floor.bottom<1e-8?floor.top:null,tenantWallSpans});
+    groundGlassTop:floor.bottom<1e-8?floor.top:null,shared:true,tenantWallSpans});
   }
  }
  return result;
@@ -82,7 +82,7 @@ export function plannedLogoGroups(stores,brandId,placement,plan,legacySpans){
   const parts=initial.filter(g=>g.tenantKey===key);
   for(const f of plan.exclusiveFloors||[]){
    if(f.keys.length!==1||f.keys[0]!==key||!legacySpans.some(s=>s.bottom<=f.bottom+1e-8&&s.top>=f.top-1e-8))continue;
-   parts.push({tenantKey:key,bottom:f.bottom,top:f.top,groundGlassTop:f.bottom<1e-8?f.top:null,tenantWallSpans:Array.from({length:plan.wallCount},(_,wallIndex)=>({wallIndex,start:0,end:1}))});
+   parts.push({tenantKey:key,bottom:f.bottom,top:f.top,groundGlassTop:f.bottom<1e-8?f.top:null,shared:false,tenantWallSpans:Array.from({length:plan.wallCount},(_,wallIndex)=>({wallIndex,start:0,end:1}))});
   }
   parts.sort((a,b)=>a.bottom-b.bottom);
   const runs=[];

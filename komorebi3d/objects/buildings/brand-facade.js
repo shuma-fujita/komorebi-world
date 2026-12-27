@@ -418,8 +418,24 @@ if(customRect){
 export function continuousTenantLogoRectangles(polygon,floors,{logoAspectRatio=1,blockedWalls=null,facadeAssessment=null,logoWallMode='upper',fitUpperRegion=false,texturedFaces=null}={}){
  const lengths=polygon.map((a,i)=>Math.hypot(polygon[(i+1)%polygon.length][0]-a[0],polygon[(i+1)%polygon.length][1]-a[1]));
  const candidates=[];
- // The vertical anchor belongs to the tenant run, not an individual wall.
+ // Use exclusive occupied floors for logo placement, not facade painting.
+ // If all floors are shared, retain the existing placement across the full run.
  if(!floors.length)return candidates;
+ const ground=floors.find(f=>f.groundGlassTop!==null);
+ const exclusive=floors.filter(f=>f.shared===false);
+ if(exclusive.length){
+  // Separate exclusive runs cannot support a sign through an intervening
+  // shared floor. Prefer the tallest usable contiguous run; ties keep floor order.
+  const runs=[];
+  for(const f of exclusive){
+   const last=runs.at(-1);
+   if(last&&Math.abs(last.at(-1).top-f.bottom)<1e-8)last.push(f);
+   else runs.push([f]);
+  }
+  const usableHeight=run=>run.at(-1).top-(run[0].groundGlassTop!==null?groundGlazingTop(run[0].bottom,run[0].groundGlassTop):run[0].bottom);
+  floors=runs.reduce((best,run)=>usableHeight(run)>usableHeight(best)+1e-8?run:best,runs[0]);
+ }
+ // The vertical anchor belongs to the selected run, not an individual wall.
  const centerY=(Math.min(...floors.map(f=>f.groundGlassTop!==null?groundGlazingTop(f.bottom,f.groundGlassTop):f.bottom))+Math.max(...floors.map(f=>f.top)))/2;
  for(let i=0;i<lengths.length;i++){
   const length=lengths[i];if(length<=.1)continue;
@@ -469,7 +485,6 @@ export function continuousTenantLogoRectangles(polygon,floors,{logoAspectRatio=1
   }
   if(best)candidates.push(best);
  }
- const ground=floors.find(f=>f.groundGlassTop!==null);
  const groundWalls=ground?ground.tenantWallSpans.map(w=>({i:w.wallIndex,start:w.start,length:(w.end-w.start)*lengths[w.wallIndex]})):[];
  const entrance=ground?selectTenantEntranceWall(polygon,groundWalls,blockedWalls,facadeAssessment,CONVENIENCE_DOOR_WIDTH_M):null;
  if(entrance){const candidate=candidates.find(c=>c.i===entrance.i);if(candidate)return [candidate];}

@@ -428,3 +428,27 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  assert.ok(near((boundary.start+boundary.end)/2,.75),'shared wall at floor boundary');
  console.log('Continuous logo anchor cross-section invariance PASS');
 }
+
+// Shared floors remain painted but are excluded from logo placement if an exclusive run exists.
+{
+ const floor=(bottom,top,shared,start=0,end=1,groundGlassTop=null)=>({bottom,top,shared,groundGlassTop,tenantWallSpans:[{wallIndex:0,start,end}]});
+ const wall=[[0,0],[30,0],[30,15],[0,15]];
+ const logo=floors=>continuousTenantLogoRectangles(wall,floors,{logoAspectRatio:3})[0];
+ const center=r=>(r.bottom+r.top)/2;
+ const stack=[floor(12,16,true,.5,1),floor(16,20,false),floor(20,24,false)];
+ assert.ok(Math.abs(center(logo(stack))-20)<1e-8);
+ const ground=[floor(0,4,true,.45,.55,4),floor(4,8,false)];
+ assert.ok(Math.abs(center(logo(ground))-6)<1e-8);
+ assert.ok(Math.abs(center(logo([floor(0,4,false,0,1,4),floor(4,8,false)]))-5.5)<1e-8);
+ const shared=stack.map(f=>({...f,shared:true}));
+ assert.deepEqual(logo(shared),logo(shared.map(({shared,...f})=>f)));
+ const gap=[floor(4,8,false),floor(8,12,true,.5,1),floor(12,16,false),floor(16,20,false)];
+ assert.ok(Math.abs(center(logo(gap))-16)<1e-8);
+ assert.ok(logo(gap).bottom>=12&&logo(gap).top<=20);
+ const rendered=[];
+ assert.equal(paintImageFacade(()=>{},mesh,wall,{bottom:12,top:24,texture:'test',backgroundColor:0xffffff,logoAspectRatio:3,tenantFloors:stack,texturedFaces:rendered}),true);
+ assert.equal(rendered.length,3,'all occupied floors retain their facade');
+ assert.equal(rendered[0].positions.length,0,'shared floor has no logo');
+ assert.ok(rendered[0].backgroundPositions.length>0,'shared floor retains color');
+ console.log('Exclusive floor logo placement and shared facade preservation PASS');
+}
