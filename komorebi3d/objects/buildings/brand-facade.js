@@ -423,7 +423,14 @@ export function continuousTenantLogoRectangles(polygon,floors,{logoAspectRatio=1
  const centerY=(Math.min(...floors.map(f=>f.groundGlassTop!==null?groundGlazingTop(f.bottom,f.groundGlassTop):f.bottom))+Math.max(...floors.map(f=>f.top)))/2;
  for(let i=0;i<lengths.length;i++){
   const length=lengths[i];if(length<=.1)continue;
-  let best=null,bestDistance=Infinity;
+  const usableBottom=f=>f.groundGlassTop!==null?groundGlazingTop(f.bottom,f.groundGlassTop):f.bottom;
+  const anchorFloors=floors.filter(f=>centerY>=usableBottom(f)-1e-8&&centerY<=f.top+1e-8);
+  let anchorSpans=[[0,1]];
+  for(const f of anchorFloors){
+   const spans=f.groundGlassTop!==null&&blockedWalls?.has(i)?[]:f.tenantWallSpans.filter(w=>w.wallIndex===i);
+   anchorSpans=anchorSpans.flatMap(([a,b])=>spans.map(w=>[Math.max(a,w.start),Math.min(b,w.end)]).filter(([c,d])=>d>c+1e-8));
+  }
+  let best=null,bestDistance=Infinity,bestHorizontalDistance=Infinity;
   for(let lo=0;lo<floors.length;lo++){
    let common=[[0,1]];
    for(let hi=lo;hi<floors.length;hi++){
@@ -435,13 +442,28 @@ export function continuousTenantLogoRectangles(polygon,floors,{logoAspectRatio=1
     for(const [a,b] of common){
      const maxHeight=Math.min(fitUpperRegion?Infinity:MAX_UPPER_LOGO_HEIGHT_M,top-bottom-.28,((b-a)*length-LOGO_WALL_MARGIN_M)/logoAspectRatio);
      if(maxHeight<=0)continue;
-     // Prefer the common anchor; only use a displaced candidate if no centered sign fits.
      const centeredHeight=2*Math.min(centerY-bottom-.14,top-.14-centerY);
-     const h=centeredHeight>1e-8?Math.min(maxHeight,centeredHeight):maxHeight;
-     const half=h*logoAspectRatio/length/2,mid=(a+b)/2,center=centeredHeight>1e-8?centerY:Math.max(bottom+.14+h/2,Math.min(top-.14-h/2,centerY));
-     const rect={i,start:mid-half,end:mid+half,bottom:center-h/2,top:center+h/2,height:h,length:(b-a)*length,rangeStart:a};
+     const center=centeredHeight>1e-8?centerY:Math.max(bottom+.14+maxHeight/2,Math.min(top-.14-maxHeight/2,centerY));
+     const heightLimit=centeredHeight>1e-8?Math.min(maxHeight,centeredHeight):maxHeight;
      const distance=Math.abs(center-centerY);
-     if(!best||distance<bestDistance-1e-8||Math.abs(distance-bestDistance)<=1e-8&&h>best.height+1e-8){best=rect;bestDistance=distance;}
+     // Use the center-height cross-section, not the intersection of unrelated floors,
+     // as the horizontal anchor. Try centered signs before displaced ones.
+     const anchors=anchorSpans.length?anchorSpans.map(([c,d])=>(c+d)/2):[(a+b)/2];
+     for(const anchor of anchors){
+      const centeredWidth=2*Math.min(anchor-a,b-anchor)*length-LOGO_WALL_MARGIN_M;
+      const h=centeredWidth>1e-8?Math.min(heightLimit,centeredWidth/logoAspectRatio):heightLimit;
+      if(h<=0)continue;
+      const half=h*logoAspectRatio/length/2,margin=LOGO_WALL_MARGIN_M/(2*length);
+      const mid=Math.max(a+margin+half,Math.min(b-margin-half,anchor));
+      const horizontalDistance=Math.abs(mid-anchor);
+      const rect={i,start:mid-half,end:mid+half,bottom:center-h/2,top:center+h/2,height:h,length:(b-a)*length,rangeStart:a};
+      if(!best||distance<bestDistance-1e-8||
+       Math.abs(distance-bestDistance)<=1e-8&&(horizontalDistance<bestHorizontalDistance-1e-8||
+        Math.abs(horizontalDistance-bestHorizontalDistance)<=1e-8&&(h>best.height+1e-8||
+         Math.abs(h-best.height)<=1e-8&&rect.length>best.length+1e-8))){
+       best=rect;bestDistance=distance;bestHorizontalDistance=horizontalDistance;
+      }
+     }
     }
    }
   }

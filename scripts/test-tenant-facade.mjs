@@ -403,3 +403,28 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  }
  console.log('Continuous logo usable-height centering PASS');
 }
+
+// Floors outside a logo's height must not move or shrink the logo.
+{
+ const floor=(bottom,top,start=0,end=1,groundGlassTop=null)=>({bottom,top,groundGlassTop,tenantWallSpans:[{wallIndex:0,start,end}]});
+ const wall=[[0,0],[30,0],[30,15],[0,15]];
+ const logo=floors=>continuousTenantLogoRectangles(wall,floors,{logoAspectRatio:3})[0];
+ const geometry=r=>[r.start,r.end,r.bottom,r.top];
+ const near=(a,b)=>Math.abs(a-b)<1e-8;
+ for(const stack of [
+  (a,b)=>[floor(12,16,a,b),floor(16,20),floor(20,24)],
+  (a,b)=>[floor(0,4,a,b,4),floor(4,8)]
+ ]){
+  const expected=logo(stack(0,1));
+  assert.ok(near((expected.start+expected.end)/2,.5));
+  for(const [a,b] of [[.25,1],[.5,1],[.75,1],[0,.25],[.45,.55]]){
+   const actual=logo(stack(a,b));
+   assert.ok(geometry(actual).every((v,i)=>near(v,geometry(expected)[i])));
+  }
+ }
+ const partial=logo([floor(12,16,.5,1),floor(16,20,.5,1),floor(20,24)]);
+ assert.ok(near((partial.start+partial.end)/2,.75),'center within occupied wall at anchor height');
+ const boundary=logo([floor(4,8,.5,1),floor(8,12)]);
+ assert.ok(near((boundary.start+boundary.end)/2,.75),'shared wall at floor boundary');
+ console.log('Continuous logo anchor cross-section invariance PASS');
+}
