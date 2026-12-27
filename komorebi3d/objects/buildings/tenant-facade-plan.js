@@ -10,18 +10,18 @@ export function normalizeTenantFacades(mode){return mode==='logo'?'logo':mode===
 export function planTenantFacades(polygon,tenants,tags,height,inferredLevels=null,mode='all',logoStores=[]){
  mode=normalizeTenantFacades(mode);
  if(mode==='off')return {sharedFloors:[],unresolved:[]};
- const logoKeys=new Set(logoStores.filter(s=>s.brand?.id).map(s=>s.key));
  const {floors,unresolved}=groupBuildingTenantsByFloor(tenants,tags,height,inferredLevels);
  const sharedFloors=[];
  for(const floor of floors){
-  const selected=mode==='logo'?floor.tenants.filter(t=>logoKeys.has(t.key)):floor.tenants;
+  // Geometry is independent of which tenants have a drawable logo.
+  const selected=floor.tenants;
   if(selected.length<2)continue;
   const layout=buildTenantLayout(polygon,selected);
   const walls=layout.ok?tenantWallIntervals(polygon,layout):[];
   sharedFloors.push({bottom:floor.bottom,top:floor.top,
    keys:selected.map(t=>t.key),ok:layout.ok,reason:layout.reason??null,walls,regions:layout.ok?layout.regions:[],unassigned:layout.ok?layout.unassigned:[]});
  }
- return {sharedFloors,unresolved,exclusiveFloors:floors.filter(f=>!sharedFloors.some(s=>Math.abs(s.bottom-f.bottom)<1e-8)).map(f=>({bottom:f.bottom,top:f.top,keys:f.tenants.filter(t=>mode!=='logo'||logoKeys.has(t.key)).map(t=>t.key)})),wallCount:polygon.length};
+ return {sharedFloors,unresolved,exclusiveFloors:floors.filter(f=>!sharedFloors.some(s=>Math.abs(s.bottom-f.bottom)<1e-8)).map(f=>({bottom:f.bottom,top:f.top,keys:f.tenants.map(t=>t.key)})),wallCount:polygon.length};
 }
 
 // One entry per OSM tenant, even when multiple tenants use the same logo.

@@ -31,9 +31,8 @@ console.log('Tenant facade ownership plan PASS');
 
 const logoStores=[{key:'way/1',brand},{key:'node/1',brand}];
 const logoOnly=planTenantFacades(polygon,tenants,tags,12,null,'logo',logoStores);
-assert.deepEqual(logoOnly.sharedFloors[0].keys,['way/1','node/1']);
-assert.equal(logoOnly.sharedFloors[0].walls.find(w=>w.tenantKey==='node/1'&&w.wallIndex===0).width,12);
-assert.equal(planTenantFacades(polygon,tenants,tags,12,null,'logo',logoStores.slice(0,1)).sharedFloors.length,0);
+assert.deepEqual(logoOnly,plan);
+assert.deepEqual(planTenantFacades(polygon,tenants,tags,12,null,'logo',logoStores.slice(0,1)),plan);
 assert.equal(planTenantFacades(polygon,tenants,tags,12,null,'off',logoStores).sharedFloors.length,0);
 assert.deepEqual(planTenantFacades(polygon,tenants,tags,12,null,'all',logoStores),plan);
 assert.deepEqual(planTenantFacades(polygon,tenants,tags,12,null,true,logoStores),plan);
@@ -73,3 +72,16 @@ assert.equal(planBuildingRoof(polygon,8,null,[{top:8,remoteLogoId:'wiki-a'}]).ow
 assert.equal(planBuildingRoof(polygon,8,null,[{top:4}]).owned.length,0);
 assert.equal(planBuildingRoof(polygon,8,{sharedFloors:[{top:8,ok:false}]},[topA]).plain[0],polygon);
 assert.notEqual(roofMaterialKey(topA),roofMaterialKey(topB));
+
+// Unsaved preview and saved local draft nodes reserve geometry without fake OSM tags.
+const draftElements=[elements[0],{...elements[1],tags:{shop:'yes',level:'0;1'},...p(10,5)},
+ {type:'node',id:-1,komorebiDraft:'draft/3-A',tags:{level:'0'},...p(3,5)},
+ {type:'node',id:'draft/3-B',komorebiDraft:'draft/3-B',tags:{level:'0'},...p(17,5)},
+ {type:'node',id:99,tags:{level:'0'},...p(1,1)}];
+const draftTenants=collectBuildingTenants(draftElements,project,100).get(3);
+assert.equal(draftTenants.length,3);
+const draftPlan=planTenantFacades(polygon,draftTenants,tags,12,null,'logo', [{key:'node/1',brand}]);
+assert.equal(draftPlan.sharedFloors.length,1);
+assert.ok(Math.abs(draftPlan.sharedFloors[0].walls.find(w=>w.tenantKey==='node/1'&&w.wallIndex===0).width-7)<1e-7);
+assert.deepEqual(draftPlan.exclusiveFloors.find(f=>f.bottom===4).keys,['node/1']);
+assert.equal(collectBuildingTenants(draftElements.slice(0,2),project,100).get(3).length,1);

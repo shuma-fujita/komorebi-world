@@ -142,7 +142,7 @@ export function collectBuildingTenants(elements,project,halfSize){
  const {locate}=footprintContext(elements,project,halfSize);
  const result=new Map(),seen=new Set();
  for(const element of elements){
-  if(!['node','way'].includes(element.type)||!isFacility(element.tags))continue;
+  if(!['node','way'].includes(element.type)||(!isFacility(element.tags)&&!element.komorebiDraft))continue;
   const key=element.type+'/'+element.id;
   if(seen.has(key))continue;
   const owner=locate(element);
