@@ -418,12 +418,11 @@ if(customRect){
 export function continuousTenantLogoRectangles(polygon,floors,{logoAspectRatio=1,blockedWalls=null,facadeAssessment=null,logoWallMode='upper',fitUpperRegion=false,texturedFaces=null}={}){
  const lengths=polygon.map((a,i)=>Math.hypot(polygon[(i+1)%polygon.length][0]-a[0],polygon[(i+1)%polygon.length][1]-a[1]));
  const candidates=[];
+ // The vertical anchor belongs to the tenant run, not an individual wall.
+ if(!floors.length)return candidates;
+ const centerY=(Math.min(...floors.map(f=>f.groundGlassTop!==null?groundGlazingTop(f.bottom,f.groundGlassTop):f.bottom))+Math.max(...floors.map(f=>f.top)))/2;
  for(let i=0;i<lengths.length;i++){
   const length=lengths[i];if(length<=.1)continue;
-  // Center within this wall's usable occupied height, excluding ground glazing.
-  const usable=floors.filter(f=>!(f.groundGlassTop!==null&&blockedWalls?.has(i))&&f.tenantWallSpans.some(w=>w.wallIndex===i&&w.end>w.start+1e-8));
-  if(!usable.length)continue;
-  const centerY=(Math.min(...usable.map(f=>f.groundGlassTop!==null?groundGlazingTop(f.bottom,f.groundGlassTop):f.bottom))+Math.max(...usable.map(f=>f.top)))/2;
   let best=null,bestDistance=Infinity;
   for(let lo=0;lo<floors.length;lo++){
    let common=[[0,1]];
@@ -434,12 +433,15 @@ export function continuousTenantLogoRectangles(polygon,floors,{logoAspectRatio=1
     if(!common.length)break;
     const first=floors[lo],bottom=first.groundGlassTop!==null?groundGlazingTop(first.bottom,first.groundGlassTop):first.bottom,top=f.top;
     for(const [a,b] of common){
-     const h=Math.min(fitUpperRegion?Infinity:MAX_UPPER_LOGO_HEIGHT_M,top-bottom-.28,((b-a)*length-LOGO_WALL_MARGIN_M)/logoAspectRatio);
-     if(h<=0)continue;
-     const half=h*logoAspectRatio/length/2,mid=(a+b)/2,center=(bottom+top)/2;
+     const maxHeight=Math.min(fitUpperRegion?Infinity:MAX_UPPER_LOGO_HEIGHT_M,top-bottom-.28,((b-a)*length-LOGO_WALL_MARGIN_M)/logoAspectRatio);
+     if(maxHeight<=0)continue;
+     // Prefer the common anchor; only use a displaced candidate if no centered sign fits.
+     const centeredHeight=2*Math.min(centerY-bottom-.14,top-.14-centerY);
+     const h=centeredHeight>1e-8?Math.min(maxHeight,centeredHeight):maxHeight;
+     const half=h*logoAspectRatio/length/2,mid=(a+b)/2,center=centeredHeight>1e-8?centerY:Math.max(bottom+.14+h/2,Math.min(top-.14-h/2,centerY));
      const rect={i,start:mid-half,end:mid+half,bottom:center-h/2,top:center+h/2,height:h,length:(b-a)*length,rangeStart:a};
      const distance=Math.abs(center-centerY);
-     if(!best||h>best.height+1e-8||Math.abs(h-best.height)<=1e-8&&distance<bestDistance-1e-8){best=rect;bestDistance=distance;}
+     if(!best||distance<bestDistance-1e-8||Math.abs(distance-bestDistance)<=1e-8&&h>best.height+1e-8){best=rect;bestDistance=distance;}
     }
    }
   }

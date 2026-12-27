@@ -385,14 +385,16 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  assert.equal(output[0].logoAnchor,'left-center');
 }
 
-// Continuous logo placement: maximize size, then center in usable wall height.
+// Continuous logo placement: fixed vertical anchor, independent of lower-floor width.
 {
  const floor=(bottom,top,start=0,end=1,groundGlassTop=null)=>({bottom,top,groundGlassTop,tenantWallSpans:[{wallIndex:0,start,end}]});
  const cases=[
   [[floor(12,16,.1,.8),floor(16,20),floor(20,24)],18],
   [[floor(4,8),floor(8,12)],8],
   [[floor(0,4,0,1,4),floor(4,8)],5.5],
-  [[floor(0,4,.45,.55,4),floor(4,8)],6]
+  [[floor(0,4,.45,.55,4),floor(4,8)],5.5],
+  [[floor(0,4,0,.1,4),floor(4,8)],5.5],
+  [[floor(0,4,.9,1,4),floor(4,8)],5.5]
  ];
  for(const [floors,center] of cases){
   const rect=continuousTenantLogoRectangles(polygon,floors,{logoAspectRatio:2})[0];
