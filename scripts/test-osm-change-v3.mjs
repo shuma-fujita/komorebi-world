@@ -127,3 +127,21 @@ assert.deepEqual(updateMapElement(scene,{type:'node',id:123,tags:{name:'Example'
 assert.equal(scene.labels[0].x,5);
 assert.equal(updateMapElement(scene,{type:'node',id:123,tags:{name:'Example'},position:{lat:NaN,lon:5}},()=>null).applied,false);
 console.log('Live node movement and release rebuild both owners PASS');
+
+// New manual records and confirmed records share the same version threshold.
+const manual={...modify,osmVersion:null,releaseVersion:2};
+for(const entry of [manual,modify]){
+ assert.equal(planOsmChanges([{...original,tags:{name:'Example',level:'5'}}],[entry],options).absorbed.length,0);
+ for(const version of [2,3]){
+  const remote={...original,version,tags:{name:'Other',level:'9'}};
+  const result=planOsmChanges([remote],[entry],options);
+  assert.deepEqual(result.absorbed,[osmChangeStorageKey('node','123')]);
+  assert.equal(result.elements[0],remote);
+ }
+}
+assert.equal(normalizeOsmChangeRecord(manual).releaseVersion,2);
+assert.throws(()=>normalizeOsmChangeRecord({...manual,releaseVersion:null}));
+assert.throws(()=>normalizeOsmChangeRecord({...modify,releaseVersion:2}));
+assert.throws(()=>normalizeOsmChangeRecord({...draft,releaseVersion:2}));
+assert.equal(planOsmChanges([{...original,version:3}],[manual],{...options,source:'old'}).absorbed.length,0);
+console.log('Shared manual and confirmed version release PASS');

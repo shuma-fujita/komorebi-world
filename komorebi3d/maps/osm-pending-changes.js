@@ -49,11 +49,13 @@ export function sameNodePosition(a,b){
  return !!a&&!!b&&Number.isFinite(a.lat)&&Number.isFinite(a.lon)&&a.lat===b.lat&&a.lon===b.lon;
 }
 function absorbed(entry,element){
- if(entry.osmVersion!==null){
+ const releaseVersion=entry.osmVersion??entry.releaseVersion;
+ if(releaseVersion!=null){
   const version=Number(element.version);
-  return Number.isSafeInteger(version)&&version>=entry.osmVersion;
+  return Number.isSafeInteger(version)&&version>=releaseVersion;
  }
- // An unsent local edit has no confirmed version; compare only its changes.
+ if(entry.operation==='create')return false;
+ // Compatibility only: older v3 records have no original version to recover.
  const tags=element.tags||{};
  return (!entry.position||sameNodePosition(entry.position,element))&&Object.entries(entry.changes).every(([tag,val])=>
   val===null?!own(tags,tag):own(tags,tag)&&tags[tag]===val);
@@ -72,6 +74,10 @@ function absorbed(entry,element){
   if(!['create','modify'].includes(operation)||draft&&(operation!=='create'||osmVersion!==null)||operation==='create'&&(type!=='node'||(!draft&&osmVersion===null)))throw Error('Invalid OSM change state');
   const changes=normalizeChanges(value.changes),baseTags=normalizeTags(value.baseTags);
   const record={type,id,osmVersion,operation,changes,baseTags};
+  if(value.releaseVersion!==undefined){
+   if(osmVersion!==null||operation!=='modify'||draft||!Number.isSafeInteger(value.releaseVersion)||value.releaseVersion<2)throw Error('Invalid OSM release version');
+   record.releaseVersion=value.releaseVersion;
+  }
   if(value.createAttempt!==undefined){
    if(!draft||operation!=='create'||!value.createAttempt||!/^\d+$/.test(String(value.createAttempt.changesetId)))throw Error('Invalid creation recovery state');
    record.createAttempt={changesetId:String(value.createAttempt.changesetId)};
