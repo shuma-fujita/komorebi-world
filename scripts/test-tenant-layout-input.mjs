@@ -58,3 +58,22 @@ assert.equal(parseIntegerLevel('0,1,2'),null);
 assert.equal(parseIntegerLevel('2abc'),null);
 assert.equal(parseIntegerLevel('1;;2'),null);
 console.log('Shared strict tenant level ordering PASS');
+
+// Facade rows reject malformed membership, including empty tokens and commas.
+const {buildingLogoSignLayout}=await import('../komorebi3d/objects/buildings/logos/osm-adapter.js');
+const ownerKey='way/1',outline=[[0,0],[20,0],[20,10],[0,10]];
+const signStores=[{key:ownerKey,brand:{id:'owner'}},...['0;1','0,1,2','1;;2','2abc',''].map((level,i)=>({key:'node/'+i,brand:{id:'brand'+i},level}))];
+const signLayout=buildingLogoSignLayout(signStores,ownerKey,{'building:levels':'3'},9,null,outline,[0]);
+assert.ok(signLayout.has('node/0'));
+for(let i=1;i<5;i++)assert.equal(signLayout.has('node/'+i),false);
+const {matchLoveHotelBuildings,resolveLoveHotelFloorSpans}=await import('../komorebi3d/objects/buildings/love-hotel/osm-adapter.js');
+const hotelBuilding={...building,tags:{building:'yes','building:levels':'6'}};
+const hotelNode=level=>({type:'node',id:201,tags:{amenity:'brothel',level},...p(5,5)});
+for(const [level,expectedSpan] of [['0',[{bottom:0,top:3}]],['5',[{bottom:15,top:18}]],['0,1,2',[]],['2abc',[]]]){
+ const matched=matchLoveHotelBuildings([hotelBuilding,hotelNode(level)],project,100);
+ assert.deepEqual(resolveLoveHotelFloorSpans(1,matched,hotelBuilding.tags,18),expectedSpan);
+ assert.equal(Object.hasOwn(matched.get(1),'levels'),false);
+}
+const special={...hotelBuilding,tags:{...hotelBuilding.tags,name:'第37東京ビル'}};
+assert.deepEqual(resolveLoveHotelFloorSpans(1,matchLoveHotelBuildings([special,hotelNode('5')],project,100),special.tags,18),[{bottom:12,top:15}]);
+console.log('Shared facade membership and hotel floor index PASS');

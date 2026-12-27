@@ -1,3 +1,4 @@
+import {parseIntegerLevel} from '../../../maps/osm-level-format.js?v=level-format-v1-20261124';
 // Unified brand-logo pipeline. OSM category is *not* the brand identity.
 // A named POI may be a restaurant, pub, shop, office, leisure facility, etc.
 import {LOGO_BRANDS} from './brands/index.js?v=remove-hidakaya-20261206';
@@ -156,9 +157,8 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
  const floors=new Map();
  for(const s of stores){
   if(ownKeys.has(s.key)||!s.brand||s.level==null)continue;
-  for(const token of String(s.level).split(';')){
-   const n=Number(token.trim());
-   if(!Number.isSafeInteger(n)||n<0||n>=count)continue;
+  for(const n of parseIntegerLevel(s.level)||[]){
+   if(n<0||n>=count)continue;
    if(!floors.has(n))floors.set(n,[]);
    if(!floors.get(n).some(item=>item.key===s.key))floors.get(n).push(s);
   }
