@@ -478,6 +478,20 @@
         "background": "auto",
         "reversed": false
       }
+    },
+    "Link": {
+      "domain": "orangeline.top",
+      "match": [
+        "name"
+      ],
+      "horizontal": {
+        "background": "auto",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
     }
   },
   "stores": {
