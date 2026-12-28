@@ -1,0 +1,30 @@
+name: Verify World sync dispatch
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-world-sync-dispatch.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        repository: [komorebi-builder, komorebi-play]
+    steps:
+      - name: Dispatch current published generation without regenerating map
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WORLD_SYNC_DISPATCH_TOKEN }}
+          TARGET_REPO: shuma-fujita/${{ matrix.repository }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          path=komorebi3d/maps/data/tiles-2km-geofabrik/index.json
+          sha=$(curl -fsSL --retry 3 "https://api.github.com/repos/shuma-fujita/komorebi-world/commits?sha=main&path=$path&per_page=1" | jq -er '.[0].sha')
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          gh workflow run sync-world-map.yml --repo "$TARGET_REPO" --ref main -f publication_sha="$sha"
+          echo "Dispatch accepted for $TARGET_REPO at $sha"
