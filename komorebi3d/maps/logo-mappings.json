@@ -537,6 +537,21 @@
         "background": "auto",
         "reversed": false
       }
+    },
+    "ダイソー": {
+      "domain": "daiso-sangyo.co.jp",
+      "match": [
+        "brand",
+        "name"
+      ],
+      "horizontal": {
+        "background": "auto",
+        "reversed": true
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
     }
   },
   "stores": {
