@@ -522,6 +522,21 @@
         "background": "auto",
         "reversed": false
       }
+    },
+    "ユザワヤ": {
+      "domain": "yuzawaya.shop",
+      "match": [
+        "brand",
+        "name"
+      ],
+      "horizontal": {
+        "background": "auto",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
     }
   },
   "stores": {
