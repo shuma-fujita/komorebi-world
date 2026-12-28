@@ -492,6 +492,21 @@
         "background": "auto",
         "reversed": false
       }
+    },
+    "無印良品": {
+      "domain": "muji.com",
+      "match": [
+        "brand",
+        "name"
+      ],
+      "horizontal": {
+        "background": "#7F0019",
+        "reversed": false
+      },
+      "symbol": {
+        "background": "auto",
+        "reversed": false
+      }
     }
   },
   "stores": {
