@@ -1,7 +1,7 @@
 import {isRegisteredFacility} from './facility-identity.js';
 import {GROUND_SURFACE_RENDER} from '../ground-surface.js';
 import {objectPose,placeObjectPoint,placeObjectGeometry} from './object-placement.js';
-import {normalizeTenantFacades,planTenantFacades,plannedLogoGroups,facadeWallSlices,planBuildingRoof,roofMaterialKey} from '../objects/buildings/tenant-facade-plan.js';
+import {planTenantFacades,plannedLogoGroups,facadeWallSlices,planBuildingRoof,roofMaterialKey} from '../objects/buildings/tenant-facade-plan.js';
 import {withStoreFootprintReuse,collectBuildingTenants,collectWayOwners} from '../objects/buildings/store-matching.js?v=way-owner-20261219';
 import {measureStartup} from './startup-profile.js?v=registry-batch-20261207';
 import {estimateBuildingHeight,validBuildingHeight} from './building-height.js?v=storey-height-20261206';
@@ -116,12 +116,12 @@ export function describeRemoteLogoCandidate(stores,tags,height,inferredLevels,os
 // Snapshot currently available Registry-to-OSM matches once per metadata
 // notification. A building can use this index as soon as its OWN batch is
 // published, even if the rest of the map is still streaming.
-export function createLateLogoCandidateIndex(map,halfSize=1000,tenantFacades=false){
+export function createLateLogoCandidateIndex(map,halfSize=1000){
  if(!getLogoRegistryCatalog()?.records.size||!map?.elements?.length)return null;
  const {xy}=createMapCoordinates(map.tile);
  const [matches,tenants,wayOwners]=withStoreFootprintReuse(xy,()=>[
   measureStartup("registry:match","",()=>matchLogoBuildings(map.elements,xy,halfSize)),
-  normalizeTenantFacades(tenantFacades)!=='off'?collectBuildingTenants(map.elements,xy,halfSize):null,
+  collectBuildingTenants(map.elements,xy,halfSize),
   collectWayOwners(map.elements,xy,halfSize)
  ]);
   const matched=new Map([...matches].map(([id,stores])=>[String(id),stores]));
@@ -138,8 +138,8 @@ export function createLateLogoCandidateIndex(map,halfSize=1000,tenantFacades=fal
     const missing=!Number.isFinite(Number(b.tags?.height))&&
      !Number.isFinite(Number(b.tags?.['building:levels']));
     const inferredLevels=missing?inferred.get(b.osmId)||null:null;
-     const tenantPlan=tenants&&!hasOwnBuildingLogo(stores,b.osmType+'/'+b.osmId)
-     ?planTenantFacades(b.points,tenants.get(b.osmId)||[],b.tags,b.height,inferredLevels,tenantFacades,stores):null;
+     const tenantPlan=!hasOwnBuildingLogo(stores,b.osmType+'/'+b.osmId)
+     ?planTenantFacades(b.points,tenants.get(b.osmId)||[],b.tags,b.height,inferredLevels):null;
      const candidate=describeRemoteLogoCandidate(stores,b.tags,b.height,
      missing?inferred.get(b.osmId)||null:null,b.osmType+'/'+b.osmId,
      (bounds[0]+bounds[1])/2,(bounds[2]+bounds[3])/2,tenantPlan);
@@ -152,8 +152,8 @@ export function createLateLogoCandidateIndex(map,halfSize=1000,tenantFacades=fal
 }
 // Compatibility for callers needing a one-shot lookup. The live map reuses
 // an index instead of rescanning all OSM features at each building batch.
-export function collectLateLogoCandidates(map,features,halfSize=1000,tenantFacades=false){
- return createLateLogoCandidateIndex(map,halfSize,tenantFacades)?.candidates(features)||[];
+export function collectLateLogoCandidates(map,features,halfSize=1000){
+ return createLateLogoCandidateIndex(map,halfSize)?.candidates(features)||[];
 }
 
 // Door selection and road rendering share the same category and width.
@@ -195,7 +195,7 @@ export function getEditorFacadeDecision(map,feature){
 // Defaults preserve the original Matsudo 500m test snapshot.
 // One geometry implementation feeds both the legacy synchronous builder and
 // the time-budgeted Step 3 renderer. Each yield occurs AFTER a whole OSM item.
-export function* createMapBuildSteps(map,{latitude=35.78444,longitude=139.90061,halfSize=250,priorityX=0,priorityZ=0,timeBatched=false,splitPreparation=false,profile=null,enabledGenericLogos=null,remoteLogoOnly=null,coveredRegistryDomains=null,wallShellReadyLogos=null,swapPreparation=null,remoteTargetKey=null,plainBuildingReuse=null,independentPlainBuildings=false,independentTransport=false,independentSurfaces=false,onWikiSkip=null,tenantFacades=false}={}){
+export function* createMapBuildSteps(map,{latitude=35.78444,longitude=139.90061,halfSize=250,priorityX=0,priorityZ=0,timeBatched=false,splitPreparation=false,profile=null,enabledGenericLogos=null,remoteLogoOnly=null,coveredRegistryDomains=null,wallShellReadyLogos=null,swapPreparation=null,remoteTargetKey=null,plainBuildingReuse=null,independentPlainBuildings=false,independentTransport=false,independentSurfaces=false,onWikiSkip=null}={}){
  // Legacy snapshots keep their exact origin; indexed 2km tiles derive it
  // from the immutable EPSG:6677 grid rather than caller-supplied coordinates.
  const coordinates=createMapCoordinates(map.tile,{latitude,longitude});
@@ -364,7 +364,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
  const [foodBuildings,logoBuildings,buildingTenants,wayOwners]=reuse('stores',()=>withStoreFootprintReuse(xy,()=>[
   measurePreparation('飲食店紐付け',()=>matchFoodBuildings(map.elements,xy,HALF)),
   measurePreparation('ロゴ紐付け',()=>matchLogoBuildings(map.elements,xy,HALF,onWikiSkip)),
-   normalizeTenantFacades(tenantFacades)!=='off'?measurePreparation('テナント情報',()=>collectBuildingTenants(map.elements,xy,HALF)):null,
+   measurePreparation('テナント情報',()=>collectBuildingTenants(map.elements,xy,HALF)),
   collectWayOwners(map.elements,xy,HALF)
  ]));
  if(splitPreparation)yield {type:'preparation',phase:'stores'};
@@ -495,8 +495,8 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
     const ownerKey=e.type+'/'+e.id;
     // Building-owned logos are composed from OSM floors and ordered signs.
     // Physical tenant regions are used only for buildings without their own logo.
-    const tenantPlan=!hasOwnBuildingLogo(logoStores,ownerKey)&&buildingTenants&&logoStores.length
-     ?planTenantFacades(p,buildingTenants.get(e.id)||[],tags,height,inferredLevels,tenantFacades,logoStores):null;
+    const tenantPlan=!hasOwnBuildingLogo(logoStores,ownerKey)&&logoStores.length
+     ?planTenantFacades(p,buildingTenants.get(e.id)||[],tags,height,inferredLevels):null;
    // Plain walls and cap only: no image, tenant paint or hotel overlays.
    // Compare projected footprint, resolved height/color and raw OSM identity.
    // The plain wall painter ignores front/blocked/side when no exclusions exist.

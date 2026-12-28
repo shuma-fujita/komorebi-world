@@ -5,11 +5,7 @@ import {tenantWallIntervals} from './tenant-wall-intervals.js';
 // The plan is independent of logo availability and source. Keep the legacy
 // whole-floor path for ordinary buildings; shared floors must never fall back
 // to whole-wall painting when their geometry is ambiguous.
-// Boolean true remains compatible with the previous all-tenant option.
-export function normalizeTenantFacades(mode){return mode==='logo'?'logo':mode==='all'||mode===true?'all':'off';}
-export function planTenantFacades(polygon,tenants,tags,height,inferredLevels=null,mode='all',logoStores=[]){
- mode=normalizeTenantFacades(mode);
- if(mode==='off')return {sharedFloors:[],unresolved:[]};
+export function planTenantFacades(polygon,tenants,tags,height,inferredLevels=null){
  const {floors,unresolved}=groupBuildingTenantsByFloor(tenants,tags,height,inferredLevels);
  const sharedFloors=[];
  for(const floor of floors){

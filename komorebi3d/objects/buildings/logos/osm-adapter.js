@@ -202,8 +202,7 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
 
 export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredLevels,texturedFaces,ownerKey,occupied=[],entranceEdgeIndex=null,blockedWalls=null,logoWallIndices=null,paintedGroups=null,facadeAssessment=null,enabledGenericLogos=null,remoteOnlyId=null,coveredRegistryDomains=null,tenantPlan=null,groundFacadeBlocked=null){
  let count=0;
- // Keep the building's registered sign layout fixed across off/logo/all
- // tenant split modes and before/after asynchronous image availability.
+ // Keep the building's registered sign layout fixed before and after asynchronous image availability.
  const signLayout=hasOwnBuildingLogo(stores,ownerKey)
   ?buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices,blockedWalls,facadeAssessment,entranceEdgeIndex):null;
  const genericIds=[...new Set((stores||[]).map(s=>s.brand?.wikidataId).filter(id=>id&&enabledGenericLogos?.has(id)))];

@@ -29,14 +29,6 @@ const project=e=>[e.lon,e.lat];
 assert.equal(matchStoreBuildings(elements,project,100,t=>t?.shop?brand:null).get(3)[0].key,collectBuildingTenants(elements,project,100).get(3)[0].key);
 console.log('Tenant facade ownership plan PASS');
 
-const logoStores=[{key:'way/1',brand},{key:'node/1',brand}];
-const logoOnly=planTenantFacades(polygon,tenants,tags,12,null,'logo',logoStores);
-assert.deepEqual(logoOnly,plan);
-assert.deepEqual(planTenantFacades(polygon,tenants,tags,12,null,'logo',logoStores.slice(0,1)),plan);
-assert.equal(planTenantFacades(polygon,tenants,tags,12,null,'off',logoStores).sharedFloors.length,0);
-assert.deepEqual(planTenantFacades(polygon,tenants,tags,12,null,'all',logoStores),plan);
-assert.deepEqual(planTenantFacades(polygon,tenants,tags,12,null,true,logoStores),plan);
-
 const stacked=plannedLogoGroups([{key:'node/1',brand}],brand.id,null,plan,[{bottom:0,top:4,brand},{bottom:4,top:8,brand},{bottom:8,top:12,brand}]);
 assert.equal(stacked.legacy.length,0);
 assert.equal(stacked.shared.length,1);
@@ -81,7 +73,7 @@ const draftElements=[elements[0],{...elements[1],tags:{shop:'yes',level:'0;1'},.
  {type:'node',id:99,tags:{level:'0'},...p(1,1)}];
 const draftTenants=collectBuildingTenants(draftElements,project,100).get(3);
 assert.equal(draftTenants.length,3);
-const draftPlan=planTenantFacades(polygon,draftTenants,tags,12,null,'logo', [{key:'node/1',brand}]);
+const draftPlan=planTenantFacades(polygon,draftTenants,tags,12);
 assert.equal(draftPlan.sharedFloors.length,1);
 assert.ok(Math.abs(draftPlan.sharedFloors[0].walls.find(w=>w.tenantKey==='node/1'&&w.wallIndex===0).width-7)<1e-7);
 assert.deepEqual(draftPlan.exclusiveFloors.find(f=>f.bottom===4).keys,['node/1']);
