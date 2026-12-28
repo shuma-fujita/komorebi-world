@@ -28,6 +28,8 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      publication_sha: ${{ steps.publish.outputs.publication_sha }}
     steps:
       - name: Checkout current main
         uses: actions/checkout@v4
@@ -85,6 +87,7 @@ jobs:
           PY
 
       - name: Publish only Geofabrik comparison map (preserve legacy map)
+        id: publish
         shell: bash
         run: |
           set -euo pipefail
@@ -104,10 +107,44 @@ jobs:
             fi
             git commit -m "Publish validated Matsudo Geofabrik 2km comparison map"
             if git push origin HEAD:main; then
+              echo "publication_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
               echo "Published new Matsudo 2km JSON to comparison directory."
               exit 0
             fi
             sleep 3
           done
           echo "Failed to push Geofabrik comparison map" >&2
+          exit 1
+
+  notify:
+    needs: publish
+    if: needs.publish.outputs.publication_sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        repository: [komorebi-builder, komorebi-play]
+    steps:
+      - name: Dispatch World sync after successful publication
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WORLD_SYNC_DISPATCH_TOKEN }}
+          PUBLICATION_SHA: ${{ needs.publish.outputs.publication_sha }}
+          TARGET_REPO: shuma-fujita/${{ matrix.repository }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::WORLD_SYNC_DISPATCH_TOKEN is not configured. Set it in World repository Actions secrets."
+            exit 1
+          fi
+          [[ "$PUBLICATION_SHA" =~ ^[0-9a-f]{40}$ ]]
+          for attempt in 1 2 3; do
+            if gh workflow run sync-world-map.yml --repo "$TARGET_REPO" --ref main -f publication_sha="$PUBLICATION_SHA"; then
+              exit 0
+            fi
+            if [[ "$attempt" != 3 ]]; then sleep "$((attempt * 5))"; fi
+          done
+          echo "::error::Dispatch failed for $TARGET_REPO; rerun the failed notification job."
           exit 1
