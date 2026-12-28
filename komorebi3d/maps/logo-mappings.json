@@ -406,7 +406,7 @@
         "name"
       ],
       "horizontal": {
-        "background": "auto",
+        "background": "#11A73B",
         "reversed": false
       },
       "symbol": {
