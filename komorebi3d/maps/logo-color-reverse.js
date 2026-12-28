@@ -214,7 +214,16 @@ export function reverseSvgColors(text,{reversed=true,background=null,transparent
  const doc=new DOMParser().parseFromString(text,'image/svg+xml'),root=doc.documentElement;
  if(root.localName!=='svg'||root.namespaceURI!=='http://www.w3.org/2000/svg'||doc.querySelector('parsererror'))return null;
  const shapes=new Set(['path','rect','circle','ellipse','polygon','polyline','line','text','tspan']);
- const allowed=new Set(['svg','g','title','desc','defs','style',...shapes]);
+ const allowed=new Set(['svg','g','title','desc','defs','style','clipPath',...shapes]);
+ const clipIds=new Set(),ids=new Set(),clipRefs=[];
+ // Only unambiguous local clip references are supported; keep definitions intact.
+ for(const e of [root,...root.querySelectorAll('[id]')]){
+  if(!e.hasAttribute('id'))continue;
+  const id=e.getAttribute('id');
+  if(ids.has(id))return null;
+  ids.add(id);
+  if(e.localName==='clipPath')clipIds.add(id);
+ }
  const classes=new Map();
  for(const style of root.querySelectorAll('style')){
   const css=style.textContent;
@@ -250,12 +259,29 @@ export function reverseSvgColors(text,{reversed=true,background=null,transparent
   for(const e of [root,...root.querySelectorAll('*')]){
    if(e.namespaceURI!==root.namespaceURI||!allowed.has(e.localName))return null;
    for(const a of e.attributes){
+    if(a.name==='clip-path'){
+     const ref=/^url\(\s*#([\w.-]+)\s*\)$/.exec(a.value);
+     if(a.value!=='none'&&(!ref||e===root||e.closest('defs,clipPath')))return null;
+     if(ref)clipRefs.push(ref[1]);
+     continue;
+    }
+    if(a.name==='clipPathUnits'){
+     if(e.localName!=='clipPath'||!['userSpaceOnUse','objectBoundingBox'].includes(a.value))return null;
+     continue;
+    }
+    if(a.name==='clip-rule'){
+     if(!['nonzero','evenodd'].includes(a.value))return null;
+     continue;
+    }
     if(!/^(xmlns|viewBox|width|height|x|y|x1|y1|x2|y2|cx|cy|r|rx|ry|d|points|fill|fill-rule|stroke|stroke-width|stroke-linecap|stroke-linejoin|stroke-dasharray|stroke-opacity|fill-opacity|opacity|transform|preserveAspectRatio|id|font-size|font-family|font-weight|text-anchor|version|class)$/.test(a.name)||/url\s*\(|javascript:|data:/i.test(a.value))return null;
    }
    for(const name of (e.getAttribute('class')||'').split(/\s+/)){
-    for(const [k,v] of Object.entries(classes.get(name)||{}))e.setAttribute(k,v);
+    for(const [k,v] of Object.entries(classes.get(name)||{})){
+     if(/url\s*\(|javascript:|data:/i.test(v))return null;
+     e.setAttribute(k,v);
+    }
    }
-   if(!shapes.has(e.localName))continue;
+   if(!shapes.has(e.localName)||e.closest('defs,clipPath'))continue;
    for(const attr of ['fill','stroke']){
     let owner=e;while(owner&&!owner.hasAttribute(attr))owner=owner.parentElement;
     const rgb=parse(owner?.getAttribute(attr)??(attr==='fill'?'black':'none'));
@@ -263,13 +289,13 @@ export function reverseSvgColors(text,{reversed=true,background=null,transparent
    }
   }
  }catch{return null}
- if(!entries.length)return null;
+ if(clipRefs.some(id=>!clipIds.has(id))||!entries.length)return null;
  // Initial vector heuristic: count painted shapes, not pixels. A full-viewBox
  // first rectangle is treated as a background only when its geometry matches.
  const vb=(root.getAttribute('viewBox')||'').trim().split(/[ ,]+/).map(Number);
- const first=root.querySelector('path,rect,circle,ellipse,polygon,polyline,line,text');
+ const first=[...root.querySelectorAll('path,rect,circle,ellipse,polygon,polyline,line,text')].find(e=>!e.closest('defs,clipPath'));
  const bgEntry=entries.find(x=>x.e===first&&x.attr==='fill');
- const full=first?.localName==='rect'&&bgEntry&&!first.closest('[transform]')&&!first.hasAttribute('rx')&&!first.hasAttribute('ry')&&vb.length===4&&
+ const full=first?.localName==='rect'&&bgEntry&&!first.closest('[transform],[clip-path]')&&!first.hasAttribute('rx')&&!first.hasAttribute('ry')&&vb.length===4&&
   ['x','y','width','height'].every((a,i)=>Number(first.getAttribute(a)??(i<2?0:NaN))===vb[i]);
  const bg=background&&/^#[0-9a-f]{6}$/i.test(background)?parse(background):full?bgEntry.rgb:transparentReplacement?parse(transparentReplacement):null;
  if(!reversed){
@@ -314,12 +340,15 @@ export function reverseSvgColors(text,{reversed=true,background=null,transparent
   const originals=[...root.querySelectorAll('*')],clones=[...copy.querySelectorAll('*')];
   for(let i=0;i<originals.length;i++){
    const e=originals[i],c=clones[i];
-   if(!shapes.has(e.localName))continue;
+   if(!shapes.has(e.localName)||e.closest('defs,clipPath'))continue;
    for(const attr of ['fill','stroke']){
     const entry=entries.find(x=>x.e===e&&x.attr===attr);
     c.setAttribute(attr,entry&&e.getAttribute(attr)==='none'?'black':'none');
    }
   }
+  // The mask's copied visible geometry uses the original clip definitions.
+  // Drop copied definitions rather than duplicating or stripping their IDs.
+  for(const e of copy.querySelectorAll('defs,clipPath'))e.remove();
   while(copy.firstChild)mask.append(copy.firstChild);
   const defs=doc.createElementNS(ns,'defs');defs.append(mask);
   const backdrop=rect();backdrop.setAttribute('fill',hex(primary));backdrop.setAttribute('mask','url(#'+id+')');
