@@ -297,10 +297,13 @@ export function reverseSvgColors(text,{reversed=true,background=null,transparent
  const bgEntry=entries.find(x=>x.e===first&&x.attr==='fill');
  const full=first?.localName==='rect'&&bgEntry&&!first.closest('[transform],[clip-path]')&&!first.hasAttribute('rx')&&!first.hasAttribute('ry')&&vb.length===4&&
   ['x','y','width','height'].every((a,i)=>Number(first.getAttribute(a)??(i<2?0:NaN))===vb[i]);
- const bg=background&&/^#[0-9a-f]{6}$/i.test(background)?parse(background):full?bgEntry.rgb:transparentReplacement?parse(transparentReplacement):null;
+ // The source background determines reversed lettering. A user override
+ // affects only the displayed background, just as in the raster path.
+ const manual=background&&/^#[0-9a-f]{6}$/i.test(background)?parse(background):null;
+ const bg=full?bgEntry.rgb:(transparentReplacement?parse(transparentReplacement):null)||[255,255,255];
  if(!reversed){
   if(full)first.remove();
-  return {svg:new XMLSerializer().serializeToString(root),background:null};
+  return {svg:new XMLSerializer().serializeToString(root),background:manual?((manual[0]<<16)|(manual[1]<<8)|manual[2]):null};
  }
  const bins=new Map();
  for(const x of entries){
@@ -316,45 +319,16 @@ export function reverseSvgColors(text,{reversed=true,background=null,transparent
   if(full&&x.e===first)continue;
   const c=chroma(x.rgb),l=Math.hypot(...c);
   const same=distance(x.rgb,primary)<85||(l>=12&&pl>=12&&c.reduce((s,v,i)=>s+v*pc[i],0)/(l*pl)>0.88);
-  if(same)x.e.setAttribute(x.attr,bg?hex(bg):'none');
-  else if(full&&distance(x.rgb,bgEntry.rgb)<55)x.e.setAttribute(x.attr,hex(primary));
+  if(same)x.e.setAttribute(x.attr,hex(bg));
+  else if(full&&distance(x.rgb,bgEntry.rgb)<55)x.e.setAttribute(x.attr,hex(manual||primary));
   else{
    const readable=svgSecondaryContrastReplacement(x.rgb,primary);
    if(readable)x.e.setAttribute(x.attr,readable);
   }
  }
  if(full)first.remove();
- if(!bg){
-  // Paint a vector background with holes at the original primary shapes.
-  // Clone the original geometry before changing its paint to black in a mask.
-  const ns=root.namespaceURI;
-  const mask=doc.createElementNS(ns,'mask');
-  let id='reverse-cutout';while(doc.getElementById(id))id+='-';
-  mask.setAttribute('id',id);mask.setAttribute('maskUnits','userSpaceOnUse');
-  if(vb.length!==4||!vb.every(Number.isFinite)||vb[2]<=0||vb[3]<=0)return null;
-  const rect=()=>{const e=doc.createElementNS(ns,'rect');['x','y','width','height'].forEach((a,i)=>e.setAttribute(a,String(vb[i])));return e;};
-  ['x','y','width','height'].forEach((a,i)=>mask.setAttribute(a,String(vb[i])));
-  const white=rect();white.setAttribute('fill','white');mask.append(white);
-  const copy=root.cloneNode(true);
-  for(const e of copy.querySelectorAll('[id]'))e.removeAttribute('id');
-  const originals=[...root.querySelectorAll('*')],clones=[...copy.querySelectorAll('*')];
-  for(let i=0;i<originals.length;i++){
-   const e=originals[i],c=clones[i];
-   if(!shapes.has(e.localName)||e.closest('defs,clipPath'))continue;
-   for(const attr of ['fill','stroke']){
-    const entry=entries.find(x=>x.e===e&&x.attr===attr);
-    c.setAttribute(attr,entry&&e.getAttribute(attr)==='none'?'black':'none');
-   }
-  }
-  // The mask's copied visible geometry uses the original clip definitions.
-  // Drop copied definitions rather than duplicating or stripping their IDs.
-  for(const e of copy.querySelectorAll('defs,clipPath'))e.remove();
-  while(copy.firstChild)mask.append(copy.firstChild);
-  const defs=doc.createElementNS(ns,'defs');defs.append(mask);
-  const backdrop=rect();backdrop.setAttribute('fill',hex(primary));backdrop.setAttribute('mask','url(#'+id+')');
-  root.prepend(defs,backdrop);
- }
- return {svg:new XMLSerializer().serializeToString(root),background:(primary[0]<<16)|(primary[1]<<8)|primary[2],transparentCutout:!bg};
+ const displayBackground=manual||primary;
+ return {svg:new XMLSerializer().serializeToString(root),background:(displayBackground[0]<<16)|(displayBackground[1]<<8)|displayBackground[2],transparentCutout:false};
 }
 
  // Shared format dispatch for texture consumers. SVG paint changes happen
