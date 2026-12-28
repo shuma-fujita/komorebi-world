@@ -14,6 +14,9 @@ const IGNORED_WIKIDATA_LOGO_IDS=new Set([
  'Q1071712', // 千葉銀行
  'Q37158', // スターバックス
  'Q866991', // ダイソー
+ 'Q88485685', // Registry移行済み・P154なし
+ 'Q116104243', // Registry移行済み・P154なし
+ 'Q11345591', // Registry移行済み・P154なし
 
  // Wikidata P154 missing（ロゴ未登録による除外）
  'Q87824893', // 宝くじ
