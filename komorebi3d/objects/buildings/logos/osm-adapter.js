@@ -44,8 +44,8 @@ export function matchLogoBuildings(elements,project,halfSize,onWikiSkip=null){
  return matchLogoFootprints(elements,project,halfSize,(tags,element)=>{
   const brand=identifyLogoBrand(tags,element);
   const id=String(tags?.['brand:wikidata']??'').trim();
-  if(/^Q[1-9]\d*$/.test(id)){
-   const reason=isIgnoredWikidataLogo(id)?'ignore登録済み':brand&&!brand.wikidataId&&!brand.registryDomain?'既存ローカルロゴ使用':null;
+  if(id){
+   const reason=!/^Q[1-9]\d*$/.test(id)?'QID形式不正':isMappedLogoHidden(tags,element)?'ロゴ非表示設定':isIgnoredWikidataLogo(id)?'ignore登録済み':brand&&!brand.wikidataId&&!brand.registryDomain?'既存ローカルロゴ使用':null;
    if(reason)onWikiSkip({id,name:String(tags['name:ja']||tags.name||tags['brand:ja']||tags.brand||'').trim(),reason,elementKey:element.type+'/'+element.id});
   }
   return brand;

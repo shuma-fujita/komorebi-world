@@ -139,7 +139,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
    syncSavedDrafts(world,source,createMeshGeometry,logos);draftDirty=false;
    const occluder=skyOccluderFor(world.coordinates);renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);
    detachMap=session.attach(world);
-   const steps=createMapBuildSteps(map,{halfSize:1000,priorityX:poseState.x,priorityZ:poseState.z,timeBatched:true,splitPreparation:true,independentPlainBuildings:true,independentTransport:true,independentSurfaces:true,plainBuildingReuse:(key,input)=>reusableBuilding(session,world,key,input)});
+   const steps=createMapBuildSteps(map,{halfSize:1000,priorityX:poseState.x,priorityZ:poseState.z,timeBatched:true,splitPreparation:true,independentPlainBuildings:true,independentTransport:true,independentSurfaces:true,onWikiSkip:({id,name,reason,elementKey})=>status('Wikidata スキップ: '+[name,id,reason,elementKey].filter(Boolean).join(' / ')),plainBuildingReuse:(key,input)=>reusableBuilding(session,world,key,input)});
    let control,started=performance.now();
    for(;;){
     check();const result=steps.next(control);control=undefined;

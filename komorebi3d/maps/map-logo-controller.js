@@ -42,7 +42,7 @@ function refreshLogos(){
   const {ready,waiting}=partitionRemoteLogoCandidates(ids,id=>facades.preloadGeneric(id));
   if(waiting.length)world.genericPending.set(key,waiting);else world.genericPending.delete(key);
   if(ready.length){
-   try{const swapped=refreshRemoteLogoBuilding(world,key,ready,createMeshGeometry);if(swapped)onSwap(world,key);if(ready.some(id=>id.startsWith('registry:')))status('Registry '+(swapped?'描画反映':'看板生成対象なし')+' / '+(world.ready?'地図生成後':'地図生成中')+': '+key+' '+ready.join(', '));}
+   try{const swapped=refreshRemoteLogoBuilding(world,key,ready,createMeshGeometry);if(swapped)onSwap(world,key);const registryIds=ready.filter(id=>id.startsWith('registry:'));if(registryIds.length)status('Registry '+(swapped?'描画反映':'看板生成対象なし')+' / '+(world.ready?'地図生成後':'地図生成中')+': '+key+' '+registryIds.join(', '));}
    catch(error){console.warn('Remote logo swap failed',key,error);}
    break;
   }
