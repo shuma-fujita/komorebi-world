@@ -1,0 +1,38 @@
+name: Matsudo real MVT generation diagnostic
+on:
+  push:
+    paths:
+      - 'scripts/diagnose-mvt-real.mjs'
+      - '.github/workflows/mvt-real-diagnostic.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/checkout@v4
+        with:
+          repository: shuma-fujita/komorebi-engine
+          ref: 396cc0a8b9ed0c19948e972df481989b8d17b975
+          path: .engine-mvt-ci
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: shuma-fujita/komorebi-engine
+          ref: aeb84fc88f3e60c9c5a0717815ab2dd5e3a3551e
+          path: .engine-mvt-frame-ci
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 9e9257e6c33373be7025744e89092dd5ebe77b21
+          path: .mvt-data
+          sparse-checkout: komorebi3d/maps/data/mvt-z15
+          persist-credentials: false
+      - run: npm install --prefix .mvt-diagnostic --no-audit --no-fund pbf@4.0.1 @mapbox/vector-tile@2.0.4
+      - run: node --experimental-default-type=module scripts/diagnose-mvt-real.mjs

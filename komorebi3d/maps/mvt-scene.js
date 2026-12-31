@@ -7,8 +7,10 @@ import {shouldReprioritize} from './map-priority.js';
 // Merge feature frontiers, not entire tile builds. Each suspended generator
 // retains its preparation, completed meshes and unprocessed feature queue.
 // Tile coordinates are used only for decoding, clipping and source residency.
-export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=()=>{},yieldFrame=()=>new Promise(r=>requestAnimationFrame(r)),buildSteps=createMapBuildSteps,diagnostics=false}){
+export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=()=>{},yieldFrame=()=>new Promise(r=>requestAnimationFrame(r)),buildSteps=createMapBuildSteps,diagnostics=false,onTrace=null}){
  const chart=createMvtRenderFrame(origin);
+ const trace=onTrace?event=>onTrace({at:performance.now(),...event}):null;
+ const selected=new Map();
  const jobs=new Map();
  let desired=[],complete=false,running=false,closed=false,serial=0,revision=0,failed=false;
  let focus={lat:origin.latitude,lon:origin.longitude};
@@ -20,13 +22,13 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  const chartPoint=p=>chart.geodeticPoint(p);
  const local=j=>j.transform.geodeticPoint(focus);
  const state=()=>{const a=[...jobs.values()];return {tiles:a.filter(j=>j.geometry.length).map(j=>key(j.tile)),geometry:a.flatMap(j=>j.geometry),faces:a.flatMap(j=>j.faces),features:a.flatMap(j=>j.features),buildingCount:a.reduce((n,j)=>n+j.count,0),buildingKeys:a.flatMap(j=>j.buildingKeys)}};
- function publish(pending=true){if(!closed)onChange({...state(),status:'ready',pending})}
+ function publish(pending=true){if(!closed){const snapshot=state();if(trace)trace({event:'publish',pending,buildings:snapshot.buildingCount,features:snapshot.features.length,meshes:snapshot.geometry.length});onChange({...snapshot,status:'ready',pending})}}
  function release(j){j.steps.return?.();for(const g of j.geometry)releaseGeometry(g);j.geometry=[];}
  function make(tile,owners){
   const input=prepareMvtBuildInput(tile,{ownsBuilding:(id,k)=>owners.get(id)===k});
   const transform=chart.tileTransform(input.map.tile),[priorityX,priorityZ]=transform.geodeticPoint(focus);
   const steps=buildSteps(input.map,{halfSize:input.halfSize,priorityX,priorityZ,timeBatched:true,splitPreparation:true,cooperativePriority:true,externalPriority:external});
-  return {tile,transform,steps,event:null,done:false,geometry:[],faces:[],features:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners),priorityX,priorityZ,processed:0,total:input.map.elements.length};
+  return {tile,transform,steps,source:trace?input.map.elements:null,event:null,done:false,geometry:[],faces:[],features:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners),priorityX,priorityZ,processed:0,total:input.map.elements.length};
  }
  function convertFeature(j,f){return {...f,points:f.points.map(([x,z])=>{const p=j.transform.point([x,0,z]);return [p[0],p[2]]})}}
  function advance(j,control){
@@ -36,9 +38,11 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   if(r.done){j.done=true;j.event=null;j.count=r.value.counts.buildings;j.features=(r.value.mapFeatures||[]).map(f=>convertFeature(j,f));return}
   const e=j.event=r.value;
   if(e.type==='external'&&e.entries&&!j.entries){j.entries=e.entries.map(e=>{const p=j.transform.point([e.x,0,e.z]);return {job:j,index:e.index,x:p[0],z:p[2]}});j.consumed=new Set();queueDirty=true;}
+  if(e.type==='feature'&&trace){const item=selected.get(j);if(item)trace({event:'generated',...item,processed:e.processed,buildings:e.counts?.buildings,roads:e.counts?.roads,rails:e.counts?.rails});}
   if(e.type==='feature'){j.count=e.counts?.buildings??j.count;j.processed=e.processed??j.processed+1;j.total=e.total??j.total;if(diagnostics){metrics.processed++;metrics.lastProgress=performance.now();}}
   if(e.type==='batch'){
    const batchStart=diagnostics?performance.now():0;
+   if(trace){const point=chartPoint(focus);trace({event:'batch',tile:key(j.tile),processed:e.processed,meshes:e.batch.meshes.length,buildings:(e.batch.buildingSlices||[]).map(s=>s.osmKey),features:(e.batch.mapFeatures||[]).map(f=>{const p=convertFeature(j,f).points;const xs=p.map(p=>p[0]),zs=p.map(p=>p[1]);const x=(Math.min(...xs)+Math.max(...xs))/2,z=(Math.min(...zs)+Math.max(...zs))/2;return {type:f.type,key:f.osmType+'/'+f.osmId,x,z,distance:Math.hypot(x-point[0],z-point[1])};})});}
    for(const m of e.batch.meshes)if(m.positions.length)j.geometry.push(createGeometry({id:'mvt-scene:'+ ++serial,...j.transform.mesh(m)}));
    for(const slice of e.batch.buildingSlices||[])j.buildingKeys.push(slice.osmKey??slice.key);
    j.faces.push(...(e.batch.texturedFaces||[]).map(j.transform.face));
@@ -127,7 +131,9 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
        const e=queue[cursor++],j=e.job;
        if(j.done||j.consumed.has(e.index)||!wanted.has(key(j.tile)))continue;
        if(j.event?.type!=='external'){queueDirty=true;break}
-       phase='generate';j.consumed.add(e.index);advance(j,{index:e.index});touched.add(j);
+       phase='generate';j.consumed.add(e.index);
+       if(trace){const element=j.source[e.index],item={tile:key(j.tile),index:e.index,key:element.type+'/'+element.id,kind:element.tags?.building?'building':element.tags?.highway?'road':element.tags?.railway?'rail':'other',x:e.x,z:e.z,focusX:point[0],focusZ:point[1],distance:Math.hypot(e.x-point[0],e.z-point[1]),queueDistance:Math.sqrt(e.distance)};selected.set(j,item);trace({event:'selected',...item});}
+       advance(j,{index:e.index});touched.add(j);
        if(j.event?.type==='feature')advance(j,{flush:false});
        if(j.event?.type!=='external'&&!j.done)break;
       }
