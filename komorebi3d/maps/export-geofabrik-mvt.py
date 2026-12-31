@@ -233,10 +233,11 @@ def assemble_tile_editing_bundles(pbf, db, groups):
             identities.add(key)
             identities.update(child['key'] if isinstance(child,dict) else child for child in children)
     records = read_building_editing_records(pbf, identities)
-    bundles = {key: materialize_building_editing_group(key, groups[key], records)
-               for key in sorted(identities.intersection(groups))}
+    # Materialize only the current tile; exact records remain shared across tiles.
+    # Avoid retaining every expanded dependency dictionary for the entire region.
     for tile, tile_groups in tile_building_editing_groups(db, groups):
-        yield tile, {key: bundles[key] for key in tile_groups}
+        yield tile, {key: materialize_building_editing_group(key, children, records)
+                     for key, children in tile_groups.items()}
 
 def encode_tile_editing_bundles(x, y, digest, bundles):
     """Prototype indexed binary container with independently compressed records.
