@@ -3,6 +3,8 @@ import {measureStartup} from './startup-profile.js?v=registry-batch-20261207';
 import {buildMap} from './map-builder.js?v=production-share-3';
 import {createMapCoordinates} from './map-coordinates.js?v=wgs84-grid-20261210';
 import {matchLogoBuildings} from '../objects/buildings/logos/osm-adapter.js?v=remove-hidakaya-20261206';
+import {createXyzSurfaceGrid} from './xyz-surface-grid.js';
+const mapHalfSize=map=>map.tile?.scheme==='xyz'?createXyzSurfaceGrid(map.tile).halfSize:1000;
 const facilities=['shop','amenity','tourism','office','leisure','healthcare'];
 let revision=0;
 const keyOf=e=>e.type+'/'+e.id;
@@ -36,7 +38,7 @@ export function rebuildOne(map,building,origin,enabledGenericLogos=null,remoteLo
  const id=keyOf(building);
  const context=sharedContext??measureStartup('logo:swap-context',id,()=>localContext(map,building,origin));
  const result=measureStartup(remoteLogoOnly?'logo:swap-overlay-build':wallShellReadyLogos?'logo:swap-shell-build':'logo:swap-edit-build',id,()=>buildMap(context,{
-  halfSize:1000,enabledGenericLogos,remoteLogoOnly,coveredRegistryDomains,wallShellReadyLogos,swapPreparation,
+  halfSize:mapHalfSize(map),enabledGenericLogos,remoteLogoOnly,coveredRegistryDomains,wallShellReadyLogos,swapPreparation,
   remoteTargetKey:remoteLogoOnly||wallShellReadyLogos?id:null}));
  return measureStartup('logo:swap-extract',id,()=>{
  const texturedFaces=result.texturedFaces.filter(face=>face.ownerKey===id);
@@ -122,7 +124,7 @@ export function refreshRemoteLogoBuilding(world,id,ids,createMeshGeometry,{onRep
  const newlyCovered=new Set([...incoming.keys()].filter(candidate=>candidate.startsWith('registry:'))
   .map(keyDomain));
  if(newlyCovered.size){
-  const tenants=measureStartup('logo:swap-registry-match',id,()=>matchLogoBuildings(context.elements,point=>projected(point,origin),1000).get(building.id)||[]);
+  const tenants=measureStartup('logo:swap-registry-match',id,()=>matchLogoBuildings(context.elements,point=>projected(point,origin),mapHalfSize(world.sourceMap)).get(building.id)||[]);
   const linkedQids=new Set(tenants.filter(store=>newlyCovered.has(store.brand?.registryDomain))
    .map(store=>store.brand?.wikidataId).filter(Boolean));
   for(const candidate of previous)if(linkedQids.has(candidate))
