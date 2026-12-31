@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Experimental XYZ MVT exporter. Reads only a local OSM PBF; never publishes."""
+import argparse
+from collections import defaultdict, Counter
+import hashlib
+import json
+import math
+from pathlib import Path
+import sqlite3
+import tempfile
+import time
+
+import mapbox_vector_tile
+import osmium
+from pyproj import Transformer
+from shapely import wkb, make_valid
+from shapely.geometry import Point, LineString, box
+from shapely.ops import transform, unary_union
+
+Z, EXTENT = 15, 16384
+N = 2**Z
+HALF = math.pi * 6378137
+STEP = 2 * HALF / N
+PROJECT = Transformer.from_crs(4326, 3857, always_xy=True).transform
+FACILITIES = ("shop", "amenity", "tourism", "office", "leisure", "healthcare")
+
+def xyz(x, y):
+    return (max(0, min(N-1, math.floor((x+HALF)/STEP))),
+            max(0, min(N-1, math.floor((HALF-y)/STEP))))
+
+def bounds(x, y):
+    return (-HALF+x*STEP, HALF-(y+1)*STEP, -HALF+(x+1)*STEP, HALF-y*STEP)
+
+def selection(mode, lat, lon, size):
+    if mode == "all":
+        return None
+    if not (-85.05112878 <= lat <= 85.05112878 and -180 <= lon < 180):
+        raise ValueError("Invalid Web Mercator center")
+    if not 1 <= size <= 101 or size % 2 != 1:
+        raise ValueError("grid_size must be an odd integer in 1..101")
+    x, y = xyz(*PROJECT(lon, lat))
+    r = size//2
+    if min(x,y)<r or max(x,y)+r>=N:
+        raise ValueError("Requested grid crosses XYZ world edge")
+    return (x-r,y-r,x+r,y+r)
+
+def layers(tags, kind):
+    result = []
+    if kind == "polygon" and ("building" in tags or "building:part" in tags):
+        result.append("buildings")
+    if kind != "point" and "highway" in tags:
+        result.append("roads")
+    if kind != "point" and "railway" in tags:
+        result.append("railways")
+    if any(k in tags for k in FACILITIES):
+        result.append("facilities")
+    if kind != "point" and (tags.get("natural") in ("water","grassland","wood","sand","beach")
+            or "landuse" in tags or "waterway" in tags or tags.get("man_made")=="bridge"):
+        result.append("surfaces")
+    if kind == "point":
+        for key,value,layer in (("highway","traffic_signals","traffic_signals"),
+                                ("natural","tree","trees"),("highway","street_lamp","street_lamps"),
+                                ("power","pole","poles"),("man_made","utility_pole","poles")):
+            if tags.get(key)==value and layer not in result:
+                result.append(layer)
+    if kind == "line" and tags.get("natural")=="tree_row":
+        result.append("tree_rows")
+    if kind == "line" and tags.get("power") in ("line","minor_line"):
+        result.append("power_lines")
+    return result
+
+def polygonal(tags):
+    return tags.get("area")!="no" and (tags.get("area")=="yes" or
+        any(k in tags for k in ("building","building:part","landuse",*FACILITIES)) or
+        tags.get("natural") in ("water","grassland","wood","sand","beach") or
+        tags.get("waterway")=="riverbank" or tags.get("man_made")=="bridge")
+
+def dimension(g, kind):
+    types = {"point":("Point","MultiPoint"),"line":("LineString","MultiLineString"),
+             "polygon":("Polygon","MultiPolygon")}[kind]
+    if g.is_empty:
+        return None
+    if g.geom_type in types:
+        return g
+    if g.geom_type == "GeometryCollection":
+        pieces = [p for item in g.geoms if (p:=dimension(item,kind)) is not None]
+        return unary_union(pieces) if pieces else None
+    return None
+
+class Store:
+    def __init__(self, db, region):
+        self.db, self.region = db, region
+        self.counts = Counter()
+        db.execute("CREATE TABLE features(x INTEGER,y INTEGER,layer TEXT,props TEXT,geom BLOB)")
+        db.execute("CREATE INDEX tile_idx ON features(x,y)")
+    def add(self, geom, tags, kind, osm_type, osm_id, version):
+        names = layers(tags,kind)
+        if not names:
+            return
+        geom = transform(PROJECT,geom)
+        if not geom.is_valid:
+            geom = make_valid(geom)
+        geom = dimension(geom,kind)
+        if geom is None or geom.is_empty:
+            self.counts["invalid_geometry"] += 1
+            return
+        minx,miny,maxx,maxy = geom.bounds
+        x0,y0 = xyz(minx,maxy)
+        x1,y1 = xyz(maxx,miny)
+        if self.region:
+            a,b,c,d = self.region
+            x0,y0,x1,y1 = max(a,x0),max(b,y0),min(c,x1),min(d,y1)
+        props = json.dumps({**tags,"osm_type":osm_type,"osm_id":str(osm_id),
+                            "osm_version":version},ensure_ascii=False,separators=(",",":"))
+        for x in range(x0,x1+1):
+            for y in range(y0,y1+1):
+                tile = box(*bounds(x,y))
+                clipped = dimension(geom.intersection(tile),kind)
+                if clipped is None or clipped.is_empty:
+                    continue
+                for layer in names:
+                    # Whole building footprints in every intersecting tile.
+                    # Consumers must deduplicate by (osm_type,osm_id).
+                    g = geom if layer=="buildings" else clipped
+                    self.db.execute("INSERT INTO features VALUES(?,?,?,?,?)",
+                                    (x,y,layer,props,g.wkb))
+                    self.counts[layer] += 1
+    def write(self, out):
+        tiles = []
+        for x,y in self.db.execute("SELECT DISTINCT x,y FROM features ORDER BY x,y"):
+            grouped = defaultdict(list)
+            for layer,props,geom in self.db.execute(
+                    "SELECT layer,props,geom FROM features WHERE x=? AND y=? ORDER BY rowid",(x,y)):
+                grouped[layer].append({"geometry":wkb.loads(geom),"properties":json.loads(props)})
+            payload = mapbox_vector_tile.encode(
+                [{"name":name,"features":features} for name,features in sorted(grouped.items())],
+                default_options={"quantize_bounds":bounds(x,y),"extents":EXTENT})
+            decoded = mapbox_vector_tile.decode(payload)
+            if not decoded or any(v["extent"]!=EXTENT or v["version"]!=2 for v in decoded.values()):
+                raise ValueError(f"Invalid MVT {x}/{y}")
+            path = out / str(Z) / str(x) / f"{y}.mvt"
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_bytes(payload)
+            tiles.append({"x":x,"y":y,"bytes":len(payload),
+                          "features":sum(len(v["features"]) for v in decoded.values())})
+        return tiles
+
+def export(pbf,out,region):
+    if out.exists():
+        raise FileExistsError(out)
+    started = time.monotonic()
+    factory = osmium.geom.WKBFactory()
+    with tempfile.TemporaryDirectory() as tmp, sqlite3.connect(Path(tmp)/"tiles.sqlite") as db:
+        store = Store(db,region)
+        class Handler(osmium.SimpleHandler):
+            def node(self,n):
+                tags = dict(n.tags)
+                if n.location.valid() and layers(tags,"point"):
+                    store.add(Point(n.location.lon,n.location.lat),tags,"point","node",n.id,n.version)
+            def way(self,w):
+                tags = dict(w.tags)
+                if not layers(tags,"line") or (w.is_closed() and polygonal(tags)):
+                    return
+                try:
+                    coords = [(n.lon,n.lat) for n in w.nodes]
+                except osmium.InvalidLocationError:
+                    store.counts["missing_way_nodes"] += 1
+                    return
+                if len(coords)>=2:
+                    store.add(LineString(coords),tags,"line","way",w.id,w.version)
+            def area(self,a):
+                tags = dict(a.tags)
+                if not layers(tags,"polygon") or (a.from_way() and not polygonal(tags)):
+                    return
+                try:
+                    geom = wkb.loads(factory.create_multipolygon(a),hex=True)
+                except (RuntimeError,ValueError):
+                    store.counts["area_errors"] += 1
+                    return
+                store.add(geom,tags,"polygon","way" if a.from_way() else "relation",
+                          a.orig_id(),a.version)
+        Handler().apply_file(str(pbf),locations=True)
+        db.commit()
+        out.mkdir(parents=True)
+        tiles = store.write(out)
+        if not tiles:
+            raise ValueError("No matching OSM features in requested region")
+        # Partial mode explicitly accounts for empty tiles without creating fake features.
+        present = {(t["x"],t["y"]) for t in tiles}
+        empty = [] if region is None else [[x,y] for x in range(region[0],region[2]+1)
+            for y in range(region[1],region[3]+1) if (x,y) not in present]
+        with pbf.open("rb") as stream:
+            digest = hashlib.file_digest(stream,"sha256").hexdigest()
+        report = {"format":"MVT 2.1","zoom":Z,"extent":EXTENT,"scheme":"xyz",
+                  "source":"OpenStreetMap contributors","license":"ODbL-1.0",
+                  "pbf":pbf.name,"pbf_sha256":digest,"region":region,"tiles":tiles,
+                  "empty_tiles":empty,"counts":dict(store.counts),
+                  "elapsed_seconds":round(time.monotonic()-started,2)}
+        (out/"manifest.json").write_text(json.dumps(report,ensure_ascii=False)+"\n")
+        print(f"Generated {len(tiles)} nonempty tiles, {len(empty)} empty, "
+              f"{sum(t['bytes'] for t in tiles):,} bytes",flush=True)
+
+def self_test():
+    from shapely.geometry import Polygon
+    assert xyz(0,0)==(N//2,N//2)
+    region=selection("partial",35.78444,139.90061,5)
+    assert region[2]-region[0]==region[3]-region[1]==4
+    with tempfile.TemporaryDirectory() as tmp, sqlite3.connect(":memory:") as db:
+        x,y=xyz(*PROJECT(139.90061,35.78444))
+        store=Store(db,(x,y,x+1,y))
+        inv=Transformer.from_crs(3857,4326,always_xy=True).transform
+        _,bottom,right,top=bounds(x,y)
+        mid=(bottom+top)/2
+        store.add(transform(inv,LineString([(right-20,mid),(right+20,mid)])),
+                  {"highway":"residential"},"line","way",123,1)
+        store.add(transform(inv,Polygon([(right-10,mid-10),(right+10,mid-10),
+                  (right+10,mid+10),(right-10,mid+10)])),
+                  {"building":"yes"},"polygon","way",456,1)
+        tiles=store.write(Path(tmp))
+        assert len(tiles)==2
+        for t in tiles:
+            decoded=mapbox_vector_tile.decode((Path(tmp)/str(Z)/str(t["x"])/f'{t["y"]}.mvt').read_bytes())
+            assert decoded["roads"]["features"][0]["properties"]["osm_id"]=="123"
+            assert decoded["buildings"]["features"][0]["properties"]["osm_id"]=="456"
+    print("Synthetic XYZ / boundary / MVT round-trip checks passed")
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--pbf",type=Path)
+    p.add_argument("--output-dir",type=Path)
+    p.add_argument("--mode",choices=["partial","all"],default="partial")
+    p.add_argument("--latitude",type=float,default=35.78444)
+    p.add_argument("--longitude",type=float,default=139.90061)
+    p.add_argument("--grid-size",type=int,default=5)
+    p.add_argument("--self-test",action="store_true")
+    args=p.parse_args()
+    if args.self_test:
+        self_test()
+    else:
+        if not args.pbf or not args.pbf.is_file() or not args.output_dir:
+            p.error("Existing local --pbf and --output-dir required")
+        export(args.pbf,args.output_dir,selection(args.mode,args.latitude,args.longitude,args.grid_size))

@@ -1,0 +1,97 @@
+name: Generate XYZ Z15 MVT from saved Geofabrik PBF
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'partial: center grid; all: every nonempty tile in saved PBF'
+        type: choice
+        options: [partial, all]
+        default: partial
+      pbf_file:
+        description: 'PBF filename inside the saved artifact'
+        type: string
+        default: kanto-latest.osm.pbf
+      latitude:
+        description: 'Center latitude (partial only)'
+        type: string
+        default: '35.78444'
+      longitude:
+        description: 'Center longitude (partial only)'
+        type: string
+        default: '139.90061'
+      grid_size:
+        description: 'Odd side length (partial only)'
+        type: string
+        default: '5'
+      a_run_id:
+        description: 'Successful PBF download run ID (blank = latest retained)'
+        type: string
+        required: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: geofabrik-mvt-z15
+  cancel-in-progress: false
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install conversion dependencies
+        run: python -m pip install --disable-pip-version-check osmium pyproj shapely mapbox-vector-tile==2.2.0
+      - name: Validate XYZ and MVT encoding
+        run: |
+          python -m py_compile komorebi3d/maps/export-geofabrik-mvt.py
+          python komorebi3d/maps/export-geofabrik-mvt.py --self-test
+      - name: Restore existing PBF artifact (never contact Geofabrik)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_A_RUN_ID: ${{ inputs.a_run_id }}
+          PBF_FILE: ${{ inputs.pbf_file }}
+        run: |
+          set -euo pipefail
+          [[ "$PBF_FILE" =~ ^[A-Za-z0-9._-]+\.osm\.pbf$ ]]
+          artifact="geofabrik-kanto-osm-pbf"
+          selected="$REQUESTED_A_RUN_ID"
+          if [ -z "$selected" ]; then
+            while IFS= read -r candidate; do
+              count="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$candidate/artifacts" --jq '[.artifacts[] | select(.name == "geofabrik-kanto-osm-pbf" and .expired == false)] | length')"
+              if [ "$count" -gt 0 ]; then selected="$candidate"; break; fi
+            done < <(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/geofabrik-kanto-pbf-manual.yml/runs?status=success&branch=main&per_page=50" --jq '.workflow_runs[].id')
+          fi
+          [[ "$selected" =~ ^[0-9]+$ ]] || { echo "::error::No retained PBF artifact. No download attempted."; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$selected" | jq -e '.conclusion == "success" and .head_branch == "main" and .path == ".github/workflows/geofabrik-kanto-pbf-manual.yml"' >/dev/null
+          mkdir -p "$RUNNER_TEMP/geofabrik"
+          gh run download "$selected" --repo "$GITHUB_REPOSITORY" --name "$artifact" --dir "$RUNNER_TEMP/geofabrik"
+          cd "$RUNNER_TEMP/geofabrik"
+          sha256sum --check SHA256SUMS
+          test -s "$PBF_FILE"
+          awk -v f="$PBF_FILE" '$2==f {found=1} END {exit !found}' SHA256SUMS
+          echo "PBF_RUN_ID=$selected" >> "$GITHUB_ENV"
+      - name: Generate experimental MVT tiles
+        env:
+          MODE: ${{ inputs.mode }}
+          PBF_FILE: ${{ inputs.pbf_file }}
+          LAT: ${{ inputs.latitude }}
+          LON: ${{ inputs.longitude }}
+          GRID: ${{ inputs.grid_size }}
+        run: |
+          set -euo pipefail
+          python komorebi3d/maps/export-geofabrik-mvt.py --pbf "$RUNNER_TEMP/geofabrik/$PBF_FILE" --output-dir "$RUNNER_TEMP/mvt" --mode "$MODE" --latitude "$LAT" --longitude "$LON" --grid-size "$GRID"
+          jq --arg run "$PBF_RUN_ID" '. + {pbf_run_id:$run}' "$RUNNER_TEMP/mvt/manifest.json" > "$RUNNER_TEMP/manifest.json"
+          mv "$RUNNER_TEMP/manifest.json" "$RUNNER_TEMP/mvt/manifest.json"
+          cp "$RUNNER_TEMP/geofabrik/SOURCE.txt" "$RUNNER_TEMP/mvt/SOURCE.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geofabrik-mvt-z15
+          path: ${{ runner.temp }}/mvt/
+          if-no-files-found: error
+          retention-days: 7
