@@ -164,7 +164,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
    for(const tile of desired){
     if(closed||token!==revision)return false;
     const k=key(tile),old=jobs.get(k),ids=ownedBuildingIds(tile,owners);
-    if(old&&(old.done||radiusM!==null)&&old.tile===tile&&old.ownedIds.join('|')===ids.join('|')){next.set(k,old);continue}
+    if(old&&(old.done||radiusM!==null)&&!old.savedChangesDirty&&old.tile===tile&&old.ownedIds.join('|')===ids.join('|')){next.set(k,old);continue}
     const j=make(tile,owners);created.push(j);let clock=performance.now();
     while(!j.done){
      if(closed||token!==revision)return false;
@@ -275,6 +275,19 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  }
  return {
   getLogoTarget,
+  refreshSavedChanges(){
+   if(closed)return false;
+   const changes=getSavedChanges();
+   let changed=false;
+   for(const j of jobs.values()){
+    const owned=new Set(j.ownedIds);
+    const next=prepareMvtBuildInput(j.tile,{ownsBuilding:id=>owned.has(id),changes});
+    if(JSON.stringify(next.map.elements)===JSON.stringify(j.renderInput.elements))continue;
+    j.savedChangesDirty=true;changed=true;
+   }
+   if(changed){revision++;queueDirty=true;failed=false;void pump();}
+   return changed;
+  },
   getEditingLocator(type,id){
    const key=type+'/'+id;
    for(const j of jobs.values()){

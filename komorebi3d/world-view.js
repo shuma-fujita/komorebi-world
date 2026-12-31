@@ -167,7 +167,7 @@ const logos=createMapLogoController({
 
 
  let draftDirty=false;
- const stopDraftObserver=observeSavedDrafts(()=>{if(mvt)return;if(world?.ready&&!busy)syncSavedDrafts(world,world.mapSource,createMeshGeometry,logos);else draftDirty=true;});
+ const stopDraftObserver=observeSavedDrafts(()=>{if(mvt){mvt.scene?.refreshSavedChanges();return;}if(world?.ready&&!busy)syncSavedDrafts(world,world.mapSource,createMeshGeometry,logos);else draftDirty=true;});
  function release(){
   if(mvt){const old=mvt;mvt=null;old.tiles?.dispose();old.scene?.dispose();}
   physical?.dispose();physical=null;
@@ -333,7 +333,7 @@ const logos=createMapLogoController({
   const faces=[...new Set(world.texturedFaces.filter(f=>f.ownerKey===key).map(f=>f.remoteLogoId||f.texture).filter(Boolean))];
   return {applied,pending,faces,failed:[...new Set([...ids,...applied,...pending])].filter(id=>facades?.genericFailure(id))};
  }
- function refreshSavedDrafts(){if(disposed||mvt)return;if(world?.ready&&!busy)syncSavedDrafts(world,world.mapSource,createMeshGeometry,logos);else draftDirty=true;}
+ function refreshSavedDrafts(){if(disposed)return;if(mvt){mvt.scene?.refreshSavedChanges();return;}if(world?.ready&&!busy)syncSavedDrafts(world,world.mapSource,createMeshGeometry,logos);else draftDirty=true;}
  function preloadLogo(id){return !disposed&&ready&&logos.preload(id);}
  return {load,render,environment,refreshSavedDrafts,getMvtDiagnostics(){return mvtDiagnostics&&mvt?{elapsedMs:Math.round(performance.now()-mvt.started),firstDraw:mvt.firstDraw,error:mvt.error,draw:{...mvt.draw},fetch:mvt.tiles?.getDiagnostics(),scene:mvt.scene?.getDiagnostics()}:null},preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState:(type,id)=>mvt?getEditingElementState(type,id):getElementState(type,id),loadEditingTile,loadBuildingEditingSource,getBuildingOccupants:feature=>{
   if(!mvt)return getBuildingOccupants(world,feature);
