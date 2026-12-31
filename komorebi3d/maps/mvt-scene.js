@@ -8,30 +8,35 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  const chart=createMvtRenderFrame(origin);
  let active=new Map(),desired=[],revision=0,running=false,closed=false,serial=0;
  const signature=tiles=>tiles.map(t=>t.z+'/'+t.x+'/'+t.y).sort().join('|');
- let requestedSignature=null,complete=true;
+ let requestedSignature=null,complete=true,partial=null,focus={lat:origin.latitude,lon:origin.longitude};
  function release(entry){for(const g of entry.geometry)releaseGeometry(g)}
- function state(){return {tiles:[...active.keys()],geometry:[...active.values()].flatMap(v=>v.geometry),faces:[...active.values()].flatMap(v=>v.faces),features:[...active.values()].flatMap(v=>v.features),buildingCount:[...active.values()].reduce((n,v)=>n+v.count,0),buildingKeys:[...active.values()].flatMap(v=>v.buildingKeys)}}
- async function build(tile,owners,token){
+ function state(){const entries=[...active.values(),...(partial?[partial]:[])];return {tiles:entries.map(e=>sceneTileKey(e.tile)),geometry:entries.flatMap(v=>v.geometry),faces:entries.flatMap(v=>v.faces),features:entries.flatMap(v=>v.features),buildingCount:entries.reduce((n,v)=>n+v.count,0),buildingKeys:entries.flatMap(v=>v.buildingKeys)}}
+ async function build(tile,owners,token,progressive=false){
   const key=tile.z+'/'+tile.x+'/'+tile.y;
   const input=prepareMvtBuildInput(tile,{ownsBuilding:(id,k)=>owners.get(id)===k});
   const transform=chart.tileTransform(input.map.tile),entry={tile,geometry:[],faces:[],features:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners)};
-  const steps=buildSteps(input.map,{halfSize:input.halfSize,timeBatched:true,splitPreparation:true});
+  const local=()=>transform.geodeticPoint(focus);
+  const [priorityX,priorityZ]=local();
+  const steps=buildSteps(input.map,{halfSize:input.halfSize,priorityX,priorityZ,timeBatched:true,splitPreparation:true});
+  const convertFeature=f=>({...f,points:f.points.map(([x,z])=>{const p=transform.point([x,0,z]);return [p[0],p[2]]})});
+  function discard(){if(partial===entry){partial=null;if(!closed)onChange({...state(),status:'ready',pending:true});}release(entry)}
   let control,clock=performance.now();
   try{
    for(;;){
-    if(closed||token!==revision){steps.return?.();release(entry);return null}
+    if(closed||token!==revision){steps.return?.();discard();return null}
     const r=steps.next(control);control=undefined;
-    if(r.done){entry.count=r.value.counts.buildings;entry.features=(r.value.mapFeatures||[]).map(f=>({...f,points:f.points.map(([x,z])=>{const p=transform.point([x,0,z]);return [p[0],p[2]]})}));return entry}
+    if(r.done){entry.count=r.value.counts.buildings;entry.features=(r.value.mapFeatures||[]).map(convertFeature);if(partial===entry)partial=null;return entry}
     const s=r.value;
     if(s.type==='batch'){
      for(const m of s.batch.meshes)if(m.positions.length)entry.geometry.push(createGeometry({id:'mvt-scene:'+ ++serial,...transform.mesh(m)}));
      for(const slice of s.batch.buildingSlices||[])entry.buildingKeys.push(slice.osmKey??slice.key);
      entry.faces.push(...(s.batch.texturedFaces||[]).map(transform.face));
+     if(progressive){entry.features.push(...(s.batch.mapFeatures||[]).map(convertFeature));partial=entry;onChange({...state(),status:'ready',pending:true});}
     }
-    if(s.type==='feature'&&performance.now()-clock>=6)control={flush:true,playerX:0,playerZ:0};
+    if(s.type==='feature'){entry.count=s.counts?.buildings??entry.count;if(performance.now()-clock>=6){const [playerX,playerZ]=local();control={flush:true,playerX,playerZ};}}
     if(s.type==='batch'||s.type==='preparation'||performance.now()-clock>=6){await yieldFrame();clock=performance.now()}
    }
-  }catch(e){steps.return?.();release(entry);throw e}
+  }catch(e){steps.return?.();discard();throw e}
  }
  function sameOwnership(entry,tile,owners){
   return entry.tile===tile&&entry.ownedIds.join('|')===ownedBuildingIds(tile,owners).join('|');
@@ -56,7 +61,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
       if(active.has(key)||active.size>=maxResident)continue;
       const union=[...active.values()].map(e=>e.tile).concat(tile);
       const owners=preferredBuildingOwners(union,active);
-      const entry=await build(tile,owners,token);
+      const entry=await build(tile,owners,token,true);
       if(!entry)break;
       if(closed||token!==revision){release(entry);break}
       const next=new Map(active);next.set(key,entry);publish(next,true);
@@ -93,6 +98,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
    if(desired.some(t=>!tiles.includes(t)))revision++;
    requestedSignature=sig;desired=[...tiles];complete=allReady;void pump();
   },
+  setFocus(p){focus={...p}},
   getState:state,
   dispose(){if(closed)return;closed=true;revision++;for(const v of active.values())release(v);active.clear();desired=[];}
  };

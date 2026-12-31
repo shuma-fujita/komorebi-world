@@ -143,23 +143,23 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
     const snapshot=await openMvtSnapshot({publicationSha,signal:controller.signal});check();
     await prepareLogoVisibility();check();
     const occluder=skyOccluderFor(coordinates);renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);
-    const stream={coordinates,scene:null,tiles:null,state:null};mvt=stream;
+    const stream={coordinates,scene:null,tiles:null,state:null,firstDraw:false,started:performance.now()};mvt=stream;
     const ownedRenderer=renderer;
     stream.scene=createMvtScene({origin,createGeometry:createMeshGeometry,releaseGeometry:g=>{if(renderer===ownedRenderer)ownedRenderer.releaseGeometry(g)},yieldFrame,onChange:state=>{
      if(disposed||mvt!==stream)return;
      if(state.status==='error'){status('MVT生成失敗: '+state.error);return}
      stream.state=state;status('MVT表示 '+state.tiles.length+' tiles / '+state.buildingCount+' 建物'+(state.pending?' / 追加生成中':''));
     }});
-    stream.tiles=createMvtTileSession({snapshot,radius:1,prefetchRadius:2,retainRadius:2,maxConcurrent:2,onChange:state=>{
+    stream.tiles=createMvtTileSession({snapshot,initialCenterOnly:true,radius:1,prefetchRadius:2,retainRadius:2,maxConcurrent:2,onChange:state=>{
      if(disposed||mvt!==stream)return;
      const visible=state.tiles.filter(t=>t.visible);
      const failed=visible.filter(t=>t.status==='error');
      if(failed.length)status('MVT取得失敗: '+failed.map(t=>t.key+' '+t.error).join('; '));
      const complete=visible.every(t=>['ready','empty','unlisted'].includes(t.status));
-     const tiles=visible.filter(t=>t.status==='ready').sort((a,b)=>Math.hypot(a.x-state.center.x,a.y-state.center.y)-Math.hypot(b.x-state.center.x,b.y-state.center.y)).map(t=>t.tile);
+     const tiles=visible.filter(t=>t.status==='ready').map(t=>t.tile);
      stream.scene.update(tiles,{complete});
     }});
-    stream.tiles.updatePosition(origin.latitude,origin.longitude);
+    const initial=coordinates.osmAt(poseState.x,poseState.z);stream.scene.setFocus(initial);stream.tiles.updatePosition(initial.lat,initial.lon);
     status('MVT配信 '+publicationSha+' / 読み込み開始');return {streaming:true};
    }
    const map=await loadMap({source,tileId,signal:controller.signal,onLog:status});check();
@@ -214,7 +214,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   try{
   poseState.x=focus.x;poseState.z=focus.z;
   const coordinates=mvt?.coordinates??world?.coordinates;
-  if(mvt){const p=coordinates.osmAt(focus.x,focus.z);mvt.tiles.updatePosition(p.lat,p.lon);}
+  if(mvt){const p=coordinates.osmAt(focus.x,focus.z);mvt.scene.setFocus(p);mvt.tiles.updatePosition(p.lat,p.lon);}
   const renderCamera=mapCameraRenderPose(coordinates,camera,focus.x,focus.z);
   const pose={...renderCamera,far:camera.far??(forest?220:MATSUDO_FAR_M),near:camera.near??(forest? .1:matsudoCameraNear(camera,flightAltitude,protectedSphere))};
   solarCamera=pose;
@@ -224,7 +224,9 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
    const visible=visibleGeometry(pose,canvas.clientWidth/Math.max(1,canvas.clientHeight));
    const meshes=(mvt.state?.geometry??[]).filter(visible).map(g=>({id:g.id,geometry:g,position:[0,0,0]}));
    resize();const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...objects.map(item=>mapObjectRenderPose(coordinates,item))]});
-   drawFrame(snapshot,facades.prepare(mvt.state?.faces??[]),sample);facades.releaseRetired();completed=true;return true;
+   drawFrame(snapshot,facades.prepare(mvt.state?.faces??[]),sample);facades.releaseRetired();
+   if(!mvt.firstDraw&&mvt.state?.geometry.length&&meshes.length){mvt.firstDraw=true;status('MVT初期建物描画 '+Math.round(performance.now())+' ms（ページ開始） / '+Math.round(performance.now()-mvt.started)+' ms（取得開始後）');mvt.tiles.expand();}
+   completed=true;return true;
   }
   try{logos.refresh();}catch(error){console.warn('Optional logo update failed',error);}
   if(sample)markPerformance(sample,'setupMs');

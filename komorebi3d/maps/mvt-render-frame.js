@@ -21,7 +21,7 @@ export function createMvtRenderFrame(origin){
    if(f.colorBands)result.colorBands=f.colorBands.map(b=>({...b,positions:convert(b.positions,true)}));
    return result;
   }
-  return {mesh(m){return {...m,positions:convert(m.positions,true),normals:convert(m.normals,false),colors:m.colors}},face,
+  return {geodeticPoint(p){const q=ecefToLocal(createLocalFrame({latitude:p.lat,longitude:p.lon}).origin,source);return [q.x,q.z]},mesh(m){return {...m,positions:convert(m.positions,true),normals:convert(m.normals,false),colors:m.colors}},face,
    point(p){return array(ecefToLocal(localToEcef(vector(p),source),target))}};
  }
  return {tileTransform,frame:target};
