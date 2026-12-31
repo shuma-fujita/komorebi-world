@@ -12,6 +12,10 @@ const IGNORED_WIKIDATA_LOGO_IDS=new Set([
  'Q3541983', // タリーズコーヒー
  'Q88326334', // カラオケまねきねこ
  'Q1071712', // 千葉銀行
+ 'Q37158', // スターバックス
+ 'Q866991', // ダイソー
+ 'Q8014776', // マツモトキヨシ
+ 'Q3088746', // イトーヨーカドー
 
  // Wikidata P154 missing（ロゴ未登録による除外）
  'Q87824893', // 宝くじ
@@ -27,5 +31,8 @@ const IGNORED_WIKIDATA_LOGO_IDS=new Set([
  'Q886564', // サイゼリヤ
  'Q11301948', // ココカラファイン
  'Q11417251', // 和幸
+ 'Q88485685', // カラオケBanBan
+ 'Q116104243', // 無印良品
+ 'Q11345591', // ユザワヤ
 ]);
 export const isIgnoredWikidataLogo=id=>IGNORED_WIKIDATA_LOGO_IDS.has(id);

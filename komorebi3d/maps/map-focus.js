@@ -1,4 +1,5 @@
 // Camera-center ray against OSM building prisms. Pure geometry, no renderer dependency.
+import {unplaceObjectPoint,unplaceObjectVector} from './object-placement.js';
 const EPS=1e-7;
 function insidePolygon(x,z,points){
  let inside=false;
@@ -61,16 +62,17 @@ export function pickBuildingAtScreen(buildings,camera,x,y,width,height,{maxDista
  let fx=tx-ex,fy=ty-ey,fz=tz-ez,fl=Math.hypot(fx,fy,fz);
  if(!(fl>EPS))return null;
  fx/=fl;fy/=fl;fz/=fl;
- let rx=-fz,rz=fx,rl=Math.hypot(rx,rz);
- if(rl<EPS){rx=1;rz=0;rl=1;}
- rx/=rl;rz/=rl;
- const ux=-fy*rz,uy=fx*rz-fz*rx,uz=fy*rx;
+ const [ax,ay,az]=camera.up??[0,1,0];
+ let rx=fy*az-fz*ay,ry=fz*ax-fx*az,rz=fx*ay-fy*ax,rl=Math.hypot(rx,ry,rz);
+ if(rl<EPS){rx=1;ry=0;rz=0;rl=1;}
+ rx/=rl;ry/=rl;rz/=rl;
+ const ux=ry*fz-rz*fy,uy=rz*fx-rx*fz,uz=rx*fy-ry*fx;
  const tangent=Math.tan((camera.fovDegrees??45)*Math.PI/360);
  if(!(tangent>0))return null;
  const horizontal=(x-width/2)*2*tangent/height;
  const vertical=(height/2-y)*2*tangent/height;
  const dx=fx+horizontal*rx+vertical*ux;
- const dy=fy+vertical*uy;
+ const dy=fy+horizontal*ry+vertical*uy;
  const dz=fz+horizontal*rz+vertical*uz;
  const dl=Math.hypot(dx,dy,dz);
  if(!(dl>EPS))return null;
@@ -82,17 +84,18 @@ function pickBuildingAlongRay(buildings,eye,dir,maxDistance){
   if(building.type!=='building'||building.osmId==null)continue;
   // Conservative horizontal rejection before the full prism intersection.
   // Invalid/missing bounds retain the original geometry fallback.
+  const localEye=unplaceObjectPoint(building.pose,eye),localDir=unplaceObjectVector(building.pose,dir);
   const bounds=building.bounds;
   if(Number.isFinite(bestDistance)&&bounds&&
      Number.isFinite(bounds[0])&&Number.isFinite(bounds[1])&&
      Number.isFinite(bounds[2])&&Number.isFinite(bounds[3])&&
      bounds[0]<=bounds[1]&&bounds[2]<=bounds[3]){
-   const endX=eye[0]+dir[0]*bestDistance,endZ=eye[2]+dir[2]*bestDistance;
+   const endX=localEye[0]+localDir[0]*bestDistance,endZ=localEye[2]+localDir[2]*bestDistance;
    const pad=EPS*Math.max(1,bestDistance);
-   if(bounds[1]<Math.min(eye[0],endX)-pad||bounds[0]>Math.max(eye[0],endX)+pad||
-      bounds[3]<Math.min(eye[2],endZ)-pad||bounds[2]>Math.max(eye[2],endZ)+pad)continue;
+   if(bounds[1]<Math.min(localEye[0],endX)-pad||bounds[0]>Math.max(localEye[0],endX)+pad||
+      bounds[3]<Math.min(localEye[2],endZ)-pad||bounds[2]>Math.max(localEye[2],endZ)+pad)continue;
   }
-  const distance=intersectBuilding(building,eye,dir,bestDistance);
+  const distance=intersectBuilding(building,localEye,localDir,bestDistance);
   if(distance<bestDistance){best=building;bestDistance=distance;}
  }
  return best?{...best,hitPoint:eye.map((v,i)=>v+bestDistance*dir[i])}:null;

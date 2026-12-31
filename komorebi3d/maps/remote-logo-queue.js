@@ -21,8 +21,11 @@ export function partitionRemoteLogoCandidates(ids,isReady){
 // path, merging rather than replacing pending work for a different tenant.
 export function enqueueRemoteLogoCandidate(world,candidate,{registryOnly=false,domain=null,isFailed=()=>false}={}){
  const key=candidate?.osmKey;
+ // Brand-colored buildings can be represented entirely by facade surfaces:
+ // no ordinary building triangle or live mesh is required to own a remote logo.
  if(!key||!world?.genericPending||!world.buildingSlices?.has(key)&&
-  ![...(world.liveMeshes||new Map()).keys()].some(id=>id===key||id.startsWith(key+'|logo:')))return [];
+  ![...(world.liveMeshes||new Map()).keys()].some(id=>id===key||id.startsWith(key+'|logo:'))&&
+  !world.mapFeatures?.some(f=>f.type==='building'&&f.osmType+'/'+f.osmId===key))return [];
  const waiting=world.genericPending.get(key)||[];
  const queued=new Set(waiting),finished=world.genericReady?.get(key)||new Set();
  const requested=(candidate.ids||[]).filter(id=>

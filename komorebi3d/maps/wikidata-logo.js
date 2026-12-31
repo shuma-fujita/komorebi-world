@@ -13,7 +13,7 @@ const logoOverrides=Object.freeze({
  Q244457:"Subway 2016 logo.svg",
  Q848773:"Matsuya Foods.svg"
 });
-const pending=new Map();
+const pending=new Map(),results=new Map();
 function rankStatement(statement,now){
  if(statement.rank==='deprecated'||statement.mainsnak?.snaktype!=='value')return -1;
  const qualifiers=statement.qualifiers||{};
@@ -45,7 +45,14 @@ function loadImage(url){
 export function loadWikidataLogo(id){
  if(!/^Q[1-9]\d*$/.test(id))return Promise.reject(Error('Invalid Wikidata id'));
  // Enforce the same exclusion at the network boundary, including future callers.
- if(isIgnoredWikidataLogo(id))return Promise.reject(Error('Wikidata logo ignored: '+id));
+ if(isIgnoredWikidataLogo(id)){
+  reportWikidataLogoStage(id,'skip','skipped','ignore登録済み');
+  return Promise.reject(Error('Wikidata logo ignored: '+id));
+ }
+ if(pending.has(id)){
+  reportWikidataLogoStage(id,'skip','skipped',results.get(id)==='success'?'取得済み':results.get(id)==='failed'?'取得失敗済み（再通信なし）':'取得中（重複通信なし）');
+  return pending.get(id);
+ }
  if(!pending.has(id))pending.set(id,(async()=>{
   reportWikidataLogoStage(id,'wikidata','loading');
   const api='https://www.wikidata.org/w/api.php?origin=*&format=json&action=wbgetentities&props=claims&ids='+encodeURIComponent(id);
@@ -81,6 +88,7 @@ export function loadWikidataLogo(id){
     const image=await loadImage(parsed.href);
     // Keep the exact Commons file identity with the decoded image for file-specific processing.
     image.commonsFilename=filename;
+    results.set(id,'success');
     reportWikidataLogoStage(id,'commons','success',image.naturalWidth+'×'+image.naturalHeight);
     return image;
    }catch(error){
@@ -90,6 +98,7 @@ export function loadWikidataLogo(id){
   }
   throw lastError||Error('Commons logo unavailable');
  })().catch(error=>{
+  results.set(id,'failed');
   reportWikidataLogoStage(id,'error','failed',error?.message||error);
   throw error;
  }));

@@ -1,3 +1,5 @@
+import {compareTenantLevel} from '../../maps/osm-level-format.js?v=level-format-v1-20261124';
+import {isFacility,isRegisteredFacility} from '../../maps/facility-identity.js';
 // Shared POI-to-OSM-footprint matcher: smallest containing building wins.
 // A POI outside all footprints may match only one unique nearby building.
 import {BUILDING_POI_OUTSIDE_TOLERANCE_METRES} from '../../maps/building-poi-match-const.js?v=shared-outside-1m-20261119';
@@ -10,6 +12,27 @@ function inside(point,points){
   if((az>z)!==(bz>z)&&x<(bx-ax)*(z-az)/(bz-az)+ax)result=!result;
  }
  return result;
+}
+// A way belongs to the smallest other building containing any of its vertices.
+export function wayCandidates(polygon,cells,wide=[],grid=25){
+ const result=new Set(wide);
+ for(const [x,z] of polygon){
+  if(!Number.isFinite(x)||!Number.isFinite(z))continue;
+  for(const b of cells.get(Math.floor(x/grid)+','+Math.floor(z/grid))||[])result.add(b);
+ }
+ return result;
+}
+export function selectWayOwner(polygon,buildings,ownId){
+ if(!polygon?.length)return null;
+ let owner=null,smallest=Infinity;
+ for(const b of buildings){
+  if((b.osmId??b.id)===ownId||!b.points||b.points.length<3)continue;
+  const [minX,maxX,minZ,maxZ]=b.bounds||[b.minX??-Infinity,b.maxX??Infinity,b.minZ??-Infinity,b.maxZ??Infinity];
+  if(!polygon.some(p=>p[0]>=minX-1e-7&&p[0]<=maxX+1e-7&&p[1]>=minZ-1e-7&&p[1]<=maxZ+1e-7&&inside(p,b.points)))continue;
+  const area=b.area??Math.abs(b.points.reduce((s,p,i)=>{const q=b.points[(i+1)%b.points.length];return s+p[0]*q[1]-q[0]*p[1];},0))/2;
+  if(!owner||area<smallest){owner=b;smallest=area;}
+ }
+ return owner;
 }
 function outsideDistance(point,poly){
  let closest=Infinity;
@@ -64,32 +87,32 @@ function footprintContext(elements,project,halfSize){
  }
  function locateUncached(element){
   const own=element.type==='way'?buildingById.get(element.id):null;
+  if(own)return {id:own.id,sameBuilding:true};
   // OSM shops may be mapped as an area (way), not only as a node.
   // Reuse the same smallest-containing-footprint ownership policy.
   let point=null;
   if(element.type==='node'&&Number.isFinite(element.lat)&&Number.isFinite(element.lon))
    point=project(element);
-  else if(element.type==='way'&&Array.isArray(element.geometry)&&element.geometry.length>=3){
-   const coords=element.geometry.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon));
-   if(coords.length<3)return null;
-   const vertices=coords.length>3&&coords[0].lat===coords.at(-1).lat&&coords[0].lon===coords.at(-1).lon?coords.slice(0,-1):coords;
-   const projected=vertices.map(project);
-   point=[projected.reduce((sum,p)=>sum+p[0],0)/projected.length,
-    projected.reduce((sum,p)=>sum+p[1],0)/projected.length];
+  else if(element.type==='way'&&Array.isArray(element.geometry)&&element.geometry.length>=4){
+   const polygon=element.geometry.map(project);
+   if(!polygon.every(p=>p.every(Number.isFinite))||Math.hypot(polygon[0][0]-polygon.at(-1)[0],polygon[0][1]-polygon.at(-1)[1])>.5)return null;
+   polygon.pop();
+   const owner=selectWayOwner(polygon,wayCandidates(polygon,cells,wide),element.id);
+   return owner?{id:owner.id,sameBuilding:false}:null;
   }
   if(!own&&(!point||Math.abs(point[0])>halfSize||Math.abs(point[1])>halfSize))return null;
   const local=own?[]:cells.get(cellKey(...point))||[];
   const nearby=own?[]:wide.length?[...local,...wide].sort((a,b)=>a.order-b.order):local;
-  let owner=own||null;
+  let owner=own||null,outsideFootprint=false;
   if(!own)for(const b of nearby){
    if(point[0]<b.minX||point[0]>b.maxX||point[1]<b.minZ||point[1]>b.maxZ)continue;
    if(inside(point,b.points)&&(!owner||b.area<owner.area))owner=b;
   }
   if(!owner&&tolerance>0){
    const near=nearby.filter(b=>point[0]>=b.minX-tolerance&&point[0]<=b.maxX+tolerance&&point[1]>=b.minZ-tolerance&&point[1]<=b.maxZ+tolerance&&outsideDistance(point,b.points)<=tolerance);
-   if(near.length===1)owner=near[0];
+   if(near.length===1){owner=near[0];outsideFootprint=true;}
   }
-  return owner?{id:owner.id,sameBuilding:Boolean(own)}:null;
+  return owner?{id:owner.id,sameBuilding:Boolean(own),outsideFootprint}:null;
  }
  const context={elements,halfSize,locate};
  if(contexts.has(project))contexts.set(project,context);return context;
@@ -99,7 +122,7 @@ export function matchStoreBuildings(elements,project,halfSize,identifyBrand){
  const matched=new Map(),facilityOwners=new Map();
  for(const element of elements){
   const brand=identifyBrand(element.tags,element);
-  const facility=['shop','amenity','tourism','office','leisure','healthcare'].some(k=>element.tags?.[k]);
+  const facility=isFacility(element.tags);
   if(!brand&&!facility)continue;
   const owner=locate(element);
   if(!owner)continue;
@@ -107,9 +130,69 @@ export function matchStoreBuildings(elements,project,halfSize,identifyBrand){
   facilityOwners.get(owner.id).add(element.type+'/'+element.id);
   if(!brand)continue;
   if(!matched.has(owner.id))matched.set(owner.id,[]);
-  matched.get(owner.id).push({brand,sameBuilding:owner.sameBuilding,facility:facility,level:element.tags?.level,wikidata:element.tags?.['brand:wikidata'],
+  matched.get(owner.id).push({key:element.type+'/'+element.id,brand,sameBuilding:owner.sameBuilding,facility:facility,level:element.tags?.level,wikidata:element.tags?.['brand:wikidata'],
    name:String(element.tags?.['name:ja']||element.tags?.name||element.tags?.['brand:ja']||element.tags?.brand||'').trim()});
  }
  for(const [id,stores] of matched)for(const store of stores)store.hasOtherFacilities=facilityOwners.get(id).size>1;
  return matched;
+}
+
+// Tenant layout input is independent of logo availability. Keep the original
+ // OSM identity and level, and use the same ownership policy as storefronts.
+export function collectBuildingTenants(elements,project,halfSize){
+ const {locate}=footprintContext(elements,project,halfSize);
+ const result=new Map(),seen=new Set();
+ for(const element of elements){
+  if(!['node','way'].includes(element.type)||(!isFacility(element.tags)&&!element.komorebiDraft))continue;
+  const key=element.type+'/'+element.id;
+  if(seen.has(key))continue;
+  const owner=locate(element);
+  if(!owner)continue;
+  let point=null,polygon=null;
+  if(element.type==='node'){
+   const p=project(element);
+   if(p.every(Number.isFinite))point=p;
+  }else{
+   const geometry=element.geometry||[];
+   if(geometry.length>=4&&geometry.every(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon))){
+    const points=geometry.map(project);
+    if(points.every(p=>p.every(Number.isFinite))&&Math.hypot(points[0][0]-points.at(-1)[0],points[0][1]-points.at(-1)[1])<=.5){
+     points.pop();
+     const area=Math.abs(points.reduce((sum,p,i)=>{const q=points[(i+1)%points.length];return sum+p[0]*q[1]-q[0]*p[1];},0))/2;
+     if(area>1e-7)polygon=points;
+    }
+   }
+  }
+  seen.add(key);
+  if(!result.has(owner.id))result.set(owner.id,[]);
+  result.get(owner.id).push({key,type:element.type,id:element.id,level:element.tags?.level,
+   tags:{...element.tags},sameBuilding:owner.sameBuilding,version:element.version??null,outsideFootprint:Boolean(owner.outsideFootprint),point,polygon});
+ }
+ return result;
+}
+
+// Reuse the same per-preparation ownership cache as logo and facade matching.
+export function collectWayOwners(elements,project,halfSize){
+ const {locate}=footprintContext(elements,project,halfSize),result=new Map();
+ for(const e of elements){
+  if(e.type!=='way'||!isFacility(e.tags))continue;
+  const owner=locate(e);
+  result.set(e.id,owner?owner.id:null);
+ }
+ return result;
+}
+
+// Registered directory and editor use the same source ownership as facade generation.
+export function registeredBuildingTenants(elements,project,halfSize,buildingId){
+ return (collectBuildingTenants(elements.filter(e=>!e.komorebiDraft||isRegisteredFacility(e)),project,halfSize).get(buildingId)||[]);
+}
+export function buildingTenantDirectory(elements,project,halfSize,buildingId){
+ return registeredBuildingTenants(elements,project,halfSize,buildingId).filter(t=>!t.sameBuilding).flatMap(t=>{
+  const name=String(t.tags['name:ja']||t.tags.name||'').trim();
+  if(!name)return [];
+  const base={osmType:t.type,osmId:t.id,osmVersion:t.version,name,tags:t.tags};
+  if(t.type==='node'&&t.point)return [{...base,kind:'poi',x:t.point[0],z:t.point[1],y:.9,...(t.outsideFootprint?{outsideFootprint:true}:{})}];
+  if(t.type==='way'&&t.polygon)return [{...base,kind:'tenant-way',polygon:t.polygon,ownerBuildingId:buildingId}];
+  return [];
+ }).sort(compareTenantLevel);
 }

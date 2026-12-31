@@ -1,3 +1,4 @@
+import {parseIntegerLevel} from '../../../maps/osm-level-format.js?v=level-format-v1-20261124';
 // Match OSM love hotels and amenity=brothel facilities to complete building footprints before progressive drawing.
 // This adapter only selects building colors; normal shape and height stay unchanged.
 import {LOVE_HOTEL_COLOR} from './const.js?v=love-hotel-pink-20261119';
@@ -35,7 +36,7 @@ export function matchLoveHotelBuildings(elements,project,halfSize){
   }
   const area=Math.abs(twice)/2;
   if(area<3||area>35000||minX>halfSize||maxX< -halfSize||minZ>halfSize||maxZ< -halfSize)continue;
-  if(isLoveHotel(element.tags))matched.set(element.id,{whole:true,levels:[]});
+  if(isLoveHotel(element.tags))matched.set(element.id,{whole:true,floorIndices:[]});
   const building={id:element.id,points,area,minX,maxX,minZ,maxZ,tags:element.tags};
   for(let ix=Math.floor(minX/GRID_METRES);ix<=Math.floor(maxX/GRID_METRES);ix++)
    for(let iz=Math.floor(minZ/GRID_METRES);iz<=Math.floor(maxZ/GRID_METRES);iz++){
@@ -57,13 +58,13 @@ export function matchLoveHotelBuildings(elements,project,halfSize){
    if(!owner||building.area<owner.area)owner=building;
   }
   if(owner){
-   const raw=String(element.tags?.level??'').trim();
+   const membership=parseIntegerLevel(element.tags?.level,{unsigned:true});
    // OSM level is zero-based. For the specifically requested D37 Tokyo
    // Building, physical storey 5 is intentional even though its POI says level=5.
-   const hasLevel=element.tags?.amenity==='brothel'&&/^\d+$/.test(raw)&&Number.isSafeInteger(Number(raw));
-   const floor=hasLevel?(owner.tags.name==='第37東京ビル'&&Number(raw)===5?5:Number(raw)+1):null;
-   const previous=matched.get(owner.id)||{whole:false,levels:[]};
-   if(floor!==null&&floor>0&&!previous.whole)previous.levels.push(floor);
+   const hasLevel=element.tags?.amenity==='brothel'&&membership?.length===1;
+   const floorIndex=hasLevel?(owner.tags.name==='第37東京ビル'&&membership[0]===5?4:membership[0]):null;
+   const previous=matched.get(owner.id)||{whole:false,floorIndices:[]};
+   if(floorIndex!==null&&!previous.whole)previous.floorIndices.push(floorIndex);
    else previous.whole=true;
    matched.set(owner.id,previous);
   }
@@ -72,16 +73,16 @@ export function matchLoveHotelBuildings(elements,project,halfSize){
 }
 export function resolveLoveHotelFloorSpans(buildingId,matched,tags,height,inferredLevels=null){
  const selection=matched.get(buildingId);
- if(!selection||selection.whole||!selection.levels.length)return [];
+ if(!selection||selection.whole||!selection.floorIndices.length)return [];
  const explicit=Number(tags?.['building:levels']);
  const count=Number.isInteger(explicit)&&explicit>0?explicit:inferredLevels;
  if(!Number.isSafeInteger(count)||count<=0)return null; // Preserve legacy whole-wall fallback.
  const floorHeight=height/count;
  if(!Number.isFinite(floorHeight)||floorHeight<=0)return null;
- const floors=[...new Set(selection.levels)];
- if(floors.some(floor=>floor<1||floor>count))return null;
+ const floors=[...new Set(selection.floorIndices)];
+ if(floors.some(floor=>floor<0||floor>=count))return null;
  return floors.sort((a,b)=>a-b).map(floor=>({
-  bottom:(floor-1)*floorHeight,top:Math.min(height,floor*floorHeight)
+  bottom:floor*floorHeight,top:Math.min(height,(floor+1)*floorHeight)
  }));
 }
 export function resolveLoveHotelColor(buildingId,matched,baseColor,tags={},height=0,inferredLevels=null){
