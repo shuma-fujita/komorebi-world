@@ -22,7 +22,10 @@ export function validateManifest(m){
   const k=tileKey(t.x,t.y);
   require(!index.has(k)&&Number.isSafeInteger(t.bytes)&&t.bytes>0&&Number.isSafeInteger(t.features)&&t.features>=0&&hash(t.sha256),'Invalid MVT tile entry '+k);
   require(Number.isSafeInteger(t.brotli_bytes)&&t.brotli_bytes>0&&hash(t.brotli_sha256),'Invalid Brotli entry '+k);
-  index.set(k,Object.freeze({...t}));
+  if(m.editing_template!==undefined){
+   require(m.editing_template==='editing/15/{x}/{y}.json'&&Number.isSafeInteger(t.editing?.bytes)&&t.editing.bytes>0&&Number.isSafeInteger(t.editing.elements)&&t.editing.elements>0&&hash(t.editing.sha256),'Invalid editing inventory '+k);
+  }
+  index.set(k,Object.freeze({...t,editing:t.editing?Object.freeze({...t.editing}):undefined}));
  }
  for(const [x,y] of m.empty_tiles){const k=tileKey(x,y);require(!index.has(k),'Duplicate tile '+k);index.set(k,null)}
  if(m.region!==null){
@@ -66,6 +69,29 @@ export async function openMvtSnapshot({publicationSha,fetchImpl=globalThis.fetch
  return Object.freeze({
   publicationSha,manifest,
   availability(x,y){const k=tileKey(x,y);return !index.has(k)?'unlisted':index.get(k)===null?'empty':'available'},
+  async loadEditingTile(x,y,{signal}={}){
+   const k=tileKey(x,y);
+   if(!index.has(k))return {status:'unlisted',x,y,z:ZOOM};
+   const entry=index.get(k);
+   if(entry===null)return {status:'empty',x,y,z:ZOOM,elements:[]};
+   require(manifest.editing_template==='editing/15/{x}/{y}.json'&&entry.editing,'Exact OSM editing source unavailable '+k);
+   const response=await fetchImpl(root+'editing/'+k+'.json',{signal});
+   require(response.ok,'OSM editing HTTP '+response.status+' '+k);
+   const bytes=new Uint8Array(await response.arrayBuffer());
+   require(bytes.byteLength===entry.editing.bytes&&await digestImpl(bytes)===entry.editing.sha256,'OSM editing checksum mismatch '+k);
+   signal?.throwIfAborted();
+   const doc=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+   require(doc.schemaVersion===1&&doc.source===manifest.source&&doc.pbf_sha256===manifest.pbf_sha256&&doc.z===ZOOM&&doc.x===x&&doc.y===y&&Array.isArray(doc.elements)&&doc.elements.length===entry.editing.elements,'OSM editing provenance mismatch '+k);
+   const keys=new Set();
+   const position=p=>Number.isFinite(p?.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p?.lon)&&Math.abs(p.lon)<=180;
+   for(const e of doc.elements){
+    const key=e.type+'/'+e.id;
+    require(['node','way','relation'].includes(e.type)&&Number.isSafeInteger(e.id)&&e.id>0&&!keys.has(key)&&Number.isSafeInteger(e.version)&&e.version>0&&e.visible===true&&e.tags&&typeof e.tags==='object'&&!Array.isArray(e.tags)&&Object.values(e.tags).every(v=>typeof v==='string'),'Invalid OSM editing record '+key);
+    require(e.type==='node'?position(e):e.type==='way'?Array.isArray(e.nodes)&&Array.isArray(e.geometry)&&e.nodes.length>=2&&e.nodes.length===e.geometry.length&&e.nodes.every(n=>Number.isSafeInteger(n)&&n>0)&&e.geometry.every(position):Array.isArray(e.members)&&e.members.every(m=>['node','way','relation'].includes(m.type)&&Number.isSafeInteger(m.ref)&&m.ref>0&&typeof m.role==='string'),'Incomplete OSM editing record '+key);
+    keys.add(key);
+   }
+   return {status:'available',...doc};
+  },
   async loadTile(x,y,{signal,compression='raw',onTiming}={}){
    const k=tileKey(x,y);
    if(!index.has(k))return {status:'unlisted',x,y,z:ZOOM};
