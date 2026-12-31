@@ -7,6 +7,10 @@ on:
         type: choice
         options: [partial, all]
         default: partial
+      binary_editing:
+        description: 'Generate experimental indexed editing originals (unpublished)'
+        type: boolean
+        default: false
       pbf_file:
         description: 'PBF filename inside the saved artifact'
         type: string
@@ -44,6 +48,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Install conversion dependencies
         run: python -m pip install --disable-pip-version-check osmium pyproj shapely mapbox-vector-tile==2.2.0
       - name: Validate XYZ and MVT encoding
@@ -83,9 +90,12 @@ jobs:
           LAT: ${{ inputs.latitude }}
           LON: ${{ inputs.longitude }}
           GRID: ${{ inputs.grid_size }}
+          BINARY_EDITING: ${{ inputs.binary_editing }}
         run: |
           set -euo pipefail
-          python komorebi3d/maps/export-geofabrik-mvt.py --pbf "$RUNNER_TEMP/geofabrik/$PBF_FILE" --output-dir "$RUNNER_TEMP/mvt" --mode "$MODE" --latitude "$LAT" --longitude "$LON" --grid-size "$GRID"
+          extra=()
+          if [ "$BINARY_EDITING" = true ]; then extra+=(--binary-editing); fi
+          python komorebi3d/maps/export-geofabrik-mvt.py --pbf "$RUNNER_TEMP/geofabrik/$PBF_FILE" --output-dir "$RUNNER_TEMP/mvt" --mode "$MODE" --latitude "$LAT" --longitude "$LON" --grid-size "$GRID" "${extra[@]}"
           jq --arg run "$PBF_RUN_ID" '. + {pbf_run_id:$run}' "$RUNNER_TEMP/mvt/manifest.json" > "$RUNNER_TEMP/manifest.json"
           mv "$RUNNER_TEMP/manifest.json" "$RUNNER_TEMP/mvt/manifest.json"
           cp "$RUNNER_TEMP/geofabrik/SOURCE.txt" "$RUNNER_TEMP/mvt/SOURCE.txt"
