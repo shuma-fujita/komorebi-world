@@ -56,3 +56,28 @@ console.log('MVT startup and intra-tile priority PASS');
  moving.dispose();for(const p of pending)p.resolve({status:'available',x:p.x,y:p.y});await flush();
 }
 console.log('MVT continuous-motion fetch PASS');
+
+{
+ const circularCalls=[];
+ const circle=createMvtTileSession({snapshot:{availability:()=> 'available',async loadTile(x,y){circularCalls.push([x,y]);return {status:'available',x,y}}},radiusM:980});
+ const x=29118,y=12891;
+ circle.updateTile(x,y,x+.5,y+.5);await flush();
+ const before=circle.getState().tiles;
+ assert.equal(before.length,9);
+ assert.ok(before.every(t=>t.visible&&t.status==='ready'));
+ circle.updateTile(x,y,x+.5,y+.05);await flush();
+ const after=circle.getState().tiles;
+ assert.ok(after.length<before.length,'circle membership changes inside the same XYZ tile');
+ assert.ok(after.every(t=>t.visible&&t.status==='ready'));
+ for(const t of after)assert.equal(t.tile,before.find(b=>b.key===t.key).tile,'overlapping tiles reuse decoded data');
+ assert.equal(circularCalls.length,before.length,'no new requests for retained tiles');
+ circle.updateTile(x,y-1,x+.5,y-.5);await flush();
+ assert.ok(circle.getState().tiles.every(t=>t.visible));
+ assert.ok(!circle.getState().tiles.some(t=>t.y===y+1),'departed tiles are released');
+ circle.dispose();
+ const larger=createMvtTileSession({snapshot:{availability:()=> 'empty',loadTile(){throw Error('unexpected fetch')}},radiusM:2000});
+ larger.updateTile(x,y);
+ assert.ok(larger.getState().tiles.length>9,'radius is configurable, not capped at nine');
+ larger.dispose();
+}
+console.log('MVT metric circle residency PASS');

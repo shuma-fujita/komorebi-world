@@ -25,3 +25,22 @@ export function neighbors(x,y,radius=1){
  }
  return result.sort((a,b)=>a.distance-b.distance);
 }
+
+// Circle intersection in a focus-local Mercator metric approximation.
+// XYZ remains a source address, not a physical position.
+export function circleTiles(fx,fy,radiusM){
+ if(!Number.isFinite(fx)||!Number.isFinite(fy)||fx<0||fx>=N||fy<0||fy>N||!Number.isFinite(radiusM)||radiusM<=0)throw new RangeError('Invalid circle');
+ const lat=Math.atan(Math.sinh(Math.PI*(1-2*fy/N)));
+ const metersPerTile=2*Math.PI*6378137*Math.cos(lat)/N;
+ const r=radiusM/metersPerTile, result=[],seen=new Set();
+ for(let y=Math.max(0,Math.floor(fy-r));y<=Math.min(N-1,Math.floor(fy+r));y++){
+  for(let ux=Math.floor(fx-r);ux<=Math.floor(fx+r);ux++){
+   const dx=Math.max(ux-fx,fx-ux-1,0),dy=Math.max(y-fy,fy-y-1,0);
+   const distance=Math.hypot(dx,dy);
+   if(distance>=r)continue;
+   const x=((ux%N)+N)%N,k=tileKey(x,y);
+   if(!seen.has(k)){seen.add(k);result.push({x,y,distance});}
+  }
+ }
+ return result.sort((a,b)=>a.distance-b.distance);
+}

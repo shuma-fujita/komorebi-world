@@ -70,7 +70,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  function addReady(){
   for(const tile of desired){
    if(jobs.has(key(tile)))continue;
-   if(jobs.size>=18){if(diagnostics)metrics.capSkips++;continue;}
+   if(jobs.size>=Math.max(18,desired.length*2)){if(diagnostics)metrics.capSkips++;continue;}
    const owners=preferredBuildingOwners([...jobs.values()].map(j=>j.tile).concat(tile),jobs);
    jobs.set(key(tile),make(tile,owners));queueDirty=true;
   }

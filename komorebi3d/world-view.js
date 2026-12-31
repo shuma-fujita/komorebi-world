@@ -33,7 +33,7 @@ function sessionFor(environment){
 }
 const defaultYield=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
 // Play owns the canvas, camera, actor state and frame loop. World owns map and render resources.
-export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},onPhysicalDiagnostics=()=>{},makePhysicalWorker,hdrObserver=false,humanLighting=false,legacyFog=true,sunDiscRadiusDegrees,rawStarDisplay=false,yieldFrame=defaultYield,mvtDiagnostics=false}={}){
+export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},onPhysicalDiagnostics=()=>{},makePhysicalWorker,hdrObserver=false,humanLighting=false,legacyFog=true,sunDiscRadiusDegrees,rawStarDisplay=false,yieldFrame=defaultYield,mvtDiagnostics=false,mvtRadiusM=980}={}){
  if(hdrObserver&&!environment.physicalLighting)throw Error('HDR requires physical lighting');
  if(!canvas)throw new TypeError('World requires a canvas');
  let physical=null,hdrError=null,hdrReportAt=-Infinity;
@@ -149,7 +149,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
      if(state.status==='error'){stream.error=state.error;status('MVT生成失敗: '+state.error);return}
      stream.state=state;status('MVT表示 '+state.tiles.length+' tiles / '+state.buildingCount+' 建物'+(state.pending?' / 追加生成中':''));
     }});
-    stream.tiles=createMvtTileSession({snapshot,initialCenterOnly:true,radius:1,prefetchRadius:2,retainRadius:2,maxConcurrent:2,onChange:state=>{
+    stream.tiles=createMvtTileSession({snapshot,initialCenterOnly:true,radiusM:mvtRadiusM,maxConcurrent:2,onChange:state=>{
      if(disposed||mvt!==stream)return;
      const visible=state.tiles.filter(t=>t.visible);
      if(!stream.firstDraw&&visible.length&&visible.every(t=>['empty','unlisted'].includes(t.status)))stream.tiles.expand();

@@ -1,9 +1,10 @@
-import {xyzAt,neighbors,tileKey} from './xyz-mvt-grid.js';
+import {xyzAt,neighbors,tileKey,circleTiles,ZOOM} from './xyz-mvt-grid.js';
 
 // Owns decoded tile residency only. Rendering and physical objects belong to callers.
-export function createMvtTileSession({snapshot,radius=1,prefetchRadius=2,retainRadius=2,maxConcurrent=2,initialCenterOnly=false,compression='raw',onChange=()=>{}}={}){
+export function createMvtTileSession({snapshot,radiusM=null,radius=1,prefetchRadius=2,retainRadius=2,maxConcurrent=2,initialCenterOnly=false,compression='raw',onChange=()=>{}}={}){
  if(!snapshot||typeof snapshot.loadTile!=='function'||typeof snapshot.availability!=='function')throw new TypeError('MVT snapshot required');
  if(![radius,prefetchRadius,retainRadius].every(n=>Number.isInteger(n)&&n>=0&&n<=10)||radius>prefetchRadius||prefetchRadius>retainRadius||!Number.isInteger(maxConcurrent)||maxConcurrent<1||maxConcurrent>16)throw new RangeError('Invalid tile session limits');
+ if(radiusM!==null&&(!Number.isFinite(radiusM)||radiusM<=0))throw new RangeError('Invalid radiusM');
  const records=new Map(),running=new Set();
  let expanded=!initialCenterOnly,focus=null;
  const history=[];
@@ -17,7 +18,7 @@ export function createMvtTileSession({snapshot,radius=1,prefetchRadius=2,retainR
   notifying=true;
   try{do{dirty=false;onChange(state())}while(dirty)}finally{notifying=false}
  }
- function rank(p){if(!focus)return 0;const dx=p.x+.5-focus.x,dy=p.y+.5-focus.y;return (p.x===center.x&&p.y===center.y?-100:visible.has(tileKey(p.x,p.y))?0:100)+dx*dx+dy*dy;}
+ function rank(p){if(!focus)return 0;const n=2**ZOOM,raw=p.x+.5-focus.x,dx=((raw+n/2)%n+n)%n-n/2,dy=p.y+.5-focus.y;return (p.x===center.x&&p.y===center.y?-100:visible.has(tileKey(p.x,p.y))?0:100)+dx*dx+dy*dy;}
  function pump(){
   if(closed)return;
   for(const [key,p] of [...wanted].sort((a,b)=>rank(a[1])-rank(b[1]))){
@@ -48,12 +49,13 @@ export function createMvtTileSession({snapshot,radius=1,prefetchRadius=2,retainR
  function updateTile(x,y,fx=x+.5,fy=y+.5,force=false){
   if(closed)throw new Error('Tile session disposed');
   tileKey(x,y);
-  if(!force&&center?.x===x&&center?.y===y&&focus&&Math.hypot(fx-focus.x,fy-focus.y)<.05)return;
+  if(!force&&center?.x===x&&center?.y===y&&focus&&Math.hypot(fx-focus.x,fy-focus.y)<(radiusM===null?.05:.01))return;
   focus={x:fx,y:fy};
   center={x,y};
-  const near=neighbors(x,y,expanded?radius:0),ahead=neighbors(x,y,expanded?prefetchRadius:0);
+  const circular=radiusM!==null;
+  const near=expanded&&circular?circleTiles(fx,fy,radiusM):neighbors(x,y,expanded?radius:0),ahead=circular?near:neighbors(x,y,expanded?prefetchRadius:0);
   visible=new Set(near.map(p=>tileKey(p.x,p.y)));
-  retained=new Set(neighbors(x,y,retainRadius).map(p=>tileKey(p.x,p.y)));
+  retained=circular?new Set(visible):new Set(neighbors(x,y,retainRadius).map(p=>tileKey(p.x,p.y)));
   wanted=new Map([...near,...ahead].map(p=>[tileKey(p.x,p.y),p]));
   // Near tiles first; retain ready tiles through small movements, but do not
   // waste bandwidth on obsolete queued/in-flight requests.
@@ -72,11 +74,11 @@ export function createMvtTileSession({snapshot,radius=1,prefetchRadius=2,retainR
   pump();notify();
  }
  return Object.freeze({
-  updatePosition(latitude,longitude){const {x,y}=xyzAt(latitude,longitude);const n=2**15;updateTile(x,y,(longitude+180)/360*n,(1-Math.asinh(Math.tan(latitude*Math.PI/180))/Math.PI)*n/2)},
+  updatePosition(latitude,longitude){const {x,y}=xyzAt(latitude,longitude);const n=2**ZOOM;updateTile(x,y,(longitude+180)/360*n,(1-Math.asinh(Math.tan(latitude*Math.PI/180))/Math.PI)*n/2)},
   expand(){if(closed||expanded)return;expanded=true;if(center)updateTile(center.x,center.y,focus.x,focus.y,true)},
   updateTile,
   getState:state,
-  getDiagnostics(){return {expanded,center,focus,inFlight:running.size,records:[...records.values()].map(r=>({key:r.key,status:r.status,visible:visible.has(r.key),features:r.tile?.featureCount,error:r.error,ageMs:r.status==='loading'?Math.round(performance.now()-r.started):undefined,timing:r.timing})),history:history.slice()};},
+  getDiagnostics(){return {expanded,radiusM,center,focus,inFlight:running.size,records:[...records.values()].map(r=>({key:r.key,status:r.status,visible:visible.has(r.key),features:r.tile?.featureCount,error:r.error,ageMs:r.status==='loading'?Math.round(performance.now()-r.started):undefined,timing:r.timing})),history:history.slice()};},
   retryFailed(){
    if(closed)return;
    for(const [key,r] of records)if(wanted.has(key)&&r.status==='error'){r.status='queued';delete r.error}
