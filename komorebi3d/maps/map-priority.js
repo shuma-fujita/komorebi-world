@@ -28,3 +28,13 @@ export function transformHorizontalBounds(bounds,point){
  if(!corners.every(p=>Number.isFinite(p?.[0])&&Number.isFinite(p?.[2])))return null;
  return [Math.min(...corners.map(p=>p[0])),Math.max(...corners.map(p=>p[0])),Math.min(...corners.map(p=>p[2])),Math.max(...corners.map(p=>p[2]))];
 }
+
+// Stable spatial group in the scene chart. Unknown locations must not share
+// a retireable batch with known sources. Large features get their own group.
+export function residencyGroup(bounds,index,cellSizeM){
+ if(!Number.isFinite(cellSizeM)||cellSizeM<=0)throw new RangeError('Invalid residency cell size');
+ if(boundsDistanceSq(bounds,0,0)===null)return 'unknown:'+index;
+ const [a,b,c,d]=bounds;
+ if(b-a>cellSizeM||d-c>cellSizeM)return 'wide:'+index;
+ return Math.floor((a+b)/2/cellSizeM)+':'+Math.floor((c+d)/2/cellSizeM);
+}

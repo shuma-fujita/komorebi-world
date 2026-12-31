@@ -3,12 +3,12 @@ import {prepareMvtBuildInput} from './mvt-build-input.js';
 import {createMvtRenderFrame} from './mvt-render-frame.js';
 import {createMapBuildSteps} from './map-builder.js';
 import {releasePublishedMeshData} from './map-geometry-share.js';
-import {shouldReprioritize,priorityDistanceSq,comparePriority,transformHorizontalBounds,boundsDistanceSq} from './map-priority.js';
+import {shouldReprioritize,priorityDistanceSq,comparePriority,transformHorizontalBounds,boundsDistanceSq,residencyGroup} from './map-priority.js';
 
 // Merge feature frontiers, not entire tile builds. Each suspended generator
 // retains its preparation, completed meshes and unprocessed feature queue.
 // Tile coordinates are used only for decoding, clipping and source residency.
-export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=()=>{},yieldFrame=()=>new Promise(r=>requestAnimationFrame(r)),buildSteps=createMapBuildSteps,diagnostics=false,onTrace=null,radiusM=null}){
+export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=()=>{},yieldFrame=()=>new Promise(r=>requestAnimationFrame(r)),buildSteps=createMapBuildSteps,diagnostics=false,onTrace=null,radiusM=null,batchCellM=200}){
  const chart=createMvtRenderFrame(origin);
  const trace=onTrace?event=>onTrace({at:performance.now(),...event}):null;
  const selected=new WeakMap();
@@ -20,6 +20,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  const inRange=(e,p)=>{const d=boundsDistanceSq(e.bounds,...p);return radiusM===null||d===null||d<=radiusM*radiusM;};
  // Small retention hysteresis applies to already generated render batches only.
  const retentionMarginM=30;
+ if(!Number.isFinite(batchCellM)||batchCellM<=0)throw new RangeError('Invalid batchCellM');
  let lastWake=null;
  let queue=[],cursor=0,queueDirty=true,queueFocus=null;
  const metrics={processed:0,steps:0,prioritySteps:0,priorityMs:0,prepareMs:0,featureMs:0,batchMs:0,maxStepMs:0,reconcileStarts:0,reconcileCancels:0,capSkips:0,unlocated:0,lastProgress:performance.now(),error:null,retiredBatches:0,evictedBatches:0,requeuedFeatures:0};
@@ -58,7 +59,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   const input=prepareMvtBuildInput(tile,{ownsBuilding:(id,k)=>owners.get(id)===k});
   const transform=chart.tileTransform(input.map.tile),[priorityX,priorityZ]=transform.geodeticPoint(focus);
   const steps=buildSteps(input.map,{halfSize:input.halfSize,priorityX,priorityZ,timeBatched:true,splitPreparation:true,cooperativePriority:true,externalPriority:external,streamingResidency:radiusM!==null});
-  return {tile,transform,steps,source:trace?input.map.elements:null,event:null,done:false,forget:new Set(),batches:[],geometry:[],faces:[],features:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners),priorityX,priorityZ,processed:0,total:input.map.elements.length};
+  return {tile,transform,steps,source:trace?input.map.elements:null,event:null,done:false,forget:new Set(),batchGroup:null,batches:[],geometry:[],faces:[],features:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners),priorityX,priorityZ,processed:0,total:input.map.elements.length};
  }
  function convertFeature(j,f){return {...f,points:f.points.map(([x,z])=>{const p=j.transform.point([x,0,z]);return [p[0],p[2]]})}}
  function advance(j,control){
@@ -82,6 +83,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   if(e.type==='feature'&&trace){const item=selected.get(j);if(item)trace({event:'generated',...item,processed:e.processed,buildings:e.counts?.buildings,roads:e.counts?.roads,rails:e.counts?.rails});}
   if(e.type==='feature'){j.count=e.counts?.buildings??j.count;j.processed=e.processed??j.processed+1;j.total=e.total??j.total;if(diagnostics){metrics.processed++;metrics.lastProgress=performance.now();}}
   if(e.type==='batch'){
+   j.batchGroup=null;
    const batchStart=diagnostics?performance.now():0;
    if(trace){const point=chartPoint(focus);trace({event:'batch',tile:key(j.tile),processed:e.processed,meshes:e.batch.meshes.length,buildings:(e.batch.buildingSlices||[]).map(s=>s.osmKey),features:(e.batch.mapFeatures||[]).map(f=>{const p=convertFeature(j,f).points;const xs=p.map(p=>p[0]),zs=p.map(p=>p[1]);const x=(Math.min(...xs)+Math.max(...xs))/2,z=(Math.min(...zs)+Math.max(...zs))/2;return {type:f.type,key:f.osmType+'/'+f.osmId,x,z,distance:Math.hypot(x-point[0],z-point[1])};})});}
    const geometry=e.batch.meshes.filter(m=>m.positions.length).map(m=>createGeometry({id:'mvt-scene:'+ ++serial,...j.transform.mesh(m)}));
@@ -104,6 +106,18 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
    }
    if(diagnostics)metrics.batchMs+=performance.now()-batchStart;
   }
+ }
+ // Flush before adding an unrelated spatial group to the mutable builder.
+ // The flush itself is a cooperative checkpoint; the selected entry stays queued.
+ function prepareGroup(j,e){
+  if(radiusM===null)return true;
+  const group=residencyGroup(e.bounds,e.index,batchCellM);
+  if(j.batchGroup!==null&&j.batchGroup!==group){
+   advance(j,{flushOnly:true});
+   if(j.event?.type==='batch')advance(j);
+   if(j.event?.type!=='external')return false;
+  }
+  j.batchGroup=group;return true;
  }
  function candidateDistance(j,point){
   if(!Number.isFinite(j.event.x)||!Number.isFinite(j.event.z))return Infinity;
@@ -143,6 +157,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
      if(j.event?.type==='external'){
       const point=chartPoint(focus),entry=j.entries.filter(e=>!j.consumed.has(e.index)&&inRange(e,point)).sort((a,b)=>priorityDistanceSq(a.x,a.z,...point)-priorityDistanceSq(b.x,b.z,...point)||a.index-b.index)[0];
       if(!entry){advance(j,{flushOnly:true});if(j.event?.type==='batch')advance(j);break;}
+      if(!prepareGroup(j,entry))continue;
       j.consumed.add(entry.index);advance(j,{index:entry.index});
      }else advance(j,j.event?.type==='feature'?{flush:performance.now()-clock>=6,playerX:x,playerZ:z}:undefined);
      if(j.event?.type==='batch'||j.event?.type==='preparation'||performance.now()-clock>=6){await yieldFrame();clock=performance.now()}
@@ -192,6 +207,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
        if(j.done||j.consumed.has(e.index)||!wanted.has(key(j.tile))||!inRange(e,point))continue;
        if(j.event?.type!=='external'){queueDirty=true;break}
        if(j.forget.size){const forget=[...j.forget];j.forget.clear();advance(j,{forget});if(j.event?.type!=='external'){queueDirty=true;break;}}
+       if(!prepareGroup(j,e)){queueDirty=true;break;}
        phase='generate';j.consumed.add(e.index);
        if(trace){const element=j.source[e.index],item={tile:key(j.tile),index:e.index,key:element.type+'/'+element.id,kind:element.tags?.building?'building':element.tags?.highway?'road':element.tags?.railway?'rail':'other',x:e.x,z:e.z,focusX:point[0],focusZ:point[1],distance:Math.sqrt(priorityDistanceSq(e.x,e.z,...point)),queueDistance:Math.sqrt(e.distanceSq),bounds:e.bounds,boundsDistanceM:e.bounds?Math.sqrt(boundsDistanceSq(e.bounds,...point)):null};selected.set(j,item);trace({event:'selected',...item});}
        advance(j,{index:e.index});touched.add(j);
@@ -242,7 +258,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   },
   setFocus(p){focus={...p};if(radiusM!==null&&!closed&&!failed){const point=chartPoint(focus);if(!lastWake||Math.hypot(point[0]-lastWake[0],point[1]-lastWake[1])>=10){lastWake=point;queueDirty=true;void pump();}}},
   getState:state,
-  getDiagnostics(){const wanted=new Set(desired.map(key));return {...metrics,phase,running,failed,complete,revision,desired:[...wanted],jobs:[...jobs.values()].map(j=>({key:key(j.tile),wanted:wanted.has(key(j.tile)),done:j.done,phase:j.event?.type??'none',processed:j.processed,total:j.total,meshes:radiusM===null?j.geometry.length:activeBatches(j).reduce((n,b)=>n+b.geometry.length,0),retainedBatches:j.batches.length,inactiveBatches:j.batches.filter(b=>!b.active).length})),unadmitted:desired.filter(t=>!jobs.has(key(t))).map(key),lastProgressAgoMs:performance.now()-metrics.lastProgress};},
+  getDiagnostics(){const wanted=new Set(desired.map(key));return {...metrics,batchCellM,phase,running,failed,complete,revision,desired:[...wanted],jobs:[...jobs.values()].map(j=>({key:key(j.tile),wanted:wanted.has(key(j.tile)),done:j.done,phase:j.event?.type??'none',processed:j.processed,total:j.total,meshes:radiusM===null?j.geometry.length:activeBatches(j).reduce((n,b)=>n+b.geometry.length,0),retainedBatches:j.batches.length,inactiveBatches:j.batches.filter(b=>!b.active).length})),unadmitted:desired.filter(t=>!jobs.has(key(t))).map(key),lastProgressAgoMs:performance.now()-metrics.lastProgress};},
   dispose(){if(closed)return;closed=true;revision++;for(const j of jobs.values())release(j);jobs.clear();desired=[];}
  };
 }
