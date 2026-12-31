@@ -46,7 +46,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
     if(distance===null||distance<=(radiusM+retentionMarginM)**2){keep.push(b);continue;}
     for(const g of b.geometry)releaseGeometry(g);
     for(const i of b.indices){j.consumed.delete(i);j.forget.add(i);metrics.requeuedFeatures++;}
-    b.geometry.length=0;b.faces.length=0;b.features.length=0;b.buildingKeys.length=0;b.logoCandidates.length=0;
+    b.geometry.length=0;b.faces.length=0;b.features.length=0;b.buildingKeys.length=0;b.buildingSlices.length=0;b.logoCandidates.length=0;
     metrics.retiredBatches++;metrics.evictedBatches++;changed=true;queueDirty=true;
    }
    j.batches=keep;
@@ -54,12 +54,12 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   return changed;
  }
  function publish(pending=true){if(!closed){refreshResidency();const snapshot=state();if(trace)trace({event:'publish',pending,buildings:snapshot.buildingCount,features:snapshot.features.length,meshes:snapshot.geometry.length});onChange({...snapshot,status:'ready',pending})}}
- function release(j){j.steps.return?.();for(const g of radiusM===null?j.geometry:activeBatches(j).flatMap(b=>b.geometry))releaseGeometry(g);j.geometry=[];j.batches=[];j.faces=[];j.features=[];j.logoCandidates=[];}
+ function release(j){j.steps.return?.();for(const g of radiusM===null?j.geometry:activeBatches(j).flatMap(b=>b.geometry))releaseGeometry(g);j.geometry=[];j.batches=[];j.faces=[];j.features=[];j.logoCandidates=[];j.renderInput=null;}
  function make(tile,owners){
   const input=prepareMvtBuildInput(tile,{ownsBuilding:(id,k)=>owners.get(id)===k});
   const transform=chart.tileTransform(input.map.tile),[priorityX,priorityZ]=transform.geodeticPoint(focus);
   const steps=buildSteps(input.map,{halfSize:input.halfSize,priorityX,priorityZ,timeBatched:true,splitPreparation:true,cooperativePriority:true,externalPriority:external,streamingResidency:radiusM!==null});
-  return {tile,transform,steps,source:trace?input.map.elements:null,event:null,done:false,forget:new Set(),batchGroup:null,batches:[],geometry:[],faces:[],features:[],logoCandidates:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners),priorityX,priorityZ,processed:0,total:input.map.elements.length};
+  return {tile,transform,steps,renderInput:input.map,source:trace?input.map.elements:null,event:null,done:false,forget:new Set(),batchGroup:null,batches:[],geometry:[],faces:[],features:[],logoCandidates:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners),priorityX,priorityZ,processed:0,total:input.map.elements.length};
  }
  function convertFeature(j,f){return {...f,points:f.points.map(([x,z])=>{const p=j.transform.point([x,0,z]);return [p[0],p[2]]})}}
  function advance(j,control){
@@ -88,6 +88,10 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
    if(trace){const point=chartPoint(focus);trace({event:'batch',tile:key(j.tile),processed:e.processed,meshes:e.batch.meshes.length,buildings:(e.batch.buildingSlices||[]).map(s=>s.osmKey),features:(e.batch.mapFeatures||[]).map(f=>{const p=convertFeature(j,f).points;const xs=p.map(p=>p[0]),zs=p.map(p=>p[1]);const x=(Math.min(...xs)+Math.max(...xs))/2,z=(Math.min(...zs)+Math.max(...zs))/2;return {type:f.type,key:f.osmType+'/'+f.osmId,x,z,distance:Math.hypot(x-point[0],z-point[1])};})});}
    const geometry=e.batch.meshes.filter(m=>m.positions.length).map(m=>createGeometry({id:'mvt-scene:'+ ++serial,...j.transform.mesh(m)}));
    const buildingKeys=(e.batch.buildingSlices||[]).map(slice=>slice.osmKey??slice.key);
+    // Retain only building-to-GPU subranges, not a second copy of vertex arrays.
+    // The referenced renderInput is reconstructed from quantized MVT and MUST
+    // never be exposed to the authoritative OSM editor/save pipeline.
+    const buildingSlices=(e.batch.buildingSlices||[]).map(({osmKey,meshIndex,start,end})=>({osmKey,meshIndex,start,end}));
    const faces=(e.batch.texturedFaces||[]).map(j.transform.face),features=(e.batch.mapFeatures||[]).map(f=>convertFeature(j,f));
     // MVT must preserve shared-builder logo candidates as tile-owned render
     // inputs. These follow the same spatial residency as the building batches;
@@ -106,7 +110,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
      // Include rendered extents, e.g. road width, not merely OSM centerlines.
      for(const g of geometry)for(let i=0;i<g.positions.length;i+=3){const x=g.positions[i],z=g.positions[i+2];bounds[0]=Math.min(bounds[0],x);bounds[1]=Math.max(bounds[1],x);bounds[2]=Math.min(bounds[2],z);bounds[3]=Math.max(bounds[3],z);}
     }
-    j.batches.push({active:true,bounds,indices:e.batch.sourceIndices||[],geometry,faces,features,buildingKeys,logoCandidates});
+    j.batches.push({active:true,bounds,indices:e.batch.sourceIndices||[],geometry,faces,features,buildingKeys,buildingSlices,logoCandidates});
     // The streaming scene has copied these arrays. Avoid retaining a second
     // complete raw vertex set in the suspended shared builder.
     releasePublishedMeshData(e.batch);
@@ -253,7 +257,19 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   }catch(error){failed=true;metrics.error=String(error?.stack||error);if(!closed)onChange({...state(),status:'error',error:String(error?.message||error)})}
   finally{running=false;phase=failed?'error':'idle'}
  }
+ // Render-only lookup for a future targeted remote-logo regeneration. A
+ // building lookup cannot authorize editing: MVT lacks exact OSM originals.
+ function getLogoTarget(osmKey){
+  if(closed||typeof osmKey!=='string')return null;
+  for(const j of jobs.values())for(const batch of activeBatches(j)){
+   const slice=batch.buildingSlices.find(s=>s.osmKey===osmKey);
+   if(slice&&j.renderInput&&batch.geometry[slice.meshIndex])
+    return {renderInput:j.renderInput,transform:j.transform,batch,slice};
+  }
+  return null;
+ }
  return {
+  getLogoTarget,
   update(tiles,{complete:ready=true}={}){
    if(closed)return;
    if(ready===complete&&tiles.length===desired.length&&tiles.every((t,i)=>t===desired[i]))return;
