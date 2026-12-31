@@ -77,3 +77,19 @@ for(const [level,expectedSpan] of [['0',[{bottom:0,top:3}]],['5',[{bottom:15,top
 const special={...hotelBuilding,tags:{...hotelBuilding.tags,name:'第37東京ビル'}};
 assert.deepEqual(resolveLoveHotelFloorSpans(1,matchLoveHotelBuildings([special,hotelNode('5')],project,100),special.tags,18),[{bottom:12,top:15}]);
 console.log('Shared facade membership and hotel floor index PASS');
+
+const {spawnSync}=await import('node:child_process');
+const namedWay={...a,tags:{...a.tags,name:'Area shop'}};
+const elements=[building,namedWay,...nodes,draft,unknown];
+const positions=elements.map(e=>e.type==='node'?project(e):e.geometry.map(project));
+const bridge=spawnSync(process.execPath,['--experimental-default-type=module',
+ new URL('../komorebi3d/maps/building-editing-ownership.mjs',import.meta.url).pathname],
+ {input:JSON.stringify({elements,positions,halfSize:100}),encoding:'utf8'});
+assert.equal(bridge.status,0,bridge.stderr);
+const groups=JSON.parse(bridge.stdout);
+assert.deepEqual(groups['way/1'],buildingTenantDirectory(elements,project,100,1)
+ .map(t=>t.osmType+'/'+t.osmId));
+assert.ok(groups['way/1'].includes('way/2'));
+assert.ok(!groups['way/1'].includes('node/-123'));
+assert.ok(!groups['way/1'].includes('node/4'));
+console.log('Offline editing ownership matches normal tenant directory PASS');
