@@ -1,5 +1,4 @@
-import {listOsmChanges,planOsmChanges,osmChangeStorageKey,normalizeOsmChangeRecord} from './osm-pending-changes.js?v=osm-base-changes-20261206';
-import {captureOsmSourceElements} from './osm-source-snapshot.js?v=osm-review-20261225';
+import {prepareOsmEditingSource} from './osm-editing-source.js';
 import {createTileGrid} from './tile-grid.js?v=wgs84-grid-20261210';
 // TODO(REMOVE-LEGACY-JSON): Delete this old/new 2km JSON loader and its published
 // tiles/index once Matsudo and Ueno are served by MVT and Builder retrieves
@@ -45,37 +44,11 @@ export async function loadMap({onLog=()=>{},signal,source='old',tileId=TEST_TILE
   throw Error(label+' タイルID/サイズ/原点が不正: '+tileId);
  // Retain the exact filename chosen by this map's index.json, not a guessed timestamp.
  map.tileFilename=filename;
- // Capture the original OSM record before overlays mutate tags/version.
- captureOsmSourceElements(map);
- // Apply saved edits to every validated new tile, never the previous generation.
- if(source==='new'){
-  const options={source,onWarning:msg=>onLog('OSM差分: '+msg)};
-  const records=listOsmChanges(options);
-  // Plan against raw Geofabrik, never against legacy overlays.
-  const grid=createTileGrid(map.tile);
-  const plan=planOsmChanges(records.length?map.elements.map(e=>({...e,tags:{...e.tags}})):map.elements,records,{source,containsPosition:p=>{
-   const [x,z]=grid.xy(p);
-   return x>=-1000&&x<1000&&z>-1000&&z<=1000;
-  }});
-  const raw=map.elements;
-  Object.defineProperty(map,'reviewStorageOriginalTags',{value:new Map(),configurable:true});
-  // Only v3 records participate in rendering.
-  Object.defineProperty(map,'komorebiV3Modified',{value:new Set(records.filter(e=>e.operation==='modify').map(e=>e.type+'/'+e.id)),configurable:true});
-  // Retain the immutable baseline for editing and manual release.
-  for(const entry of records){
-   const key=entry.type+'/'+entry.id,original=map.osmSourceElements.get(key);
-   if(original)map.reviewStorageOriginalTags.set(key,{...original.tags});
-  }
-  map.elements=plan.elements.map((e,i)=>i<raw.length?e:{...e,komorebiV3Creation:true});
-  for(const key of plan.absorbed){
-   try{
-    const entry=records.find(e=>osmChangeStorageKey(e.type,e.id)===key);
-    const current=JSON.parse(localStorage.getItem(key));
-    if(current&&JSON.stringify(normalizeOsmChangeRecord(current))===JSON.stringify(entry))localStorage.removeItem(key);
-   }catch(error){options.onWarning('v3 release failed: '+error.message);}
-  }
-  if(records.length)onLog('OSM v3記録: '+records.length+'件を照合');
- }
+ const grid=createTileGrid(map.tile);
+ prepareOsmEditingSource(map,{source,onLog,containsPosition:p=>{
+  const [x,z]=grid.xy(p);
+  return x>=-1000&&x<1000&&z>-1000&&z<=1000;
+ }});
  onLog('JSON: '+label+' 検証PASS / 要素 '+map.elements.length+'件 / '+Math.round(performance.now()-start)+'ms');
  return map;
 }
