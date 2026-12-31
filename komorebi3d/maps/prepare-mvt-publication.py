@@ -150,7 +150,7 @@ def self_test():
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp); src=root/"src"; out=root/"out"
         p=src/"15/1/2.mvt";p.parent.mkdir(parents=True)
-        raw=mapbox_vector_tile.encode([{"name":"roads","features":[{"geometry":"LINESTRING (0 0, 1 1)","properties":{"osm_type":"way","osm_id":"123"}}]}],default_options={"extents":EXTENT})
+        raw=mapbox_vector_tile.encode([{"name":"roads","features":[{"geometry":"LINESTRING (0 0, 1 1)","properties":{"osm_type":"way","osm_id":"123","osm_version":7}}]}],default_options={"extents":EXTENT})
         p.write_bytes(raw)
         m={"format":"MVT 2.1","zoom":15,"extent":EXTENT,"scheme":"xyz",
            "source":"OpenStreetMap contributors","license":"ODbL-1.0","pbf_sha256":"a"*64,
@@ -161,6 +161,38 @@ def self_test():
         prepare(src,out,"2")
         require(brotli.decompress((out/"15/1/2.mvt.br").read_bytes())==raw,"Round trip failed")
         check_replacement(out,out)
+        edit=src/"editing/15/1/2.json"
+        edit.parent.mkdir(parents=True)
+        record={"type":"way","id":123,"version":7,"visible":True,"tags":{"highway":"residential"},"nodes":[11,12],"geometry":[{"lat":35.1234567,"lon":139.1234567},{"lat":35.1234568,"lon":139.1234568}]}
+        doc={"schemaVersion":1,"source":m["source"],"pbf_sha256":m["pbf_sha256"],"z":15,"x":1,"y":2,"elements":[record]}
+        def write_edit():
+            payload=json.dumps(doc).encode()
+            edit.write_bytes(payload)
+            m["tiles"][0]["editing"]={"bytes":len(payload),"sha256":hashlib.sha256(payload).hexdigest(),"elements":1}
+            (src/"manifest.json").write_text(json.dumps(m))
+        write_edit()
+        edited=root/"edited"
+        prepare(src,edited,"3")
+        require((edited/"editing/15/1/2.json").read_bytes()==edit.read_bytes(),"Exact original changed")
+        require(read_json(edited/"manifest.json")["editing_template"]=="editing/15/{x}/{y}.json","Missing editing template")
+        for field,value in (("version",8),("nodes",[])):
+            previous=record[field]
+            record[field]=value
+            write_edit()
+            try:
+                prepare(src,root/("bad-"+field),"4")
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Invalid editing original accepted: "+field)
+            record[field]=previous
+        write_edit()
+        try:
+            check_replacement(edited,out)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Editing coverage removal accepted")
         (src/"15/1/2.mvt").write_bytes(raw+b"x")
         try:
             prepare(src,root/"bad","3")
