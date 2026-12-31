@@ -173,9 +173,10 @@ console.log('MVT unknown priority position does not abort valid geometry PASS');
  for(let i=0;i<500&&live.getDiagnostics().running;i++)await new Promise(r=>setImmediate(r));
  assert.equal(error,undefined);
  assert.deepEqual(live.getState().buildingKeys,['way/701']);
- assert.deepEqual(selected,['way/701','way/702'],'re-entry must not regenerate retained CPU geometry');
- assert.ok(old.every(g=>live.getState().geometry.includes(g)),'re-entry restores the same CPU geometry identities');
- assert.ok(live.getDiagnostics().reactivatedBatches>0);
+ assert.deepEqual(selected,['way/701','way/702','way/701'],'re-entry regenerates only the retired source');
+ assert.ok(retired.every(g=>!live.getState().geometry.includes(g)),'retired CPU geometry is not reused');
+ assert.ok(old.filter(g=>!retired.includes(g)).every(g=>live.getState().geometry.includes(g)),'unaffected terrain geometry remains identical');
+ assert.ok(live.getDiagnostics().evictedBatches>=2);
  live.dispose();
 }
 console.log('MVT radius admission suspends and resumes without re-generating PASS');

@@ -51,6 +51,7 @@ function createFeatureWorkQueue(elements,xy,priorityX,priorityZ,external=false){
   total,
   peek(){return pending[cursor]??null;},
   entries:()=>entries.map(({index,centerX,centerZ,bounds})=>({index,x:centerX,z:centerZ,bounds})),
+  forgetIndex(index){consumed.delete(index);},
   takeIndex(index){const e=entries[index];if(!e||consumed.has(index))throw Error('Invalid external feature index '+index);consumed.add(index);return e;},
   takeNext(){return cursor<pending.length?pending[cursor++]:null;},
   *reprioritize(x,z){
@@ -201,7 +202,7 @@ export function getEditorFacadeDecision(map,feature){
 // Defaults preserve the original Matsudo 500m test snapshot.
 // One geometry implementation feeds both the legacy synchronous builder and
 // the time-budgeted Step 3 renderer. Each yield occurs AFTER a whole OSM item.
-export function* createMapBuildSteps(map,{latitude=35.78444,longitude=139.90061,halfSize=250,priorityX=0,priorityZ=0,timeBatched=false,splitPreparation=false,profile=null,enabledGenericLogos=null,remoteLogoOnly=null,coveredRegistryDomains=null,wallShellReadyLogos=null,swapPreparation=null,remoteTargetKey=null,plainBuildingReuse=null,independentPlainBuildings=false,independentTransport=false,independentSurfaces=false,cooperativePriority=false,externalPriority=false,onWikiSkip=null}={}){
+export function* createMapBuildSteps(map,{latitude=35.78444,longitude=139.90061,halfSize=250,priorityX=0,priorityZ=0,timeBatched=false,splitPreparation=false,profile=null,enabledGenericLogos=null,remoteLogoOnly=null,coveredRegistryDomains=null,wallShellReadyLogos=null,swapPreparation=null,remoteTargetKey=null,plainBuildingReuse=null,independentPlainBuildings=false,independentTransport=false,independentSurfaces=false,cooperativePriority=false,externalPriority=false,streamingResidency=false,onWikiSkip=null}={}){
  // Legacy snapshots keep their exact origin; indexed 2km tiles derive it
  // from the immutable EPSG:6677 grid rather than caller-supplied coordinates.
  const coordinates=createMapCoordinates(map.tile,{latitude,longitude});
@@ -352,16 +353,17 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
  const processedIndices=[],completedBatchByIndex=new Array(featureQueue.total);
  function flushBatch(end){
   const meshes=[...buildings,roads,walks,rails,parkings,terrain,...transportMeshes.map(t=>t.mesh)].filter(m=>m.positions.length>0);
-  const batch={meshes,start:batchStart,end,...(externalPriority?{sourceIndices:processedIndices.slice(batchStart,end+1)}:{}),labels:[...labels.slice(lastLabelIndex),...poiLabels.slice(lastPoiIndex)],mapFeatures:mapFeatures.slice(lastFeatureIndex),
+  const batch={meshes,start:batchStart,end,...(externalPriority?{sourceIndices:processedIndices.slice(streamingResidency?0:batchStart,streamingResidency?undefined:end+1)}:{}),labels:[...labels.slice(lastLabelIndex),...poiLabels.slice(lastPoiIndex)],mapFeatures:mapFeatures.slice(lastFeatureIndex),
    buildingSlices:buildingSlices.map(slice=>({osmKey:slice.osmKey,meshIndex:meshes.indexOf(slice.mesh),start:slice.start,end:slice.end,...(slice.plainInput?{plainInput:slice.plainInput}:{})})),
    genericLogoCandidates,texturedFaces};
   const transportByMesh=new Map(transportMeshes.map(t=>[t.mesh,t]));
   if(independentTransport||independentSurfaces)batch.transportKeys=meshes.map(m=>transportByMesh.get(m)?.key||null);
   if(meshes.length||batch.labels.length||batch.mapFeatures.length){
-   displayBatches.push(batch);
-   for(let i=batchStart;i<=end;i++)completedBatchByIndex[processedIndices[i]]=batch;
+   if(!streamingResidency){displayBatches.push(batch);
+     for(let i=batchStart;i<=end;i++)completedBatchByIndex[processedIndices[i]]=batch;}
   }
-  lastLabelIndex=labels.length;lastFeatureIndex=mapFeatures.length;lastPoiIndex=poiLabels.length;
+  if(streamingResidency){labels.length=0;mapFeatures.length=0;poiLabels.length=0;processedIndices.length=0;lastLabelIndex=0;lastFeatureIndex=0;lastPoiIndex=0;}
+  else {lastLabelIndex=labels.length;lastFeatureIndex=mapFeatures.length;lastPoiIndex=poiLabels.length;}
   buildings=palette.map(builder);roads=groundBuilder();walks=groundBuilder();rails=groundBuilder();parkings=groundBuilder();terrain=groundBuilder();
   transportMeshes=[];buildingSlices=[];genericLogoCandidates=[];texturedFaces=[];
   batchStart=end+1;
@@ -444,12 +446,13 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
  let buildingCount=0,roadCount=0,railCount=0;
  // Make terrain visible before entering the CPU-intensive feature loop.
  yield {type:'batch',batch:displayBatches[0],processed:0,total:featureQueue.total};
- for(let remaining=featureQueue.total;remaining>0;remaining--){
+ for(let remaining=featureQueue.total;streamingResidency||remaining>0;remaining--){
   let selectedIndex;
   if(externalPriority){
    for(;;){
     const command=yield {type:'external',entries:processed===0?featureQueue.entries():undefined};
     if(command?.flushOnly){if(batchStart<processed)yield {type:'batch',batch:flushBatch(processed-1),processed,total:featureQueue.total};continue}
+    if(streamingResidency&&Array.isArray(command?.forget)){for(const index of command.forget)featureQueue.forgetIndex(index);continue;}
     if(!Number.isInteger(command?.index))throw Error('External feature index required');selectedIndex=command.index;break;
    }
   }else if(cooperativePriority){

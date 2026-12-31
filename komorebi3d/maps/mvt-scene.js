@@ -22,7 +22,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  const retentionMarginM=30;
  let lastWake=null;
  let queue=[],cursor=0,queueDirty=true,queueFocus=null;
- const metrics={processed:0,steps:0,prioritySteps:0,priorityMs:0,prepareMs:0,featureMs:0,batchMs:0,maxStepMs:0,reconcileStarts:0,reconcileCancels:0,capSkips:0,unlocated:0,lastProgress:performance.now(),error:null,retiredBatches:0,reactivatedBatches:0};
+ const metrics={processed:0,steps:0,prioritySteps:0,priorityMs:0,prepareMs:0,featureMs:0,batchMs:0,maxStepMs:0,reconcileStarts:0,reconcileCancels:0,capSkips:0,unlocated:0,lastProgress:performance.now(),error:null,retiredBatches:0,evictedBatches:0,requeuedFeatures:0};
  let phase='idle';
  const key=sceneTileKey;
  const chartPoint=p=>chart.geodeticPoint(p);
@@ -33,20 +33,22 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   const batches=a.flatMap(activeBatches),buildingKeys=batches.flatMap(b=>b.buildingKeys);
   return {tiles:a.filter(j=>activeBatches(j).some(b=>b.geometry.length)).map(j=>key(j.tile)),geometry:batches.flatMap(b=>b.geometry),faces:batches.flatMap(b=>b.faces),features:batches.flatMap(b=>b.features),buildingCount:buildingKeys.length,buildingKeys};
  };
- // Retire only complete batches whose every source is known and outside.
- // Terrain base and unknown locations remain until tile retirement. CPU mesh
- // identity is retained for cheap re-entry; GPU buffers are released once.
+ // Retire complete distant batches, including the CPU vertex copies.
+ // Keep source preparation and requeue only their exact source indices.
  function refreshResidency(){
   if(radiusM===null)return false;
   const point=chartPoint(focus);let changed=false;
-  for(const j of jobs.values())for(const b of j.batches){
-   if(!b.bounds)continue;
-   const distance=boundsDistanceSq(b.bounds,...point),limit=radiusM+(b.active?retentionMarginM:0);
-   const active=distance===null||distance<=limit*limit;
-   if(active===b.active)continue;
-   b.active=active;changed=true;
-   if(!active){for(const g of b.geometry)releaseGeometry(g);metrics.retiredBatches++;}
-   else metrics.reactivatedBatches++;
+  for(const j of jobs.values()){
+   const keep=[];
+   for(const b of j.batches){
+    const distance=boundsDistanceSq(b.bounds,...point);
+    if(distance===null||distance<=(radiusM+retentionMarginM)**2){keep.push(b);continue;}
+    for(const g of b.geometry)releaseGeometry(g);
+    for(const i of b.indices){j.consumed.delete(i);j.forget.add(i);metrics.requeuedFeatures++;}
+    b.geometry.length=0;b.faces.length=0;b.features.length=0;b.buildingKeys.length=0;
+    metrics.retiredBatches++;metrics.evictedBatches++;changed=true;queueDirty=true;
+   }
+   j.batches=keep;
   }
   return changed;
  }
@@ -55,8 +57,8 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  function make(tile,owners){
   const input=prepareMvtBuildInput(tile,{ownsBuilding:(id,k)=>owners.get(id)===k});
   const transform=chart.tileTransform(input.map.tile),[priorityX,priorityZ]=transform.geodeticPoint(focus);
-  const steps=buildSteps(input.map,{halfSize:input.halfSize,priorityX,priorityZ,timeBatched:true,splitPreparation:true,cooperativePriority:true,externalPriority:external});
-  return {tile,transform,steps,source:trace?input.map.elements:null,event:null,done:false,batches:[],geometry:[],faces:[],features:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners),priorityX,priorityZ,processed:0,total:input.map.elements.length};
+  const steps=buildSteps(input.map,{halfSize:input.halfSize,priorityX,priorityZ,timeBatched:true,splitPreparation:true,cooperativePriority:true,externalPriority:external,streamingResidency:radiusM!==null});
+  return {tile,transform,steps,source:trace?input.map.elements:null,event:null,done:false,forget:new Set(),batches:[],geometry:[],faces:[],features:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners),priorityX,priorityZ,processed:0,total:input.map.elements.length};
  }
  function convertFeature(j,f){return {...f,points:f.points.map(([x,z])=>{const p=j.transform.point([x,0,z]);return [p[0],p[2]]})}}
  function advance(j,control){
@@ -95,7 +97,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
      // Include rendered extents, e.g. road width, not merely OSM centerlines.
      for(const g of geometry)for(let i=0;i<g.positions.length;i+=3){const x=g.positions[i],z=g.positions[i+2];bounds[0]=Math.min(bounds[0],x);bounds[1]=Math.max(bounds[1],x);bounds[2]=Math.min(bounds[2],z);bounds[3]=Math.max(bounds[3],z);}
     }
-    j.batches.push({active:true,bounds,geometry,faces,features,buildingKeys});
+    j.batches.push({active:true,bounds,indices:e.batch.sourceIndices||[],geometry,faces,features,buildingKeys});
     // The streaming scene has copied these arrays. Avoid retaining a second
     // complete raw vertex set in the suspended shared builder.
     releasePublishedMeshData(e.batch);
@@ -189,6 +191,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
        const e=queue[cursor++],j=e.job;
        if(j.done||j.consumed.has(e.index)||!wanted.has(key(j.tile))||!inRange(e,point))continue;
        if(j.event?.type!=='external'){queueDirty=true;break}
+       if(j.forget.size){const forget=[...j.forget];j.forget.clear();advance(j,{forget});if(j.event?.type!=='external'){queueDirty=true;break;}}
        phase='generate';j.consumed.add(e.index);
        if(trace){const element=j.source[e.index],item={tile:key(j.tile),index:e.index,key:element.type+'/'+element.id,kind:element.tags?.building?'building':element.tags?.highway?'road':element.tags?.railway?'rail':'other',x:e.x,z:e.z,focusX:point[0],focusZ:point[1],distance:Math.sqrt(priorityDistanceSq(e.x,e.z,...point)),queueDistance:Math.sqrt(e.distanceSq),bounds:e.bounds,boundsDistanceM:e.bounds?Math.sqrt(boundsDistanceSq(e.bounds,...point)):null};selected.set(j,item);trace({event:'selected',...item});}
        advance(j,{index:e.index});touched.add(j);
