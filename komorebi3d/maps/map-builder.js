@@ -123,6 +123,18 @@ export function describeRemoteLogoCandidate(stores,tags,height,inferredLevels,os
 // Snapshot currently available Registry-to-OSM matches once per metadata
 // notification. A building can use this index as soon as its OWN batch is
 // published, even if the rest of the map is still streaming.
+// Shared per-source Registry index lifecycle for both streaming and legacy maps.
+export function createRegistryCandidateCache(map,halfSize=1000){
+ let previousCatalog=null,previousSize=-1,index=null;
+ return {candidates(features){
+  const catalog=getLogoRegistryCatalog(),size=catalog?.records.size??0;
+  if(catalog!==previousCatalog||size!==previousSize){
+   previousCatalog=catalog;previousSize=size;
+   index=size?createLateLogoCandidateIndex(map,halfSize):null;
+  }
+  return index?.candidates(features)||[];
+ }};
+}
 export function createLateLogoCandidateIndex(map,halfSize=1000){
  if(!getLogoRegistryCatalog()?.records.size||!map?.elements?.length)return null;
  const {xy}=createMapCoordinates(map.tile);
