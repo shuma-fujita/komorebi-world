@@ -1,4 +1,5 @@
 import {createLocalFrame,geodeticToLocal,localToGeodetic,localToEcef,WGS84} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@aeb84fc88f3e60c9c5a0717815ab2dd5e3a3551e/engine/universe/coordinates/wgs84.js';
+import {createXyzSurfaceGrid} from './xyz-surface-grid.js';
 import {createTileGrid} from './tile-grid.js?v=wgs84-grid-20261210';
 
 // OSM coordinates and all non-surface geometry share the tile's east/up/south
@@ -10,7 +11,7 @@ export function createMapCoordinates(tile,center={latitude:35.78444,longitude:13
   const xy=p=>[(p.lon-center.longitude)*scale,-(p.lat-center.latitude)*111320];
   return {xy,gridXY:xy,osmAt:(x,z)=>({lon:center.longitude+x/scale,lat:center.latitude-z/111320}),curved:false};
  }
- const grid=createTileGrid(tile),frame=createLocalFrame(grid.center);
+ const grid=tile.scheme==='xyz'?createXyzSurfaceGrid(tile):createTileGrid(tile),frame=createLocalFrame(grid.center);
  const {semiMajorAxis:a,semiMinorAxis:b}=WGS84;
  const a2=a*a,b2=b*b,up=frame.up;
  const metric=(v,w)=>(v.x*w.x+v.y*w.y)/a2+v.z*w.z/b2;
