@@ -93,3 +93,20 @@ assert.ok(groups['way/1'].includes('way/2'));
 assert.ok(!groups['way/1'].includes('node/-123'));
 assert.ok(!groups['way/1'].includes('node/4'));
 console.log('Offline editing ownership matches normal tenant directory PASS');
+
+ // A unique exterior owner is retained, but ambiguous proximity is not.
+const adjacent={...building,id:8,geometry:ring(21.5,0,20,10)};
+const near={type:'node',id:301,tags:{shop:'yes',name:'Exterior'},...p(-0.5,5)};
+const ambiguous={...near,id:302,...p(20.75,5)};
+const distant={...near,id:303,...p(-1.5,5)};
+const interior={...near,id:304,...p(5,5)};
+const boundaryElements=[building,adjacent,near,ambiguous,distant,interior];
+const boundaryPositions=boundaryElements.map(e=>e.type==='node'?project(e):e.geometry.map(project));
+const boundaryBridge=spawnSync(process.execPath,['--experimental-default-type=module',
+ new URL('../komorebi3d/maps/building-editing-ownership.mjs',import.meta.url).pathname],
+ {input:JSON.stringify({elements:boundaryElements,positions:boundaryPositions,halfSize:100,includeMetadata:true}),encoding:'utf8'});
+assert.equal(boundaryBridge.status,0,boundaryBridge.stderr);
+const boundaryGroups=JSON.parse(boundaryBridge.stdout);
+assert.deepEqual(Object.fromEntries(boundaryGroups['way/1'].map(t=>[t.key,t.outsideFootprint])),{'node/301':true,'node/304':false});
+assert.deepEqual(boundaryGroups['way/8'],[]);
+console.log('Offline exterior and ambiguous tenant ownership PASS');
