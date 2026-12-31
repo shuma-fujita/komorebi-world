@@ -352,7 +352,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
  const processedIndices=[],completedBatchByIndex=new Array(featureQueue.total);
  function flushBatch(end){
   const meshes=[...buildings,roads,walks,rails,parkings,terrain,...transportMeshes.map(t=>t.mesh)].filter(m=>m.positions.length>0);
-  const batch={meshes,start:batchStart,end,labels:[...labels.slice(lastLabelIndex),...poiLabels.slice(lastPoiIndex)],mapFeatures:mapFeatures.slice(lastFeatureIndex),
+  const batch={meshes,start:batchStart,end,...(externalPriority?{sourceIndices:processedIndices.slice(batchStart,end+1)}:{}),labels:[...labels.slice(lastLabelIndex),...poiLabels.slice(lastPoiIndex)],mapFeatures:mapFeatures.slice(lastFeatureIndex),
    buildingSlices:buildingSlices.map(slice=>({osmKey:slice.osmKey,meshIndex:meshes.indexOf(slice.mesh),start:slice.start,end:slice.end,...(slice.plainInput?{plainInput:slice.plainInput}:{})})),
    genericLogoCandidates,texturedFaces};
   const transportByMesh=new Map(transportMeshes.map(t=>[t.mesh,t]));

@@ -2,6 +2,7 @@ import {preferredBuildingOwners,ownedBuildingIds,sceneTileKey} from './mvt-scene
 import {prepareMvtBuildInput} from './mvt-build-input.js';
 import {createMvtRenderFrame} from './mvt-render-frame.js';
 import {createMapBuildSteps} from './map-builder.js';
+import {releasePublishedMeshData} from './map-geometry-share.js';
 import {shouldReprioritize,priorityDistanceSq,comparePriority,transformHorizontalBounds,boundsDistanceSq} from './map-priority.js';
 
 // Merge feature frontiers, not entire tile builds. Each suspended generator
@@ -17,28 +18,52 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  const external=buildSteps===createMapBuildSteps;
  if(radiusM!==null&&(!external||!Number.isFinite(radiusM)||radiusM<=0))throw new RangeError('Invalid MVT scene radius');
  const inRange=(e,p)=>{const d=boundsDistanceSq(e.bounds,...p);return radiusM===null||d===null||d<=radiusM*radiusM;};
+ // Small retention hysteresis applies to already generated render batches only.
+ const retentionMarginM=30;
  let lastWake=null;
  let queue=[],cursor=0,queueDirty=true,queueFocus=null;
- const metrics={processed:0,steps:0,prioritySteps:0,priorityMs:0,prepareMs:0,featureMs:0,batchMs:0,maxStepMs:0,reconcileStarts:0,reconcileCancels:0,capSkips:0,unlocated:0,lastProgress:performance.now(),error:null};
+ const metrics={processed:0,steps:0,prioritySteps:0,priorityMs:0,prepareMs:0,featureMs:0,batchMs:0,maxStepMs:0,reconcileStarts:0,reconcileCancels:0,capSkips:0,unlocated:0,lastProgress:performance.now(),error:null,retiredBatches:0,reactivatedBatches:0};
  let phase='idle';
  const key=sceneTileKey;
  const chartPoint=p=>chart.geodeticPoint(p);
  const local=j=>j.transform.geodeticPoint(focus);
- const state=()=>{const a=[...jobs.values()];return {tiles:a.filter(j=>j.geometry.length).map(j=>key(j.tile)),geometry:a.flatMap(j=>j.geometry),faces:a.flatMap(j=>j.faces),features:a.flatMap(j=>j.features),buildingCount:a.reduce((n,j)=>n+j.count,0),buildingKeys:a.flatMap(j=>j.buildingKeys)}};
- function publish(pending=true){if(!closed){const snapshot=state();if(trace)trace({event:'publish',pending,buildings:snapshot.buildingCount,features:snapshot.features.length,meshes:snapshot.geometry.length});onChange({...snapshot,status:'ready',pending})}}
- function release(j){j.steps.return?.();for(const g of j.geometry)releaseGeometry(g);j.geometry=[];}
+ const activeBatches=j=>j.batches.filter(b=>b.active);
+ const state=()=>{const a=[...jobs.values()];
+  if(radiusM===null)return {tiles:a.filter(j=>j.geometry.length).map(j=>key(j.tile)),geometry:a.flatMap(j=>j.geometry),faces:a.flatMap(j=>j.faces),features:a.flatMap(j=>j.features),buildingCount:a.reduce((n,j)=>n+j.count,0),buildingKeys:a.flatMap(j=>j.buildingKeys)};
+  const batches=a.flatMap(activeBatches),buildingKeys=batches.flatMap(b=>b.buildingKeys);
+  return {tiles:a.filter(j=>activeBatches(j).some(b=>b.geometry.length)).map(j=>key(j.tile)),geometry:batches.flatMap(b=>b.geometry),faces:batches.flatMap(b=>b.faces),features:batches.flatMap(b=>b.features),buildingCount:buildingKeys.length,buildingKeys};
+ };
+ // Retire only complete batches whose every source is known and outside.
+ // Terrain base and unknown locations remain until tile retirement. CPU mesh
+ // identity is retained for cheap re-entry; GPU buffers are released once.
+ function refreshResidency(){
+  if(radiusM===null)return false;
+  const point=chartPoint(focus);let changed=false;
+  for(const j of jobs.values())for(const b of j.batches){
+   if(!b.bounds)continue;
+   const distance=boundsDistanceSq(b.bounds,...point),limit=radiusM+(b.active?retentionMarginM:0);
+   const active=distance===null||distance<=limit*limit;
+   if(active===b.active)continue;
+   b.active=active;changed=true;
+   if(!active){for(const g of b.geometry)releaseGeometry(g);metrics.retiredBatches++;}
+   else metrics.reactivatedBatches++;
+  }
+  return changed;
+ }
+ function publish(pending=true){if(!closed){refreshResidency();const snapshot=state();if(trace)trace({event:'publish',pending,buildings:snapshot.buildingCount,features:snapshot.features.length,meshes:snapshot.geometry.length});onChange({...snapshot,status:'ready',pending})}}
+ function release(j){j.steps.return?.();for(const g of radiusM===null?j.geometry:activeBatches(j).flatMap(b=>b.geometry))releaseGeometry(g);j.geometry=[];j.batches=[];j.faces=[];j.features=[];}
  function make(tile,owners){
   const input=prepareMvtBuildInput(tile,{ownsBuilding:(id,k)=>owners.get(id)===k});
   const transform=chart.tileTransform(input.map.tile),[priorityX,priorityZ]=transform.geodeticPoint(focus);
   const steps=buildSteps(input.map,{halfSize:input.halfSize,priorityX,priorityZ,timeBatched:true,splitPreparation:true,cooperativePriority:true,externalPriority:external});
-  return {tile,transform,steps,source:trace?input.map.elements:null,event:null,done:false,geometry:[],faces:[],features:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners),priorityX,priorityZ,processed:0,total:input.map.elements.length};
+  return {tile,transform,steps,source:trace?input.map.elements:null,event:null,done:false,batches:[],geometry:[],faces:[],features:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners),priorityX,priorityZ,processed:0,total:input.map.elements.length};
  }
  function convertFeature(j,f){return {...f,points:f.points.map(([x,z])=>{const p=j.transform.point([x,0,z]);return [p[0],p[2]]})}}
  function advance(j,control){
   const started=diagnostics?performance.now():0,previous=j.event?.type;
   const r=j.steps.next(control);
   if(diagnostics){const ms=performance.now()-started;metrics.steps++;metrics.maxStepMs=Math.max(metrics.maxStepMs,ms);const type=r.value?.type;if(type==='priority'||previous==='priority'||control?.reprioritize){metrics.prioritySteps++;metrics.priorityMs+=ms;}else if(type==='preparation'||!previous)metrics.prepareMs+=ms;else if(type==='feature')metrics.featureMs+=ms;}
-  if(r.done){j.done=true;j.event=null;j.count=r.value.counts.buildings;j.features=(r.value.mapFeatures||[]).map(f=>convertFeature(j,f));return}
+  if(r.done){j.done=true;j.event=null;j.count=r.value.counts.buildings;if(radiusM===null)j.features=(r.value.mapFeatures||[]).map(f=>convertFeature(j,f));return}
   const e=j.event=r.value;
   if(e.type==='external'&&e.entries&&!j.entries){
    j.entries=e.entries.map(e=>{
@@ -57,10 +82,24 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   if(e.type==='batch'){
    const batchStart=diagnostics?performance.now():0;
    if(trace){const point=chartPoint(focus);trace({event:'batch',tile:key(j.tile),processed:e.processed,meshes:e.batch.meshes.length,buildings:(e.batch.buildingSlices||[]).map(s=>s.osmKey),features:(e.batch.mapFeatures||[]).map(f=>{const p=convertFeature(j,f).points;const xs=p.map(p=>p[0]),zs=p.map(p=>p[1]);const x=(Math.min(...xs)+Math.max(...xs))/2,z=(Math.min(...zs)+Math.max(...zs))/2;return {type:f.type,key:f.osmType+'/'+f.osmId,x,z,distance:Math.hypot(x-point[0],z-point[1])};})});}
-   for(const m of e.batch.meshes)if(m.positions.length)j.geometry.push(createGeometry({id:'mvt-scene:'+ ++serial,...j.transform.mesh(m)}));
-   for(const slice of e.batch.buildingSlices||[])j.buildingKeys.push(slice.osmKey??slice.key);
-   j.faces.push(...(e.batch.texturedFaces||[]).map(j.transform.face));
-   j.features.push(...(e.batch.mapFeatures||[]).map(f=>convertFeature(j,f)));
+   const geometry=e.batch.meshes.filter(m=>m.positions.length).map(m=>createGeometry({id:'mvt-scene:'+ ++serial,...j.transform.mesh(m)}));
+   const buildingKeys=(e.batch.buildingSlices||[]).map(slice=>slice.osmKey??slice.key);
+   const faces=(e.batch.texturedFaces||[]).map(j.transform.face),features=(e.batch.mapFeatures||[]).map(f=>convertFeature(j,f));
+   if(radiusM===null){j.geometry.push(...geometry);j.buildingKeys.push(...buildingKeys);j.faces.push(...faces);j.features.push(...features);}
+   else {
+    const entries=(e.batch.sourceIndices||[]).map(i=>j.entries?.[i]?.bounds);
+    let bounds=null;
+    if(entries.length&&entries.every(Boolean)){
+     bounds=[Infinity,-Infinity,Infinity,-Infinity];
+     for(const b of entries){bounds[0]=Math.min(bounds[0],b[0]);bounds[1]=Math.max(bounds[1],b[1]);bounds[2]=Math.min(bounds[2],b[2]);bounds[3]=Math.max(bounds[3],b[3]);}
+     // Include rendered extents, e.g. road width, not merely OSM centerlines.
+     for(const g of geometry)for(let i=0;i<g.positions.length;i+=3){const x=g.positions[i],z=g.positions[i+2];bounds[0]=Math.min(bounds[0],x);bounds[1]=Math.max(bounds[1],x);bounds[2]=Math.min(bounds[2],z);bounds[3]=Math.max(bounds[3],z);}
+    }
+    j.batches.push({active:true,bounds,geometry,faces,features,buildingKeys});
+    // The streaming scene has copied these arrays. Avoid retaining a second
+    // complete raw vertex set in the suspended shared builder.
+    releasePublishedMeshData(e.batch);
+   }
    if(diagnostics)metrics.batchMs+=performance.now()-batchStart;
   }
  }
@@ -119,6 +158,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   try{
    while(!closed){
     addReady();
+    if(refreshResidency())publish();
     const wanted=new Set(desired.map(key));
     const pending=[...jobs.values()].filter(j=>wanted.has(key(j.tile))&&!j.done);
     if(pending.length){
@@ -199,7 +239,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   },
   setFocus(p){focus={...p};if(radiusM!==null&&!closed&&!failed){const point=chartPoint(focus);if(!lastWake||Math.hypot(point[0]-lastWake[0],point[1]-lastWake[1])>=10){lastWake=point;queueDirty=true;void pump();}}},
   getState:state,
-  getDiagnostics(){const wanted=new Set(desired.map(key));return {...metrics,phase,running,failed,complete,revision,desired:[...wanted],jobs:[...jobs.values()].map(j=>({key:key(j.tile),wanted:wanted.has(key(j.tile)),done:j.done,phase:j.event?.type??'none',processed:j.processed,total:j.total,meshes:j.geometry.length})),unadmitted:desired.filter(t=>!jobs.has(key(t))).map(key),lastProgressAgoMs:performance.now()-metrics.lastProgress};},
+  getDiagnostics(){const wanted=new Set(desired.map(key));return {...metrics,phase,running,failed,complete,revision,desired:[...wanted],jobs:[...jobs.values()].map(j=>({key:key(j.tile),wanted:wanted.has(key(j.tile)),done:j.done,phase:j.event?.type??'none',processed:j.processed,total:j.total,meshes:radiusM===null?j.geometry.length:activeBatches(j).reduce((n,b)=>n+b.geometry.length,0),retainedBatches:j.batches.length,inactiveBatches:j.batches.filter(b=>!b.active).length})),unadmitted:desired.filter(t=>!jobs.has(key(t))).map(key),lastProgressAgoMs:performance.now()-metrics.lastProgress};},
   dispose(){if(closed)return;closed=true;revision++;for(const j of jobs.values())release(j);jobs.clear();desired=[];}
  };
 }
