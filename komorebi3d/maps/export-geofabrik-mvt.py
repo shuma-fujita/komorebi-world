@@ -313,10 +313,7 @@ def shared_editing_groups(pbf, db):
             elements.append(dict(type="way",id=w.id,version=w.version,tags=tags,
                 geometry=[dict(lat=n.location.lat,lon=n.location.lon) for n in w.nodes]))
     Reader().apply_file(str(pbf),locations=True)
-    row = db.execute("SELECT x,y FROM features LIMIT 1").fetchone()
-    if row is None:
-        return {}
-    left,bottom,right,top = bounds(*row)
+    # Use the center of the exported extent, independent of insertion order.
     lon,lat = Transformer.from_crs(3857,4326,always_xy=True).transform(
         (left+right)/2,(bottom+top)/2)
     # Match the World chart: WGS84 ECEF projected onto east/south
