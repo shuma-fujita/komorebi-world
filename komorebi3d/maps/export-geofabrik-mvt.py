@@ -307,6 +307,55 @@ def decode_tile_editing_bundle(payload, x, y, digest, key):
         raise ValueError("Editing building identity mismatch")
     return bundle
 
+def collect_editing_geometry(pbf, db):
+    """Collect complete candidate geometries, independent of export clipping.
+
+    Prototype path retains all candidates in memory; not yet suitable for
+    large extracts without spatial filtering.
+    """
+    factory = osmium.geom.WKBFactory()
+    buildings, facilities = [], []
+    def facility(tags):
+        return any(tags.get(k) for k in FACILITIES) or bool(
+            (tags.get("brand") or tags.get("brand:wikidata")) and
+            (tags.get("name") or tags.get("name:ja")))
+    class GeometryReader(osmium.SimpleHandler):
+        def node(self,n):
+            if n.location.valid() and facility(dict(n.tags)):
+                facilities.append((f"node/{n.id}",Point(n.location.lon,n.location.lat)))
+        def area(self,a):
+            tags = dict(a.tags)
+            building = bool(tags.get("building") and tags["building"] != "no")
+            tenant = facility(tags)
+            if not building and not tenant:
+                return
+            try:
+                geom = wkb.loads(factory.create_multipolygon(a),hex=True)
+            except (RuntimeError,ValueError):
+                return
+            if not geom.is_valid:
+                geom = make_valid(geom)
+            if geom.is_empty or geom.geom_type not in ("Polygon","MultiPolygon"):
+                return
+            key = f"{'way' if a.from_way() else 'relation'}/{a.orig_id()}"
+            if building:
+                buildings.append((key,geom))
+            if tenant:
+                facilities.append((key,geom))
+    GeometryReader().apply_file(str(pbf),locations=True)
+    # Use a local metric projection centered on the exported region.
+    row = db.execute("SELECT x,y FROM features LIMIT 1").fetchone()
+    if row is None:
+        return [], []
+    left,bottom,right,top = bounds(*row)
+    lon,lat = Transformer.from_crs(3857,4326,always_xy=True).transform(
+        (left+right)/2,(bottom+top)/2)
+    project = Transformer.from_crs(4326,
+        f"+proj=aeqd +lat_0={lat} +lon_0={lon} +datum=WGS84 +units=m",
+        always_xy=True).transform
+    return ([(k,transform(project,g)) for k,g in buildings],
+            [(k,transform(project,g)) for k,g in facilities])
+
 def write_binary_editing_tiles(out, tiles, digest, tile_bundles):
     """Stage the new format separately; do not replace published JSON yet."""
     inventory = {(tile["x"],tile["y"]): tile for tile in tiles}
@@ -487,6 +536,13 @@ def self_test():
         out=root/"export"
         export(pbf,out,selection("partial",35.78444,139.90061,1))
         manifest=json.loads((out/"manifest.json").read_text())
+        with sqlite3.connect(":memory:") as db:
+            store = Store(db,selection("partial",35.78444,139.90061,1))
+            store.add(box(139.9006123,35.7844123,139.9007123,35.7845123),
+                      {"building":"yes"},"polygon","way",123,7)
+            buildings, facilities = collect_editing_geometry(pbf,db)
+            assert building_editing_groups(buildings,facilities)=={"way/123":["node/5"]}
+
         # Exercise the complete ownership -> PBF -> tile bundle join,
         # including a tenant and the same building in two adjacent tiles.
         with sqlite3.connect(":memory:") as db:
