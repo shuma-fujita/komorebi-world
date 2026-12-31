@@ -6,6 +6,8 @@ export function createMvtTileSession({snapshot,radius=1,prefetchRadius=2,retainR
  if(![radius,prefetchRadius,retainRadius].every(n=>Number.isInteger(n)&&n>=0&&n<=10)||radius>prefetchRadius||prefetchRadius>retainRadius||!Number.isInteger(maxConcurrent)||maxConcurrent<1||maxConcurrent>16)throw new RangeError('Invalid tile session limits');
  const records=new Map(),running=new Set();
  let expanded=!initialCenterOnly,focus=null;
+ const history=[];
+ const record=(r,event,detail={})=>{history.push({key:r.key,event,at:Math.round(performance.now()),...detail});if(history.length>100)history.shift()};
  let wanted=new Map(),retained=new Set(),visible=new Set(),center=null,closed=false,notifying=false,dirty=false;
  function state(){
   return {center:center&&{...center},focus:focus&&{...focus},tiles:[...records.values()].sort((a,b)=>rank(a)-rank(b)).map(r=>({key:r.key,x:r.x,y:r.y,status:r.status,visible:visible.has(r.key),tile:r.tile,error:r.error})),inFlight:running.size,closed};
@@ -23,15 +25,15 @@ export function createMvtTileSession({snapshot,radius=1,prefetchRadius=2,retainR
    const r=records.get(key);
    if(!r||r.status!=='queued')continue;
    const controller=new AbortController();
-   r.status='loading';r.controller=controller;
+   r.status='loading';r.controller=controller;r.started=performance.now();record(r,'start');
    const task={r,controller};running.add(task);
-   Promise.resolve().then(()=>snapshot.loadTile(p.x,p.y,{signal:controller.signal,compression})).then(tile=>{
+   Promise.resolve().then(()=>snapshot.loadTile(p.x,p.y,{signal:controller.signal,compression,onTiming:timing=>{r.timing=timing;record(r,'timing',timing)}})).then(tile=>{
     if(closed||controller.signal.aborted||records.get(key)!==r)return;
     if(tile?.status!=='available'||tile.x!==r.x||tile.y!==r.y)throw new Error('Unexpected tile response '+key);
-    r.tile=tile;r.status='ready';
+    r.tile=tile;r.status='ready';record(r,'ready',{ms:Math.round(performance.now()-r.started),features:tile.featureCount});
    }).catch(error=>{
     if(closed||controller.signal.aborted||records.get(key)!==r)return;
-    r.status='error';r.error=String(error?.message??error);
+    r.status='error';r.error=String(error?.message??error);record(r,'error',{error:r.error});
    }).finally(()=>{
     running.delete(task);
     if(records.get(key)===r&&r.controller===controller){delete r.controller;if(controller.signal.aborted&&r.status==='loading')r.status='queued';}
@@ -41,7 +43,7 @@ export function createMvtTileSession({snapshot,radius=1,prefetchRadius=2,retainR
  }
  function remove(key,r){
   records.delete(key);
-  r.controller?.abort();
+  if(r.controller){record(r,'abort');r.controller.abort();}
  }
  function updateTile(x,y,fx=x+.5,fy=y+.5,force=false){
   if(closed)throw new Error('Tile session disposed');
@@ -74,6 +76,7 @@ export function createMvtTileSession({snapshot,radius=1,prefetchRadius=2,retainR
   expand(){if(closed||expanded)return;expanded=true;if(center)updateTile(center.x,center.y,focus.x,focus.y,true)},
   updateTile,
   getState:state,
+  getDiagnostics(){return {expanded,center,focus,inFlight:running.size,records:[...records.values()].map(r=>({key:r.key,status:r.status,visible:visible.has(r.key),features:r.tile?.featureCount,error:r.error,ageMs:r.status==='loading'?Math.round(performance.now()-r.started):undefined,timing:r.timing})),history:history.slice()};},
   retryFailed(){
    if(closed)return;
    for(const [key,r] of records)if(wanted.has(key)&&r.status==='error'){r.status='queued';delete r.error}

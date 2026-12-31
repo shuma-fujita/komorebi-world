@@ -33,7 +33,7 @@ function sessionFor(environment){
 }
 const defaultYield=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
 // Play owns the canvas, camera, actor state and frame loop. World owns map and render resources.
-export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},onPhysicalDiagnostics=()=>{},makePhysicalWorker,hdrObserver=false,humanLighting=false,legacyFog=true,sunDiscRadiusDegrees,rawStarDisplay=false,yieldFrame=defaultYield}={}){
+export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},onPhysicalDiagnostics=()=>{},makePhysicalWorker,hdrObserver=false,humanLighting=false,legacyFog=true,sunDiscRadiusDegrees,rawStarDisplay=false,yieldFrame=defaultYield,mvtDiagnostics=false}={}){
  if(hdrObserver&&!environment.physicalLighting)throw Error('HDR requires physical lighting');
  if(!canvas)throw new TypeError('World requires a canvas');
  let physical=null,hdrError=null,hdrReportAt=-Infinity;
@@ -142,11 +142,11 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
     const coordinates=createMapCoordinateFrame(origin);
     const [snapshot]=await Promise.all([openMvtSnapshot({publicationSha,signal:controller.signal}),prepareLogoVisibility()]);check();
     const occluder=skyOccluderFor(coordinates);renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);
-    const stream={coordinates,scene:null,tiles:null,state:null,firstDraw:false,started:performance.now()};mvt=stream;
+    const stream={coordinates,scene:null,tiles:null,state:null,firstDraw:false,started:performance.now(),draw:{frames:0,visible:0,total:0,ms:0,lastAt:0},error:null};mvt=stream;
     const ownedRenderer=renderer;
-    stream.scene=createMvtScene({origin,createGeometry:createMeshGeometry,releaseGeometry:g=>{if(renderer===ownedRenderer)ownedRenderer.releaseGeometry(g)},yieldFrame,onChange:state=>{
+    stream.scene=createMvtScene({origin,diagnostics:mvtDiagnostics,createGeometry:createMeshGeometry,releaseGeometry:g=>{if(renderer===ownedRenderer)ownedRenderer.releaseGeometry(g)},yieldFrame,onChange:state=>{
      if(disposed||mvt!==stream)return;
-     if(state.status==='error'){status('MVT生成失敗: '+state.error);return}
+     if(state.status==='error'){stream.error=state.error;status('MVT生成失敗: '+state.error);return}
      stream.state=state;status('MVT表示 '+state.tiles.length+' tiles / '+state.buildingCount+' 建物'+(state.pending?' / 追加生成中':''));
     }});
     stream.tiles=createMvtTileSession({snapshot,initialCenterOnly:true,radius:1,prefetchRadius:2,retainRadius:2,maxConcurrent:2,onChange:state=>{
@@ -224,7 +224,9 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
    const visible=visibleGeometry(pose,canvas.clientWidth/Math.max(1,canvas.clientHeight));
    const meshes=(mvt.state?.geometry??[]).filter(visible).map(g=>({id:g.id,geometry:g,position:[0,0,0]}));
    resize();const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...objects.map(item=>mapObjectRenderPose(coordinates,item))]});
+   const drawStart=mvtDiagnostics?performance.now():0;
    drawFrame(snapshot,facades.prepare(mvt.state?.faces??[]),sample);facades.releaseRetired();
+   if(mvtDiagnostics){mvt.draw.frames++;mvt.draw.visible=meshes.length;mvt.draw.total=mvt.state?.geometry.length??0;mvt.draw.ms+=performance.now()-drawStart;mvt.draw.lastAt=performance.now();}
    if(!mvt.firstDraw&&mvt.state?.geometry.length&&meshes.length){mvt.firstDraw=true;status('MVT初期地図描画 '+Math.round(performance.now())+' ms（ページ開始） / '+Math.round(performance.now()-mvt.started)+' ms（取得開始後）');mvt.tiles.expand();}
    completed=true;return true;
   }
@@ -250,5 +252,5 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   return {applied,pending,faces,failed:[...new Set([...ids,...applied,...pending])].filter(id=>facades?.genericFailure(id))};
  }
  function preloadLogo(id){return !disposed&&ready&&logos.preload(id);}
- return {load,render,environment,preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState,getBuildingOccupants:feature=>getBuildingOccupants(world,feature),getBuildingFacadeDecision:feature=>getBuildingFacadeDecision(world,feature),updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready||mvt?.state);},getMapFeatures:()=>mvt?.state?.features??world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;stopDraftObserver();controller?.abort();logos.dispose();if(!busy)release();}};
+ return {load,render,environment,getMvtDiagnostics(){return mvtDiagnostics&&mvt?{elapsedMs:Math.round(performance.now()-mvt.started),firstDraw:mvt.firstDraw,error:mvt.error,draw:{...mvt.draw},fetch:mvt.tiles?.getDiagnostics(),scene:mvt.scene?.getDiagnostics()}:null},preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState,getBuildingOccupants:feature=>getBuildingOccupants(world,feature),getBuildingFacadeDecision:feature=>getBuildingFacadeDecision(world,feature),updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready||mvt?.state);},getMapFeatures:()=>mvt?.state?.features??world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;stopDraftObserver();controller?.abort();logos.dispose();if(!busy)release();}};
 }

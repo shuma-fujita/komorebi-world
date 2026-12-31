@@ -66,7 +66,7 @@ export async function openMvtSnapshot({publicationSha,fetchImpl=globalThis.fetch
  return Object.freeze({
   publicationSha,manifest,
   availability(x,y){const k=tileKey(x,y);return !index.has(k)?'unlisted':index.get(k)===null?'empty':'available'},
-  async loadTile(x,y,{signal,compression='raw'}={}){
+  async loadTile(x,y,{signal,compression='raw',onTiming}={}){
    const k=tileKey(x,y);
    if(!index.has(k))return {status:'unlisted',x,y,z:ZOOM};
    const entry=index.get(k);
@@ -74,16 +74,21 @@ export async function openMvtSnapshot({publicationSha,fetchImpl=globalThis.fetch
    require(compression==='raw'||compression==='brotli','Invalid compression mode');
    const br=compression==='brotli';
    if(br)require(typeof decompressBrotli==='function','Explicit Brotli decoder required');
+   const started=performance.now();
    const response=await fetchImpl(root+k+'.mvt'+(br?'.br':''),{signal});
    require(response.ok,'MVT tile HTTP '+response.status+' '+k);
    let bytes=new Uint8Array(await response.arrayBuffer());
+   const downloaded=performance.now();
    require(bytes.byteLength===(br?entry.brotli_bytes:entry.bytes),'MVT byte length mismatch '+k);
    require(await digestImpl(bytes)===(br?entry.brotli_sha256:entry.sha256),'MVT checksum mismatch '+k);
    if(br){bytes=await decompressBrotli(bytes);require(bytes instanceof Uint8Array&&bytes.byteLength===entry.bytes&&await digestImpl(bytes)===entry.sha256,'Brotli payload mismatch '+k)}
    signal?.throwIfAborted();
+   const verified=performance.now();
    const decode=decoder||await defaultMvtDecoder();
    signal?.throwIfAborted();
-   return {status:'available',...decodeMvt(bytes,decode,entry)};
+   const decoding=performance.now(),tile=decodeMvt(bytes,decode,entry);
+   onTiming?.({fetchMs:Math.round(downloaded-started),verifyMs:Math.round(verified-downloaded),decoderWaitMs:Math.round(decoding-verified),decodeMs:Math.round(performance.now()-decoding),bytes:bytes.byteLength});
+   return {status:'available',...tile};
   }
  });
 }
