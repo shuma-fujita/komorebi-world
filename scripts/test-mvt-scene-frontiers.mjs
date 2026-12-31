@@ -330,3 +330,36 @@ console.log('MVT saved changes remain separate from editing locator PASS');
  assert.deepEqual(released,[previous]);
 }
 console.log('MVT building shell replacement and allocation rollback PASS');
+
+{
+ const footprint=(id)=>({type:3,osmType:'way',osmId:String(id),properties:{building:'yes',name:'Original',osm_version:1},coordinates:new Int32Array([8000,8000,8200,8000,8200,8200,8000,8200,8000,8000]),offsets:new Uint32Array([0,5])});
+ const tiles=[{...a,layers:{buildings:[footprint(1201)]}},{...b,layers:{buildings:[footprint(1202)]}}];
+ const q=vertexWgs84(a.x,a.y,16383,8100);
+ let changes=[];
+ const live=createMvtScene({origin:{latitude:q.lat,longitude:q.lon},radiusM:980,getSavedChanges:()=>changes,createGeometry:m=>m,releaseGeometry:()=>{},yieldFrame:()=>new Promise(r=>setImmediate(r))});
+ const settle=async()=>{
+  for(let i=0;i<1000&&live.getDiagnostics().running;i++)await new Promise(r=>setImmediate(r));
+  assert.equal(live.getDiagnostics().running,false);
+  assert.equal(live.getDiagnostics().failed,false);
+ };
+ try{
+  live.update(tiles);await settle();
+  const peer=live.getLogoTarget('way/1202');
+  assert(peer);
+  const original=live.getLogoTarget('way/1201');
+  assert(original);
+  assert.equal(live.refreshSavedChanges(),false);
+  for(const name of ['Edited','Edited again',null]){
+   changes=name?[{type:'way',id:'1201',operation:'modify',osmVersion:2,baseTags:{building:'yes',name:'Original'},changes:{name}}]:[];
+   assert.equal(live.refreshSavedChanges(),true);
+   await settle();
+   const target=live.getLogoTarget('way/1201');
+   assert(target);
+   assert.equal(target.renderInput.elements.find(e=>e.id===1201).tags.name,name??'Original');
+   assert.equal(live.getLogoTarget('way/1202').batch,peer.batch);
+   assert.equal(live.getEditingLocator('way',1201).version,1);
+   assert.equal(live.refreshSavedChanges(),false);
+  }
+ }finally{live.dispose();}
+}
+console.log('MVT saved change refresh and unaffected tile preservation PASS');
