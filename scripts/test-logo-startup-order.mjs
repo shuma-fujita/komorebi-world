@@ -27,7 +27,12 @@ const state=getState(map,false,camera,chart,focus,9);
 assert.deepEqual(state,{source:'new',tileId:'0_0',ready:true,frameId:9,camera,chartCamera:chart,focus});
 state.camera.eye[0]=99;state.chartCamera.target[0]=99;state.focus.x=99;
 assert.equal(camera.eye[0],1);assert.equal(chart.target[0],4);assert.equal(focus.x,1);
-assert(view.includes('if(world){lastRenderPose=pose;lastChartCamera=camera;lastFocus=focus;}'));
+const captureLine=view.split('\n').find(line=>line.includes('lastRenderPose=pose;lastChartCamera=camera;lastFocus=focus;'));
+assert(captureLine);
+const capture=new Function('world','mvt','pose','camera','focus','let lastRenderPose=null,lastChartCamera=null,lastFocus=null;'+captureLine+';return [lastRenderPose,lastChartCamera,lastFocus];');
+assert.deepEqual(capture(map,null,camera,chart,focus),[camera,chart,focus]);
+assert.deepEqual(capture(null,{},camera,chart,focus),[camera,chart,focus]);
+assert.deepEqual(capture(null,null,camera,chart,focus),[null,null,null]);
 console.log('World map view state checks PASS');
 
 const publicApi=view.slice(view.lastIndexOf(' return {load,render,environment,'));
@@ -47,7 +52,13 @@ assert.deepEqual([updates,invalidates,publishes],[1,1,1]);
 console.log('World local building update view contract PASS');
 
 assert(view.includes('world.labels.push(...(step.batch.labels||[]))'));
-assert(view.includes('selectMapBuilding(world,lastRenderPose,x,y,width,height)'));
+const pickStart=view.indexOf(' function pickBuildingAt('),pickEnd=view.indexOf('\n }',pickStart)+3;
+const makePick=new Function('disposed','world','mvt','lastRenderPose','selectMapBuilding',view.slice(pickStart,pickEnd)+'\nreturn pickBuildingAt;');
+const pickStub=(target,pose,...args)=>({target,pose,args});
+const mvtState={features:[{osmId:1}],pending:false};
+assert.deepEqual(makePick(false,null,{state:mvtState},camera,pickStub)(1,2,3,4),{target:{mapFeatures:mvtState.features,labels:[],ready:true},pose:camera,args:[1,2,3,4]});
+assert.equal(makePick(false,map,null,camera,pickStub)(1,2,3,4).target,map);
+assert.equal(makePick(false,null,{state:null},camera,pickStub)(1,2,3,4),null);
 const {registerHooks}=await import('node:module');
 const {pathToFileURL}=await import('node:url');
 const {join}=await import('node:path');
