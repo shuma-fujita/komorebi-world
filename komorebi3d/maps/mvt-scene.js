@@ -2,7 +2,7 @@ import {preferredBuildingOwners,ownedBuildingIds,sceneTileKey} from './mvt-scene
 import {prepareMvtBuildInput} from './mvt-build-input.js';
 import {createMvtRenderFrame} from './mvt-render-frame.js';
 import {createMapBuildSteps} from './map-builder.js';
-import {shouldReprioritize} from './map-priority.js';
+import {shouldReprioritize,priorityDistanceSq,comparePriority} from './map-priority.js';
 
 // Merge feature frontiers, not entire tile builds. Each suspended generator
 // retains its preparation, completed meshes and unprocessed feature queue.
@@ -10,13 +10,13 @@ import {shouldReprioritize} from './map-priority.js';
 export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=()=>{},yieldFrame=()=>new Promise(r=>requestAnimationFrame(r)),buildSteps=createMapBuildSteps,diagnostics=false,onTrace=null}){
  const chart=createMvtRenderFrame(origin);
  const trace=onTrace?event=>onTrace({at:performance.now(),...event}):null;
- const selected=new Map();
+ const selected=new WeakMap();
  const jobs=new Map();
  let desired=[],complete=false,running=false,closed=false,serial=0,revision=0,failed=false;
  let focus={lat:origin.latitude,lon:origin.longitude};
  const external=buildSteps===createMapBuildSteps;
  let queue=[],cursor=0,queueDirty=true,queueFocus=null;
- const metrics={processed:0,steps:0,prioritySteps:0,priorityMs:0,prepareMs:0,featureMs:0,batchMs:0,maxStepMs:0,reconcileStarts:0,reconcileCancels:0,capSkips:0,lastProgress:performance.now(),error:null};
+ const metrics={processed:0,steps:0,prioritySteps:0,priorityMs:0,prepareMs:0,featureMs:0,batchMs:0,maxStepMs:0,reconcileStarts:0,reconcileCancels:0,capSkips:0,unlocated:0,lastProgress:performance.now(),error:null};
  let phase='idle';
  const key=sceneTileKey;
  const chartPoint=p=>chart.geodeticPoint(p);
@@ -37,7 +37,18 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   if(diagnostics){const ms=performance.now()-started;metrics.steps++;metrics.maxStepMs=Math.max(metrics.maxStepMs,ms);const type=r.value?.type;if(type==='priority'||previous==='priority'||control?.reprioritize){metrics.prioritySteps++;metrics.priorityMs+=ms;}else if(type==='preparation'||!previous)metrics.prepareMs+=ms;else if(type==='feature')metrics.featureMs+=ms;}
   if(r.done){j.done=true;j.event=null;j.count=r.value.counts.buildings;j.features=(r.value.mapFeatures||[]).map(f=>convertFeature(j,f));return}
   const e=j.event=r.value;
-  if(e.type==='external'&&e.entries&&!j.entries){j.entries=e.entries.map(e=>{const p=j.transform.point([e.x,0,e.z]);return {job:j,index:e.index,x:p[0],z:p[2]}});j.consumed=new Set();queueDirty=true;}
+  if(e.type==='external'&&e.entries&&!j.entries){
+   j.entries=e.entries.map(e=>{
+    if(!Number.isFinite(e.x)||!Number.isFinite(e.z)){
+     if(diagnostics)metrics.unlocated++;
+     if(trace){const item=j.source[e.index];trace({event:'unlocated',tile:key(j.tile),index:e.index,key:item.type+'/'+item.id,tags:item.tags});}
+     // Preserve the common priority policy: unknown location sorts last.
+     // Never feed an invalid coordinate into a physical frame transform.
+     return {job:j,index:e.index,x:NaN,z:NaN};
+    }
+    const p=j.transform.point([e.x,0,e.z]);return {job:j,index:e.index,x:p[0],z:p[2]};
+   });j.consumed=new Set();queueDirty=true;
+  }
   if(e.type==='feature'&&trace){const item=selected.get(j);if(item)trace({event:'generated',...item,processed:e.processed,buildings:e.counts?.buildings,roads:e.counts?.roads,rails:e.counts?.rails});}
   if(e.type==='feature'){j.count=e.counts?.buildings??j.count;j.processed=e.processed??j.processed+1;j.total=e.total??j.total;if(diagnostics){metrics.processed++;metrics.lastProgress=performance.now();}}
   if(e.type==='batch'){
@@ -51,6 +62,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   }
  }
  function candidateDistance(j,point){
+  if(!Number.isFinite(j.event.x)||!Number.isFinite(j.event.z))return Infinity;
   const p=j.transform.point([j.event.x,0,j.event.z]);
   const d=(p[0]-point[0])**2+(p[2]-point[1])**2;
   return Number.isFinite(d)?d:Infinity;
@@ -122,8 +134,8 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
       if(queueDirty||!queueFocus||shouldReprioritize(...queueFocus,...point)){
        phase='priority';const started=performance.now();
        queue=pending.flatMap(j=>(j.entries||[]).filter(e=>!j.consumed.has(e.index)));
-       for(const e of queue)e.distance=(e.x-point[0])**2+(e.z-point[1])**2;
-       queue.sort((a,b)=>(a.distance-b.distance)||a.index-b.index);
+       for(const e of queue)e.distanceSq=priorityDistanceSq(e.x,e.z,...point);
+       queue.sort(comparePriority);
        cursor=0;queueDirty=false;queueFocus=point;
        if(diagnostics){metrics.prioritySteps++;metrics.priorityMs+=performance.now()-started;}
       }
@@ -132,7 +144,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
        if(j.done||j.consumed.has(e.index)||!wanted.has(key(j.tile)))continue;
        if(j.event?.type!=='external'){queueDirty=true;break}
        phase='generate';j.consumed.add(e.index);
-       if(trace){const element=j.source[e.index],item={tile:key(j.tile),index:e.index,key:element.type+'/'+element.id,kind:element.tags?.building?'building':element.tags?.highway?'road':element.tags?.railway?'rail':'other',x:e.x,z:e.z,focusX:point[0],focusZ:point[1],distance:Math.hypot(e.x-point[0],e.z-point[1]),queueDistance:Math.sqrt(e.distance)};selected.set(j,item);trace({event:'selected',...item});}
+       if(trace){const element=j.source[e.index],item={tile:key(j.tile),index:e.index,key:element.type+'/'+element.id,kind:element.tags?.building?'building':element.tags?.highway?'road':element.tags?.railway?'rail':'other',x:e.x,z:e.z,focusX:point[0],focusZ:point[1],distance:Math.sqrt(priorityDistanceSq(e.x,e.z,...point)),queueDistance:Math.sqrt(e.distanceSq)};selected.set(j,item);trace({event:'selected',...item});}
        advance(j,{index:e.index});touched.add(j);
        if(j.event?.type==='feature')advance(j,{flush:false});
        if(j.event?.type!=='external'&&!j.done)break;

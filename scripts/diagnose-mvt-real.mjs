@@ -20,9 +20,9 @@ const origin={latitude:35.78444,longitude:139.90061},chart=createMapCoordinateFr
 const percentile=(a,p)=>a.length?Math.round(a.slice().sort((a,b)=>a-b)[Math.min(a.length-1,Math.floor(a.length*p))]):null;
 for(const mode of ['static','moving','staged']){
  let scene,finished=false,error,frames=0,switched=false;const events=[],start=performance.now();
- const selected=[],generated=[],published=[],batches=[];
+ const selected=[],generated=[],published=[],batches=[],unlocated=[];
  scene=createMvtScene({origin,diagnostics:true,createGeometry:m=>m,releaseGeometry:()=>{},onTrace:e=>{
-  if(e.event==='selected')selected.push(e);else if(e.event==='generated')generated.push(e);else if(e.event==='batch'){batches.push(e);published.push(...e.features)}else if(e.event==='publish')events.push(e);
+  if(e.event==='unlocated')unlocated.push(e);else if(e.event==='selected')selected.push(e);else if(e.event==='generated')generated.push(e);else if(e.event==='batch'){batches.push(e);published.push(...e.features)}else if(e.event==='publish')events.push(e);
  },onChange:s=>{if(s.status==='error')error=s.error;if(!s.pending)finished=true},yieldFrame:()=>new Promise(r=>setImmediate(()=>{
   frames++;
   if(mode==='moving'&&!switched&&selected.length>=500){switched=true;scene.setFocus(chart.osmAt(217,97));}
@@ -33,7 +33,7 @@ for(const mode of ['static','moving','staged']){
  scene.update(mode==='staged'?[tiles[4]]:tiles,{complete:mode!=='staged'});
  while(!finished&&!error&&selected.length<1500&&performance.now()-start<90000)await new Promise(r=>setImmediate(r));
  const diag=scene.getDiagnostics();
- const summary={mode,frames,elapsedMs:Math.round(performance.now()-start),error,selected:selected.length,generated:generated.length,published:published.length,buildings:published.filter(x=>x.type==='building').length,firstSelected:selected.slice(0,12),firstPublished:published.slice(0,12),windows:[0,100,500,1000].map(i=>{const a=selected.slice(i,i+100);return {i,count:a.length,p50:percentile(a.map(e=>e.distance),.5),p95:percentile(a.map(e=>e.distance),.95),max:percentile(a.map(e=>e.distance),1),tiles:[...new Set(a.map(e=>e.tile))]}}),first500PublishedRadius:percentile(published.slice(0,500).map(e=>e.distance),1),nonfinite:selected.filter(e=>!Number.isFinite(e.distance)).length,phase:diag.phase,failed:diag.failed};
+ const summary={mode,frames,elapsedMs:Math.round(performance.now()-start),error,stack:diag.error,unlocatedCount:unlocated.length,unlocated:unlocated.slice(0,20),selected:selected.length,generated:generated.length,published:published.length,buildings:published.filter(x=>x.type==='building').length,firstSelected:selected.slice(0,12),firstPublished:published.slice(0,12),windows:[0,100,500,1000].map(i=>{const a=selected.slice(i,i+100);return {i,count:a.length,p50:percentile(a.map(e=>e.distance),.5),p95:percentile(a.map(e=>e.distance),.95),max:percentile(a.map(e=>e.distance),1),tiles:[...new Set(a.map(e=>e.tile))]}}),first500PublishedRadius:percentile(published.slice(0,500).map(e=>e.distance),1),nonfinite:selected.filter(e=>!Number.isFinite(e.distance)).length,phase:diag.phase,failed:diag.failed};
  console.log(JSON.stringify(summary));scene.dispose();
  if(error||diag.failed||selected.length<1000)throw Error('Diagnostic failed '+mode+' '+error);
 }

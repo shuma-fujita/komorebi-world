@@ -125,3 +125,27 @@ console.log('MVT budgeted checkpoint scheduling PASS');
  live.dispose();
 }
 console.log('MVT real shared builder global queue PASS');
+
+{
+// A relation polygon unsupported by terrainKind has valid source geometry
+// but no priority center under the existing shared builder policy.
+ const props=(id,tags)=>({...tags,osm_type:'way',osm_id:String(id),osm_version:1});
+ const ring=new Int32Array([8100,8100,8200,8100,8200,8200,8100,8200,8100,8100]);
+ const building={type:3,osmType:'way',osmId:'901',properties:props(901,{building:'yes'}),coordinates:ring,offsets:new Uint32Array([0,5])};
+ const unsupported={...building,osmType:'relation',osmId:'902',properties:{osm_type:'relation',osm_id:'902',osm_version:1,landuse:'residential'}};
+ const tile={...a,layers:{buildings:[building],surfaces:[unsupported]}};
+ const selected=[],unknown=[];let finished=false,error;
+ const live=createMvtScene({origin:{latitude:p.lat,longitude:p.lon},createGeometry:m=>m,releaseGeometry:()=>{},diagnostics:true,onTrace:e=>{if(e.event==='selected')selected.push(e);if(e.event==='unlocated')unknown.push(e);},yieldFrame:()=>new Promise(r=>setImmediate(r)),onChange:s=>{if(s.status==='error')error=s.error;if(s.pending===false)finished=true;}});
+ live.update([tile]);
+ for(let i=0;i<1000&&!finished&&!error;i++)await new Promise(r=>setImmediate(r));
+ assert.equal(error,undefined);
+ assert.equal(finished,true);
+ assert.deepEqual(selected.map(e=>e.key),['way/901','relation/902']);
+ assert.equal(selected[1].distance,Infinity);
+ assert.equal(unknown.length,1);
+ assert.equal(unknown[0].key,'relation/902');
+ assert.equal(live.getDiagnostics().unlocated,1);
+ assert.equal(live.getState().buildingKeys.length,1);
+ live.dispose();
+}
+console.log('MVT unknown priority position does not abort valid geometry PASS');
