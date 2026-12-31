@@ -1,0 +1,5 @@
+# XYZ MVT browser loader
+
+Independent of legacy map-loader and physical coordinates. Call openMvtSnapshot({publicationSha}) from mvt-loader.js, then loadTile(x,y). The SHA is the MVT publication commit, not the code version. Raw MVT is default; Brotli requires an explicitly supplied decompressor. SHA-256 is verified in a secure browser context. Geometry is stored in Int32Array with Uint32Array part offsets, preserving tile-space coordinates and OSM identity strings. xyz-mvt-grid.js converts addresses/vertices to WGS84 and lists neighboring addresses; world physical transforms are a separate concern.
+
+Empty and unlisted tiles are distinct, and neither triggers a tile fetch. HTTP, checksum or decoding errors reject rather than masquerade as empty tiles. Callers own cancellation, caching, streaming, rendering and deduplication (whole building footprints only). No editing data or localStorage changes. Default decoder uses pinned CDN modules; synthetic tests inject a decoder. Actual browser/CDN and real-tile decoding remain to be verified. No consumer migration or old JSON removal yet.
