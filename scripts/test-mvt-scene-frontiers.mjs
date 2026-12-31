@@ -426,10 +426,22 @@ console.log('MVT local building edit classification PASS');
   live.update([tile]);await settle();
   const original=live.getLogoTarget('way/1501');
   assert(original);
+  const meshHeight=target=>{
+   const {batch,slice}=target;
+   assert(slice);
+   const positions=batch.geometry[slice.meshIndex].positions;
+   let min=Infinity,max=-Infinity;
+   for(let i=slice.start+1;i<slice.end;i+=3){min=Math.min(min,positions[i]);max=Math.max(max,positions[i]);}
+   assert(Number.isFinite(min)&&Number.isFinite(max));
+   return max-min;
+  };
+  const originalHeight=meshHeight(original);
   changes=[{type:'way',id:'1501',operation:'modify',osmVersion:2,baseTags:{building:'yes',height:'10'},changes:{height:'30'}}];
   assert.equal(live.refreshSavedChanges(),true);await settle();
   const edited=live.getLogoTarget('way/1501');
   assert.equal(edited.renderInput.elements.find(e=>e.id===1501).tags.height,'30');
+  const editedHeight=meshHeight(edited);
+  assert(editedHeight>originalHeight+15,'edited height must reach actual mesh geometry');
   live.setFocus(far);await settle();
   assert.equal(live.getLogoTarget('way/1501'),null);
   live.setFocus(near);await settle();
@@ -437,6 +449,7 @@ console.log('MVT local building edit classification PASS');
   assert(returned);
   assert.notEqual(returned.batch,edited.batch);
   assert.equal(returned.renderInput.elements.find(e=>e.id===1501).tags.height,'30');
+  assert(Math.abs(meshHeight(returned)-editedHeight)<0.01,'re-entry must preserve edited mesh height');
   assert.equal(live.getEditingLocator('way',1501).version,1);
   assert.equal(building.properties.height,'10');
  }finally{live.dispose();}
