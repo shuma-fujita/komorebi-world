@@ -57,3 +57,34 @@ for(const [data,options,pattern] of [
  await assert.rejects(snapshot.loadEditingTile(x,y),pattern);
 }
 console.log('Exact editing source integrity and lazy loading checks passed');
+
+const {deflateSync}=await import('node:zlib');
+const dependencies=Object.fromEntries(original.nodes.map((id,i)=>['node/'+id,{type:'node',id,version:1,visible:true,tags:{},...original.geometry[i]}]));
+const tenant={type:'node',id:99,version:2,visible:true,tags:{shop:'yes',name:'Fixture'},...original.geometry[0]};
+const bundle={building:original,tenants:[tenant],dependencies};
+const block=deflateSync(JSON.stringify(bundle));
+// A second deliberately invalid block proves that only the requested block is decoded.
+const other=Buffer.from('not a compressed block');
+const idx=Buffer.from(JSON.stringify({'way/123':[0,block.length],'way/456':[block.length,other.length]}));
+const header=Buffer.alloc(49);header.write('KED1');header[4]=15;header.writeUInt32BE(x,5);header.writeUInt32BE(y,9);Buffer.from(manifest.pbf_sha256,'hex').copy(header,13);header.writeUInt32BE(idx.length,45);
+const binary=Buffer.concat([header,idx,block,other]);
+const binaryManifest={...manifest,editing_binary_format:'KED1',editing_binary_template:'editing-binary/15/{x}/{y}.bin',tiles:[{...manifest.tiles[0],editing_binary:{bytes:binary.length,sha256:hashBytes(binary),buildings:2}}]};
+const binaryRequests=[];
+const binarySnapshot=await openMvtSnapshot({publicationSha:'b'.repeat(40),decoder,digestImpl:async b=>hashBytes(b),fetchImpl:async url=>{
+ binaryRequests.push(url);
+ return url.endsWith('manifest.json')?{ok:true,json:async()=>binaryManifest}:{ok:true,arrayBuffer:async()=>url.includes('/editing-binary/')?Uint8Array.from(binary).buffer:payload.buffer};
+}});
+await binarySnapshot.loadTile(x,y);
+assert.equal(binaryRequests.length,2);
+const loaded=await binarySnapshot.loadEditingBuilding(x,y,{key:'way/123',version:7});
+assert.equal(binaryRequests.length,3);
+assert.ok(binaryRequests.at(-1).endsWith('/editing-binary/15/'+x+'/'+y+'.bin'));
+assert.deepEqual(loaded.building,original);
+assert.deepEqual(loaded.tenants,[tenant]);
+assert.deepEqual(loaded.elements,[original,tenant,...Object.values(dependencies)]);
+await assert.rejects(binarySnapshot.loadEditingBuilding(x,y,{key:'way/123',version:8}),/version/);
+await assert.rejects(binarySnapshot.loadEditingBuilding(x,y,{key:'way/999',version:7}),/unavailable/);
+const before=binaryRequests.length;
+assert.equal((await binarySnapshot.loadEditingBuilding(x+1,y,{key:'way/123',version:7})).status,'empty');
+assert.equal(binaryRequests.length,before);
+console.log('Binary editing single-tile lazy lookup and exact originals PASS');
