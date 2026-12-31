@@ -3,7 +3,7 @@ import {enqueueRemoteLogoCandidate,advanceRemoteLogoCandidates,partitionRemoteLo
 import {loadLogoRegistryCatalog,subscribeLogoRegistryEntries,registryImageError} from './logo-registry-source.js?v=emission-settings-20261208';
 import {loadWikidataLogo} from './wikidata-logo.js?v=commons-edge-v1-20261128';
 import {priorityDistanceSq,comparePriority,shouldReprioritize} from './map-priority.js';
-import {createLateLogoCandidateIndex} from './map-builder.js?v=production-share-3';
+import {createRegistryCandidateCache} from './map-builder.js?v=production-share-3';
 import {prepareFacadeImageMetadata} from './map-facade-textures.js?v=startup-direct-20261207';
 // One lifecycle for Builder and Play. GPU resources remain owned by each view.
 export function createMapLogoController({getWorld,getFacades,getFocus,createMeshGeometry,status=()=>{},onSwap=()=>{},replaceBuilding=null}){
@@ -22,7 +22,7 @@ function refreshLogos(){
  if(registryDirty){
   registryDirty=false;
   if(world.getLateLogoCandidates){for(const candidate of world.getLateLogoCandidates())enqueue(candidate,true);}
-  else{world.registryLogoIndex=createLateLogoCandidateIndex(world.sourceMap,1000);
+  else{world.registryLogoIndex??=createRegistryCandidateCache(world.sourceMap,1000);
    for(const candidate of world.registryLogoIndex?.candidates(world.mapFeatures)||[])enqueue(candidate,true);}
  }
  const priority=world.genericLogoPriority;
@@ -59,11 +59,12 @@ function refreshLogos(){
  function publishBatch(batch){
   const world=getWorld();if(disposed||!world)return;
   for(const candidate of batch.genericLogoCandidates||[])enqueue(candidate);
+  if(!world.getLateLogoCandidates&&world.sourceMap)world.registryLogoIndex??=createRegistryCandidateCache(world.sourceMap,1000);
   for(const candidate of world.registryLogoIndex?.candidates(batch.mapFeatures)||[])enqueue(candidate,true);
  }
  function preload(id){
   const facades=getFacades();if(!facades||disposed||failed(id)||facades.genericFailure(id))return false;
   requestWiki(id);return facades.preloadGeneric(id);
  }
- return {start,publishBatch,refresh:refreshLogos,invalidate(){registryDirty=true;},preload,dispose(){disposed=true;unsubscribe();}};
+ return {start,publishBatch,refresh:refreshLogos,invalidate(){registryDirty=true;const world=getWorld();if(world)world.registryLogoIndex=null;},preload,dispose(){disposed=true;unsubscribe();}};
 }

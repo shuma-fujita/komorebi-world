@@ -4,18 +4,8 @@ import {createMvtRenderFrame} from './mvt-render-frame.js';
 import {createMapBuildSteps} from './map-builder.js';
 import {releasePublishedMeshData} from './map-geometry-share.js';
 import {batchLogoGeometry,batchLogoFaces,applyMvtRemoteLogoPatch} from './mvt-remote-logo.js';
-import {createLateLogoCandidateIndex} from './map-builder.js';
-import {getLogoRegistryCatalog} from './logo-registry-source.js?v=emission-settings-20261208';
-
-// Metadata may arrive after shared-builder preparation but before publication.
-function lateIndex(job){
- const size=getLogoRegistryCatalog()?.records.size??0;
- if(job.logoIndexSize!==size){
-  job.logoIndexSize=size;
-  job.logoIndex=size?createLateLogoCandidateIndex(job.renderInput):null;
- }
- return job.logoIndex;
-}
+import {createRegistryCandidateCache} from './map-builder.js';
+function lateIndex(job){return job.logoIndex??=createRegistryCandidateCache(job.renderInput);}
 import {shouldReprioritize,priorityDistanceSq,comparePriority,transformHorizontalBounds,boundsDistanceSq,residencyGroup} from './map-priority.js';
 
 // Merge feature frontiers, not entire tile builds. Each suspended generator
