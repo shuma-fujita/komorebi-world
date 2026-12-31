@@ -2,8 +2,8 @@ import {createPhysicalRenderController} from './physical-render-controller.js';
 import {skyOccluderFor} from './sky-occluder.js';
 import {beginPerformanceFrame,markPerformance,renderMeasured,finishPerformanceFrame} from './performance-diagnostics.js';
 import {createMapLogoController} from './maps/map-logo-controller.js';
-import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@017111601ca5a63ab19f97de1f2d9236aa9612ed/engine/graphics/renderer/RendererFactory.js';
-import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@017111601ca5a63ab19f97de1f2d9236aa9612ed/engine/graphics/renderer/MeshRenderSnapshot.js';
+import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@86ed7f7b426707e0e1cc41eaa9196664bfbfbc2c/engine/graphics/renderer/RendererFactory.js';
+import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@86ed7f7b426707e0e1cc41eaa9196664bfbfbc2c/engine/graphics/renderer/MeshRenderSnapshot.js';
 import {prepareLogoVisibility} from './maps/logo-registry-source.js?v=emission-settings-20261208';
 import {loadMap} from './maps/map-loader.js';
 import {getOsmSourceElement} from './maps/osm-source-snapshot.js?v=osm-review-20261225';
@@ -222,10 +222,11 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   if(forest){resize();const scene=forest.map(o=>({...o,...forestVisibility(o.name)}));const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...scene,...objects]});if(sample){sample.totalMeshes=scene.length;sample.visibleMeshes=scene.length;sample.excludedMeshes=0;markPerformance(sample,'snapshotMs');}drawFrame(snapshot,[],sample);completed=true;return true;}
   if(mvt){
    const visible=visibleGeometry(pose,canvas.clientWidth/Math.max(1,canvas.clientHeight));
-   const meshes=(mvt.state?.geometry??[]).filter(visible).map(g=>({id:g.id,geometry:g,position:[0,0,0]}));
+   const horizontalClip={center:[focus.x,focus.z],radius:mvtRadiusM};
+   const meshes=(mvt.state?.geometry??[]).filter(visible).map(g=>({id:g.id,geometry:g,position:[0,0,0],horizontalClip}));
    resize();const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...objects.map(item=>mapObjectRenderPose(coordinates,item))]});
    const drawStart=mvtDiagnostics?performance.now():0;
-   drawFrame(snapshot,facades.prepare(mvt.state?.faces??[]),sample);facades.releaseRetired();
+   drawFrame(snapshot,facades.prepare(mvt.state?.faces??[]).map(item=>({...item,horizontalClip})),sample);facades.releaseRetired();
    if(mvtDiagnostics){mvt.draw.frames++;mvt.draw.visible=meshes.length;mvt.draw.total=mvt.state?.geometry.length??0;mvt.draw.ms+=performance.now()-drawStart;mvt.draw.lastAt=performance.now();}
    if(!mvt.firstDraw&&mvt.state?.geometry.length&&meshes.length){mvt.firstDraw=true;status('MVT初期地図描画 '+Math.round(performance.now())+' ms（ページ開始） / '+Math.round(performance.now()-mvt.started)+' ms（取得開始後）');mvt.tiles.expand();}
    completed=true;return true;
