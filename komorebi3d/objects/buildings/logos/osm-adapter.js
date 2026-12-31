@@ -73,6 +73,9 @@ export function contiguousLogoGroups(spans){
 const buildingName=value=>String(value??'').normalize('NFKC').trim().toLowerCase();
 export function isBuildingLogoOwner(store,ownerKey,tags=null){
  if(!store?.brand)return false;
+ // An explicit building visibility override also blocks inferred ownership.
+ const [type,id]=String(ownerKey??'').split('/');
+ if(isMappedLogoHidden(tags,{type,id}))return false;
  if(store.key===ownerKey)return true;
  if(store.sameBuilding!==false||!store.facility||!tags)return false;
  const name=buildingName(store.name);
