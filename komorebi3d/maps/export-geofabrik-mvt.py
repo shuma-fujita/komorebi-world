@@ -212,6 +212,42 @@ def materialize_building_editing_group(key, children, records):
             "dependencies": {identity: required[identity] for identity in sorted(required)
                              if identity not in roots}}
 
+def read_building_editing_records(pbf, identities):
+    """Read exact originals and their transitive dependencies from local PBF.
+
+    PBF order is nodes, ways, relations, so dependencies discovered late
+    require another pass. Only requested identities are retained.
+    """
+    wanted = set(identities)
+    records = {}
+    class Reader(osmium.SimpleHandler):
+        def save(self, kind, obj, extra):
+            key = f"{kind}/{obj.id}"
+            if key not in wanted or key in records:
+                return
+            record = dict(type=kind,id=obj.id,version=obj.version,
+                          visible=bool(obj.visible),tags=dict(obj.tags),**extra())
+            records[key] = record
+            if kind == "way":
+                wanted.update(f"node/{ref}" for ref in record["nodes"])
+            elif kind == "relation":
+                wanted.update(f"{m['type']}/{m['ref']}" for m in record["members"])
+        def node(self,n):
+            self.save("node",n,lambda:dict(lat=n.location.lat,lon=n.location.lon))
+        def way(self,w):
+            self.save("way",w,lambda:dict(nodes=[n.ref for n in w.nodes],
+                geometry=[dict(lat=n.lat,lon=n.lon) for n in w.nodes]))
+        def relation(self,r):
+            self.save("relation",r,lambda:dict(members=[
+                dict(type={"n":"node","w":"way","r":"relation"}[m.type],ref=m.ref,role=m.role)
+                for m in r.members]))
+    while wanted.difference(records):
+        previous = len(records)
+        Reader().apply_file(str(pbf),locations=True)
+        if len(records) == previous:
+            raise ValueError(f"Missing exact OSM originals: {sorted(wanted.difference(records))[:10]}")
+    return records
+
 def write_editing_sources(pbf, out, db, tiles, digest):
     """Exact OSM records selected by MVT identity, never decoded geometry."""
     db.execute("CREATE TABLE editing_keys(x INTEGER,y INTEGER,kind TEXT,id INTEGER,PRIMARY KEY(x,y,kind,id))")
@@ -363,6 +399,13 @@ def self_test():
         writer.add_way(osmium.osm.mutable.Way(id=123,version=7,visible=True,
                        nodes=[1,2,3,4,1],tags={"building":"yes","name":"Exact original"}))
         writer.close()
+        originals = read_building_editing_records(pbf, ["way/123"])
+        bundle = materialize_building_editing_group("way/123", [], originals)
+        assert bundle["building"]["version"] == 7
+        assert set(bundle["dependencies"]) == {f"node/{i}" for i in range(1,5)}
+        for i,(lon,lat) in enumerate(coords,1):
+            node = bundle["dependencies"][f"node/{i}"]
+            assert node["lat"] == lat and node["lon"] == lon and node["version"] == 1
         out=root/"export"
         export(pbf,out,selection("partial",35.78444,139.90061,1))
         manifest=json.loads((out/"manifest.json").read_text())
