@@ -145,6 +145,37 @@ class Store:
                           "features":sum(len(v["features"]) for v in decoded.values())})
         return tiles
 
+def write_editing_sources(pbf, out, db, tiles, digest):
+    """Exact OSM records selected by MVT identity, never decoded geometry."""
+    db.execute("CREATE TABLE editing_keys(x INTEGER,y INTEGER,kind TEXT,id INTEGER,PRIMARY KEY(x,y,kind,id))")
+    db.execute("INSERT OR IGNORE INTO editing_keys SELECT x,y,json_extract(props,'$.osm_type'),CAST(json_extract(props,'$.osm_id') AS INTEGER) FROM features")
+    db.execute("CREATE INDEX editing_identity ON editing_keys(kind,id)")
+    db.execute("CREATE TABLE editing_records(kind TEXT,id INTEGER,record TEXT,PRIMARY KEY(kind,id))")
+    class Originals(osmium.SimpleHandler):
+        def save(self, kind, obj, extra):
+            if not db.execute("SELECT 1 FROM editing_keys WHERE kind=? AND id=? LIMIT 1",(kind,obj.id)).fetchone():
+                return
+            record = dict(type=kind,id=obj.id,version=obj.version,visible=bool(obj.visible),tags=dict(obj.tags),**extra())
+            db.execute("INSERT INTO editing_records VALUES(?,?,?)",(kind,obj.id,json.dumps(record,ensure_ascii=False,separators=(",",":"))))
+        def node(self,n):
+            self.save("node",n,lambda:dict(lat=n.location.lat,lon=n.location.lon))
+        def way(self,w):
+            self.save("way",w,lambda:dict(nodes=[n.ref for n in w.nodes],geometry=[dict(lat=n.lat,lon=n.lon) for n in w.nodes]))
+        def relation(self,r):
+            self.save("relation",r,lambda:dict(members=[dict(type={"n":"node","w":"way","r":"relation"}[m.type],ref=m.ref,role=m.role) for m in r.members]))
+    Originals().apply_file(str(pbf),locations=True)
+    missing = db.execute("SELECT COUNT(*) FROM editing_keys k LEFT JOIN editing_records r USING(kind,id) WHERE r.id IS NULL").fetchone()[0]
+    if missing:
+        raise ValueError(f"Missing exact OSM originals: {missing}")
+    for tile in tiles:
+        x,y=tile["x"],tile["y"]
+        records=[json.loads(row[0]) for row in db.execute("SELECT r.record FROM editing_keys k JOIN editing_records r USING(kind,id) WHERE k.x=? AND k.y=? ORDER BY k.kind,k.id",(x,y))]
+        payload=(json.dumps(dict(schemaVersion=1,source="OpenStreetMap contributors",pbf_sha256=digest,z=Z,x=x,y=y,elements=records),ensure_ascii=False,separators=(",",":"))+"\n").encode("utf-8")
+        path=out/"editing"/str(Z)/str(x)/f"{y}.json"
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_bytes(payload)
+        tile["editing"]={"bytes":len(payload),"sha256":hashlib.sha256(payload).hexdigest(),"elements":len(records)}
+
 def export(pbf,out,region):
     if out.exists():
         raise FileExistsError(out)
@@ -191,6 +222,7 @@ def export(pbf,out,region):
             for y in range(region[1],region[3]+1) if (x,y) not in present]
         with pbf.open("rb") as stream:
             digest = hashlib.file_digest(stream,"sha256").hexdigest()
+        write_editing_sources(pbf,out,db,tiles,digest)
         report = {"format":"MVT 2.1","zoom":Z,"extent":EXTENT,"scheme":"xyz",
                   "source":"OpenStreetMap contributors","license":"ODbL-1.0",
                   "pbf":pbf.name,"pbf_sha256":digest,"region":region,"tiles":tiles,
