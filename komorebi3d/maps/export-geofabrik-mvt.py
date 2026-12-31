@@ -325,10 +325,16 @@ def shared_editing_groups(pbf, db, *, include_metadata=False):
     # Reduce over coordinates without allocating another region-wide list.
     half_size = max(1, max((abs(v) for e,p in zip(elements,positions)
         for point in ([p] if e["type"]=="node" else p) for v in point), default=0))+1
-    result = subprocess.run(["node","--experimental-default-type=module",
-        str(Path(__file__).with_name("building-editing-ownership.mjs"))],
-        input=json.dumps(dict(elements=elements,positions=positions,halfSize=half_size,includeMetadata=include_metadata)),
-        text=True,capture_output=True,check=True)
+    # Stream JSON to a temporary file rather than retaining a full serialized
+    # string and a second encoded copy while the Node matcher runs.
+    with tempfile.TemporaryFile(mode="w+",encoding="utf-8") as ownership_input:
+        json.dump(dict(elements=elements,positions=positions,halfSize=half_size,
+                       includeMetadata=include_metadata),ownership_input,separators=(",",":"))
+        ownership_input.seek(0)
+        del elements, positions
+        result = subprocess.run(["node","--experimental-default-type=module",
+            str(Path(__file__).with_name("building-editing-ownership.mjs"))],
+            stdin=ownership_input,text=True,capture_output=True,check=True)
     groups = json.loads(result.stdout)
     # The shared directory currently assigns tenants only to building ways.
     # Every rendered building identity still needs its exact original,
