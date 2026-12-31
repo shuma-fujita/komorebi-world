@@ -42,3 +42,17 @@ startup.expand();await flush();
 assert.deepEqual(startupCalls[1],[101,100],'east neighbor is first when focus approaches east edge');
 startup.dispose();
 console.log('MVT startup and intra-tile priority PASS');
+
+{
+ const calls=[],pending=[];
+ const network={availability:()=> 'available',loadTile(x,y,{signal}){calls.push([x,y]);return new Promise(resolve=>pending.push({x,y,signal,resolve}))}};
+ const moving=createMvtTileSession({snapshot:network,maxConcurrent:2});
+ moving.updateTile(100,100,100.05,100.5);await flush();
+ for(let i=0;i<12;i++)moving.updateTile(100,100,i%2?100.95:100.05,100.5);
+ assert.equal(calls.length,2);
+ assert.ok(pending.every(p=>!p.signal.aborted),'useful in-flight requests must survive priority changes');
+ pending[0].resolve({status:'available',x:pending[0].x,y:pending[0].y});await flush();
+ assert.equal(calls.length,3,'queued work must continue after movement');
+ moving.dispose();for(const p of pending)p.resolve({status:'available',x:p.x,y:p.y});await flush();
+}
+console.log('MVT continuous-motion fetch PASS');

@@ -64,9 +64,9 @@ export function createMvtTileSession({snapshot,radius=1,prefetchRadius=2,retainR
    if(!['available','empty','unlisted'].includes(availability))throw new Error('Invalid availability '+key);
    records.set(key,{key,x:p.x,y:p.y,status:availability==='available'?'queued':availability});
   }
-  // Cancel a lower-priority in-flight fetch only when a clearly nearer queued tile needs its slot.
-  const next=[...records.values()].filter(r=>wanted.has(r.key)&&r.status==='queued').sort((a,b)=>rank(a)-rank(b))[0];
-  if(next&&running.size>=maxConcurrent){const worst=[...running].filter(t=>!t.controller.signal.aborted).sort((a,b)=>rank(b.r)-rank(a.r))[0];if(worst&&rank(worst.r)-rank(next)>1)worst.controller.abort();}
+  // A priority change reorders queued work, not already useful transfers.
+  // Only requests outside the wanted set are cancelled. This avoids repeated
+  // abort/restart on a moving focus and guarantees useful transfers finish.
   pump();notify();
  }
  return Object.freeze({

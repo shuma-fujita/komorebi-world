@@ -12,6 +12,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  const jobs=new Map();
  let desired=[],complete=false,running=false,closed=false,serial=0,revision=0,failed=false;
  let focus={lat:origin.latitude,lon:origin.longitude};
+ let refreshCycle=new Set(),refreshInProgress=null;
  const key=sceneTileKey;
  const chartPoint=p=>chart.geodeticPoint(p);
  const local=j=>j.transform.geodeticPoint(focus);
@@ -88,20 +89,25 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
     const pending=[...jobs.values()].filter(j=>wanted.has(key(j.tile))&&!j.done);
     // Preparation is cooperative too: one bounded phase per iteration. The
     // initial near source gets its first batch without waiting for other data.
-    const preparing=pending.find(j=>j.event?.type!=='candidate');
+    const preparing=refreshInProgress&&!refreshInProgress.done&&refreshInProgress.event?.type!=='candidate'&&pending.includes(refreshInProgress)
+     ?refreshInProgress:pending.find(j=>j.event?.type!=='candidate');
     if(preparing){
      const [x,z]=local(preparing);
      advance(preparing,preparing.event?.type==='feature'?{flush:true,playerX:x,playerZ:z}:undefined);
      publish();await yieldFrame();continue;
     }
-    const stale=pending.find(j=>{const [x,z]=local(j);return shouldReprioritize(j.priorityX,j.priorityZ,x,z)});
-    if(stale){refresh(stale);await yieldFrame();continue}
+    // A moving focus must never keep the scheduler in reprioritization.
+    // Each source may reorder once between actual feature work slices.
+    const stale=pending.find(j=>!refreshCycle.has(j)&&(()=>{const [x,z]=local(j);return shouldReprioritize(j.priorityX,j.priorityZ,x,z)})());
+    if(stale){refreshCycle.add(stale);refreshInProgress=stale;refresh(stale);await yieldFrame();continue}
+    refreshInProgress=null;
     if(pending.length){
      const point=chartPoint(focus);
      pending.sort((a,b)=>candidateDistance(a,point)-candidateDistance(b,point));
      // Advance one complete feature at a time across source boundaries.
      // Flush only streams that actually processed work, at the frame budget.
      const touched=new Set();let clock=performance.now();
+     refreshCycle.clear();
      while(pending.length&&!closed){
       pending.sort((a,b)=>candidateDistance(a,point)-candidateDistance(b,point));
       const j=pending[0];advance(j);touched.add(j);
@@ -127,7 +133,11 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   update(tiles,{complete:ready=true}={}){
    if(closed)return;
    if(ready===complete&&tiles.length===desired.length&&tiles.every((t,i)=>t===desired[i]))return;
-   desired=[...tiles];complete=ready;revision++;failed=false;void pump();
+   // A change of priority order is not a change of source membership.
+   // Never invalidate an ownership transfer merely because the player moved.
+   const membershipChanged=tiles.length!==desired.length||tiles.some(t=>!desired.includes(t));
+   if(membershipChanged||ready!==complete)revision++;
+   desired=[...tiles];complete=ready;failed=false;void pump();
   },
   setFocus(p){focus={...p}},
   getState:state,

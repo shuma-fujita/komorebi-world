@@ -33,3 +33,35 @@ assert.equal(order[1][0],b.x,'neighbor must compete before the first tile comple
 assert.equal(states.some(s=>s.status==='error'),false);
 scene.dispose();
 console.log('MVT cross-source frontier scheduling PASS');
+
+ // Continuous motion while generators are yielding must not starve features.
+{
+ const movingOrder=[],movingStates=[];
+ const q=vertexWgs84(a.x,a.y,8192,8192);
+ let moving,frames=0;
+ function* movingBuilder(map){
+  for(let i=0;i<12;i++){
+   for(;;){
+    const c=yield {type:'candidate',x:i*5,z:0};
+    if(c?.reprioritize){yield {type:'priority',phase:'distance'};yield {type:'priority',phase:'sort'};continue}
+    if(c?.flushOnly){yield {type:'batch',batch:{meshes:[]}};continue}
+    break;
+   }
+   movingOrder.push([map.tile.x,i]);yield {type:'feature',counts:{buildings:i+1}};
+  }
+  return {counts:{buildings:12},mapFeatures:[]};
+ }
+ moving=createMvtScene({origin:{latitude:q.lat,longitude:q.lon},createGeometry:m=>m,releaseGeometry:()=>{},buildSteps:movingBuilder,onChange:s=>movingStates.push(s),yieldFrame:()=>new Promise(r=>setImmediate(()=>{
+  frames++;
+  moving.setFocus({lat:q.lat,lon:q.lon+(frames%2?.003:-.003)});
+  moving.update(frames%2?[a,b]:[b,a]);
+  r();
+ }))});
+ moving.update([a,b]);
+ for(let i=0;i<500&&movingOrder.length<24;i++)await new Promise(r=>setImmediate(r));
+ assert.equal(movingOrder.length,24,'continuous movement must not starve generation');
+ assert.equal(new Set(movingOrder.map(x=>x.join('/'))).size,24,'processed features must not restart');
+ assert.equal(movingStates.some(s=>s.status==='error'),false);
+ moving.dispose();
+}
+console.log('MVT continuous-motion generation PASS');
