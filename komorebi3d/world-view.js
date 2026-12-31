@@ -115,7 +115,7 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
    throw Error('Selected MVT building changed during editing source load');
   const original=result.elements?.find(e=>e.type===type&&String(e.id)===String(id));
   if(!original||original.version!==locator.version)throw Error('OSM editing identity or version mismatch');
-  stream.editingSelection={locator,tenantKeys:binary?result.tenants.map(e=>e.type+'/'+e.id):null,originals:new Map(result.elements.map(element=>[element.type+'/'+element.id,structuredClone(element)]))};
+  stream.editingSelection={locator,tenantKeys:binary?result.tenants.map(e=>e.type+'/'+e.id):null,tenantMetadata:binary?structuredClone(result.tenantMetadata??{}):null,originals:new Map(result.elements.map(element=>[element.type+'/'+element.id,structuredClone(element)]))};
   return {publicationSha:stream.snapshot.publicationSha,tileId:'15/'+address.x+'/'+address.y,osmSource:structuredClone(original)};
  }
  // Synchronous read for editor consumers, only after explicit verified hydration.
@@ -360,7 +360,7 @@ const logos=createMapLogoController({
   const selected=currentEditingSelection();
   if(!selected||selected.locator.type!==feature?.osmType||selected.locator.id!==String(feature?.osmId))throw Error('編集原本を確認できません');
   if(selected.tenantKeys){
-   return selected.tenantKeys.map(key=>assignedBuildingTenant(selected.originals.get(key),mvt.coordinates.xy));
+   return selected.tenantKeys.map(key=>assignedBuildingTenant(selected.originals.get(key),mvt.coordinates.xy,selected.tenantMetadata?.[key]));
   }
   const elements=[...selected.originals.values()];
   const original=selected.originals.get(selected.locator.type+'/'+selected.locator.id);

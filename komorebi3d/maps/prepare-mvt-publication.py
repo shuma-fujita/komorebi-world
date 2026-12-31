@@ -40,6 +40,12 @@ def validate_bundle_records(bundle):
                    for k,limit in (("lat",90),("lon",180)))
     require(isinstance(bundle["tenants"],list) and isinstance(bundle["dependencies"],dict),
             "Invalid bundle structure")
+    if "tenant_metadata" in bundle:
+        metadata=bundle["tenant_metadata"]
+        require(isinstance(metadata,dict) and set(metadata)=={f"{e['type']}/{e['id']}" for e in bundle["tenants"]},
+                "Tenant metadata identity mismatch")
+        require(all(isinstance(v,dict) and set(v)=={"outsideFootprint"} and type(v["outsideFootprint"]) is bool
+                    for v in metadata.values()),"Invalid tenant metadata")
     records=[bundle["building"],*bundle["tenants"],*bundle["dependencies"].values()]
     identities={}
     for e in records:

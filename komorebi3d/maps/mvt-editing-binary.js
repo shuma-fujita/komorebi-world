@@ -38,6 +38,11 @@ export async function decodeEditingBuilding(bytes,{x,y,pbfSha,key,version,buildi
  const bundle=parse(raw);
  require(identity(bundle.building)===key&&bundle.building.version===version,'Editing building identity/version mismatch');
  require(Array.isArray(bundle.tenants)&&bundle.dependencies&&typeof bundle.dependencies==='object'&&!Array.isArray(bundle.dependencies),'Invalid editing bundle');
+ const metadata=bundle.tenant_metadata;
+ if(metadata!==undefined){
+  require(metadata&&typeof metadata==='object'&&!Array.isArray(metadata)&&Object.keys(metadata).length===bundle.tenants.length&&bundle.tenants.every(e=>Object.hasOwn(metadata,identity(e))),'Tenant metadata identity mismatch');
+  require(Object.values(metadata).every(v=>v&&typeof v==='object'&&Object.keys(v).length===1&&typeof v.outsideFootprint==='boolean'),'Invalid tenant metadata');
+ }
  const elements=[bundle.building,...bundle.tenants,...Object.values(bundle.dependencies)];
  const ids=new Set();
  const position=p=>Number.isFinite(p?.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p?.lon)&&Math.abs(p.lon)<=180;
@@ -52,5 +57,5 @@ export async function decodeEditingBuilding(bytes,{x,y,pbfSha,key,version,buildi
   if(e.type==='way')for(const n of e.nodes)require(ids.has('node/'+n),'Missing editing node');
   if(e.type==='relation')for(const m of e.members)require(ids.has(m.type+'/'+m.ref),'Missing editing member');
  }
- return {status:'available',x,y,z:ZOOM,building:bundle.building,tenants:bundle.tenants,elements};
+ return {status:'available',x,y,z:ZOOM,building:bundle.building,tenants:bundle.tenants,tenantMetadata:metadata??{},elements};
 }
