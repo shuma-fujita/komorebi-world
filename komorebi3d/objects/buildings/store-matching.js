@@ -139,15 +139,9 @@ export function matchStoreBuildings(elements,project,halfSize,identifyBrand){
 
 // Tenant layout input is independent of logo availability. Keep the original
  // OSM identity and level, and use the same ownership policy as storefronts.
-export function collectBuildingTenants(elements,project,halfSize){
- const {locate}=footprintContext(elements,project,halfSize);
- const result=new Map(),seen=new Set();
- for(const element of elements){
-  if(!['node','way'].includes(element.type)||(!isFacility(element.tags)&&!element.komorebiDraft))continue;
-  const key=element.type+'/'+element.id;
-  if(seen.has(key))continue;
-  const owner=locate(element);
-  if(!owner)continue;
+// Convert already assigned original records without searching for owners.
+export function assignedBuildingTenant(element,project,{sameBuilding=false,outsideFootprint=false}={}){
+ const key=element.type+'/'+element.id;
   let point=null,polygon=null;
   if(element.type==='node'){
    const p=project(element);
@@ -163,10 +157,23 @@ export function collectBuildingTenants(elements,project,halfSize){
     }
    }
   }
+
+ return {key,type:element.type,id:element.id,level:element.tags?.level,
+  tags:{...element.tags},sameBuilding,version:element.version??null,outsideFootprint:Boolean(outsideFootprint),point,polygon};
+}
+
+export function collectBuildingTenants(elements,project,halfSize){
+ const {locate}=footprintContext(elements,project,halfSize);
+ const result=new Map(),seen=new Set();
+ for(const element of elements){
+  if(!['node','way'].includes(element.type)||(!isFacility(element.tags)&&!element.komorebiDraft))continue;
+  const key=element.type+'/'+element.id;
+  if(seen.has(key))continue;
+  const owner=locate(element);
+  if(!owner)continue;
   seen.add(key);
   if(!result.has(owner.id))result.set(owner.id,[]);
-  result.get(owner.id).push({key,type:element.type,id:element.id,level:element.tags?.level,
-   tags:{...element.tags},sameBuilding:owner.sameBuilding,version:element.version??null,outsideFootprint:Boolean(owner.outsideFootprint),point,polygon});
+  result.get(owner.id).push(assignedBuildingTenant(element,project,owner));
  }
  return result;
 }
