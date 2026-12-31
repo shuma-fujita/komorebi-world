@@ -9,18 +9,18 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  const signature=tiles=>tiles.map(t=>t.z+'/'+t.x+'/'+t.y).sort().join('|');
  let requestedSignature=null;
  function release(entry){for(const g of entry.geometry)releaseGeometry(g)}
- function state(){return {tiles:[...active.keys()],geometry:[...active.values()].flatMap(v=>v.geometry),faces:[...active.values()].flatMap(v=>v.faces),buildingCount:[...active.values()].reduce((n,v)=>n+v.count,0),buildingKeys:[...active.values()].flatMap(v=>v.buildingKeys)}}
+ function state(){return {tiles:[...active.keys()],geometry:[...active.values()].flatMap(v=>v.geometry),faces:[...active.values()].flatMap(v=>v.faces),features:[...active.values()].flatMap(v=>v.features),buildingCount:[...active.values()].reduce((n,v)=>n+v.count,0),buildingKeys:[...active.values()].flatMap(v=>v.buildingKeys)}}
  async function build(tile,owners,token){
   const key=tile.z+'/'+tile.x+'/'+tile.y;
   const input=prepareMvtBuildInput(tile,{ownsBuilding:(id,k)=>owners.get(id)===k});
-  const transform=chart.tileTransform(input.map.tile),entry={tile,geometry:[],faces:[],count:0,buildingKeys:[],ownership:ownership(tile,owners)};
+  const transform=chart.tileTransform(input.map.tile),entry={tile,geometry:[],faces:[],features:[],count:0,buildingKeys:[],ownership:ownership(tile,owners)};
   const steps=buildSteps(input.map,{halfSize:input.halfSize,timeBatched:true,splitPreparation:true});
   let control,clock=performance.now();
   try{
    for(;;){
     if(closed||token!==revision){steps.return?.();release(entry);return null}
     const r=steps.next(control);control=undefined;
-    if(r.done){entry.count=r.value.counts.buildings;return entry}
+    if(r.done){entry.count=r.value.counts.buildings;entry.features=(r.value.mapFeatures||[]).map(f=>({...f,points:f.points.map(([x,z])=>{const p=transform.point([x,0,z]);return [p[0],p[2]]})}));return entry}
     const s=r.value;
     if(s.type==='batch'){
      for(const m of s.batch.meshes)if(m.positions.length)entry.geometry.push(createGeometry({id:'mvt-scene:'+ ++serial,...transform.mesh(m)}));

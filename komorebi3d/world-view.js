@@ -14,6 +14,10 @@ import {createWorldEnvironment} from './world-environment.js';
 import {matsudoCameraNear,MATSUDO_FAR_M} from './maps/matsudo-camera-depth.js';
 import {createForestScene} from './forest-scene.js';
 import {createMapGeometrySession,reusableBuilding,publishSharedBatch,shareLiveBuilding} from './maps/map-geometry-session.js';
+import {openMvtSnapshot} from './maps/mvt-loader.js';
+import {createMvtTileSession} from './maps/mvt-tile-session.js';
+import {createMvtScene} from './maps/mvt-scene.js';
+import {createMapCoordinateFrame} from './maps/map-coordinates.js';
 import {createMapCoordinates} from './maps/map-coordinates.js?v=wgs84-grid-20261210';
 import {mapObjectRenderPose,mapCameraRenderPose} from './maps/map-render-pose.js';
 import {syncSavedDrafts,observeSavedDrafts} from './maps/saved-draft-overlay.js';
@@ -44,6 +48,7 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
  let forest=null,world=null,renderer=null,facades=null,detach=null,frame=0,disposed=false,busy=false,ready=false,controller=null;
  const session=sessionFor(environment);let detachMap=null;
  const poseState={x:0,z:0};
+ let mvt=null;
  let lastRenderPose=null,lastChartCamera=null,lastFocus=null;
  function getMapViewState(){
   if(disposed||!world||!lastRenderPose)return null;
@@ -109,19 +114,20 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
 
 
  let draftDirty=false;
- const stopDraftObserver=observeSavedDrafts(()=>{if(world?.ready&&!busy)syncSavedDrafts(world,world.mapSource,createMeshGeometry,logos);else draftDirty=true;});
+ const stopDraftObserver=observeSavedDrafts(()=>{if(mvt)return;if(world?.ready&&!busy)syncSavedDrafts(world,world.mapSource,createMeshGeometry,logos);else draftDirty=true;});
  function release(){
+  if(mvt){const old=mvt;mvt=null;old.tiles?.dispose();old.scene?.dispose();}
   physical?.dispose();physical=null;
   detachMap?.();detachMap=null;detach?.();detach=null;facades?.dispose();facades=null;renderer?.dispose();renderer=null;uploadedCandidates.clear();world=null;forest=null;ready=false;lastRenderPose=null;lastChartCamera=null;lastFocus=null;
  }
- async function load({source='new',tileId='0_0',backend='A',kind='map'}={}){
+ async function load({source='new',tileId='0_0',backend='A',kind='map',publicationSha,origin}={}){
   if(disposed||busy||renderer)throw Error('Create a new World view for another map or backend');
   busy=true;controller=new AbortController();
   const check=()=>{if(disposed||controller.signal.aborted)throw new Error('World load cancelled');};
   try{
    // Optional image metadata and Registry requests run in parallel with map loading.
    // Neither is a prerequisite for renderer initialization or geometry generation.
-   if(kind!=='forest')logos.start();
+   if(kind==='map')logos.start();
    const instance=await createRenderer(backend,{profile:'mesh',settings:{background:{color:'#c0d6c5'},fog:{enabled:legacyFog,mode:'linear',color:'#c0d6c5',start:kind==='forest'?120:1000,end:kind==='forest'?220:2200}}});
    if(disposed){instance.dispose();check();}
    renderer=instance;renderer.setRawStarDisplay(rawStarDisplay);if(sunDiscRadiusDegrees!==undefined)renderer.setSunDiscRadiusDegrees(sunDiscRadiusDegrees);await renderer.initialize({canvas});check();detach=environment.attach(renderer,{physical:Boolean(environment.physicalLighting)});
@@ -131,6 +137,29 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
    }
    if(kind==='forest'){const occluder=skyOccluderFor();renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);forest=createForestScene(createMeshGeometry);ready=true;status('森林生成完了');return {objects:forest.length};}
    facades=createMapFacadeTextureLayer(renderer,{workQueue});ready=true;
+   if(kind==='mvt'){
+    if(!origin)throw Error('MVT origin required');
+    const coordinates=createMapCoordinateFrame(origin);
+    const snapshot=await openMvtSnapshot({publicationSha,signal:controller.signal});check();
+    await prepareLogoVisibility();check();
+    const occluder=skyOccluderFor(coordinates);renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);
+    const stream={coordinates,scene:null,tiles:null,state:null};mvt=stream;
+    const ownedRenderer=renderer;
+    stream.scene=createMvtScene({origin,createGeometry:createMeshGeometry,releaseGeometry:g=>{if(renderer===ownedRenderer)ownedRenderer.releaseGeometry(g)},yieldFrame,onChange:state=>{
+     if(disposed||mvt!==stream)return;
+     if(state.status==='error'){status('MVT生成失敗: '+state.error);return}
+     stream.state=state;status('MVT表示 '+state.tiles.length+' tiles / '+state.buildingCount+' 建物');
+    }});
+    stream.tiles=createMvtTileSession({snapshot,radius:1,prefetchRadius:2,retainRadius:2,maxConcurrent:2,onChange:state=>{
+     if(disposed||mvt!==stream)return;
+     const visible=state.tiles.filter(t=>t.visible);
+     if(visible.some(t=>t.status==='error')){status('MVT取得失敗: '+visible.filter(t=>t.status==='error').map(t=>t.key+' '+t.error).join('; '));return}
+     if(visible.some(t=>['queued','loading'].includes(t.status)))return;
+     stream.scene.update(visible.filter(t=>t.status==='ready').map(t=>t.tile));
+    }});
+    stream.tiles.updatePosition(origin.latitude,origin.longitude);
+    status('MVT配信 '+publicationSha+' / 読み込み開始');return {streaming:true};
+   }
    const map=await loadMap({source,tileId,signal:controller.signal,onLog:status});check();
    onMapLoaded(map);check();
    // Visibility overrides must be resolved before any local or remote logo geometry.
@@ -182,11 +211,19 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   let completed=false;
   try{
   poseState.x=focus.x;poseState.z=focus.z;
-  const renderCamera=mapCameraRenderPose(world?.coordinates,camera,focus.x,focus.z);
+  const coordinates=mvt?.coordinates??world?.coordinates;
+  if(mvt){const p=coordinates.osmAt(focus.x,focus.z);mvt.tiles.updatePosition(p.lat,p.lon);}
+  const renderCamera=mapCameraRenderPose(coordinates,camera,focus.x,focus.z);
   const pose={...renderCamera,far:camera.far??(forest?220:MATSUDO_FAR_M),near:camera.near??(forest? .1:matsudoCameraNear(camera,flightAltitude,protectedSphere))};
   solarCamera=pose;
   if(physical){const observer=environment.getObserver();physical.request({...observer,minutes:environment.getMinutes(),moonGain:environment.getMoonGain(),heightM:Math.max(0,camera.eye[1])});}
   if(forest){resize();const scene=forest.map(o=>({...o,...forestVisibility(o.name)}));const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...scene,...objects]});if(sample){sample.totalMeshes=scene.length;sample.visibleMeshes=scene.length;sample.excludedMeshes=0;markPerformance(sample,'snapshotMs');}drawFrame(snapshot,[],sample);completed=true;return true;}
+  if(mvt){
+   const visible=visibleGeometry(pose,canvas.clientWidth/Math.max(1,canvas.clientHeight));
+   const meshes=(mvt.state?.geometry??[]).filter(visible).map(g=>({id:g.id,geometry:g,position:[0,0,0]}));
+   resize();const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...objects.map(item=>mapObjectRenderPose(coordinates,item))]});
+   drawFrame(snapshot,facades.prepare(mvt.state?.faces??[]),sample);facades.releaseRetired();completed=true;return true;
+  }
   try{logos.refresh();}catch(error){console.warn('Optional logo update failed',error);}
   if(sample)markPerformance(sample,'setupMs');
   const visible=visibleGeometry(pose,canvas.clientWidth/Math.max(1,canvas.clientHeight));
@@ -209,5 +246,5 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   return {applied,pending,faces,failed:[...new Set([...ids,...applied,...pending])].filter(id=>facades?.genericFailure(id))};
  }
  function preloadLogo(id){return !disposed&&ready&&logos.preload(id);}
- return {load,render,environment,preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState,getBuildingOccupants:feature=>getBuildingOccupants(world,feature),getBuildingFacadeDecision:feature=>getBuildingFacadeDecision(world,feature),updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready);},getMapFeatures:()=>world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;stopDraftObserver();controller?.abort();logos.dispose();if(!busy)release();}};
+ return {load,render,environment,preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState,getBuildingOccupants:feature=>getBuildingOccupants(world,feature),getBuildingFacadeDecision:feature=>getBuildingFacadeDecision(world,feature),updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready||mvt?.state);},getMapFeatures:()=>mvt?.state?.features??world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;stopDraftObserver();controller?.abort();logos.dispose();if(!busy)release();}};
 }
