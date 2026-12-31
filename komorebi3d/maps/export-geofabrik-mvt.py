@@ -284,35 +284,25 @@ def shared_editing_groups(pbf, db, *, include_metadata=False):
     """Use the existing World directory matcher, with exact PBF coordinates."""
     import subprocess
     elements = []
-    # Restrict partial exports to the selected tile rectangle plus a
-    # conservative halo. Retain whole candidate ways, never clipped geometry.
-    # This is a coarse collection filter, not a tenant ownership decision.
+    # Keep complete candidates from the input PBF. A fixed geographic halo
+    # cannot guarantee that competing owners of long facility ways are retained.
     extent = db.execute("SELECT MIN(x),MIN(y),MAX(x),MAX(y) FROM features").fetchone()
     if extent[0] is None:
         return {}
     left,_,_,top = bounds(extent[0],extent[1])
     _,bottom,right,_ = bounds(extent[2],extent[3])
-    halo = 5000
-    def intersects(points):
-        projected = [PROJECT(lon,lat) for lon,lat in points]
-        return (min(p[0] for p in projected)<=right+halo and
-                max(p[0] for p in projected)>=left-halo and
-                min(p[1] for p in projected)<=top+halo and
-                max(p[1] for p in projected)>=bottom-halo)
     def facility(tags):
         return any(tags.get(k) for k in FACILITIES) or bool((tags.get('brand') or tags.get('brand:wikidata')) and (tags.get('name') or tags.get('name:ja')))
 
     class Reader(osmium.SimpleHandler):
         def node(self,n):
             tags = dict(n.tags)
-            if facility(tags) and n.location.valid() and intersects([(n.location.lon,n.location.lat)]):
+            if facility(tags) and n.location.valid():
                 elements.append(dict(type="node",id=n.id,version=n.version,
                     tags=tags,lat=n.location.lat,lon=n.location.lon))
         def way(self,w):
             tags = dict(w.tags)
             if not (facility(tags) or (tags.get('building') and tags['building'] != 'no')) or not w.is_closed() or not all(n.location.valid() for n in w.nodes):
-                return
-            if not intersects([(n.location.lon,n.location.lat) for n in w.nodes]):
                 return
             elements.append(dict(type="way",id=w.id,version=w.version,tags=tags,
                 geometry=[dict(lat=n.location.lat,lon=n.location.lon) for n in w.nodes]))
