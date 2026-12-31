@@ -54,13 +54,6 @@ assert.deepEqual([updates,invalidates,publishes],[1,1,1]);
 console.log('World local building update view contract PASS');
 
 assert(view.includes('world.labels.push(...(step.batch.labels||[]))'));
-const pickStart=view.indexOf(' function pickBuildingAt('),pickEnd=view.indexOf('\n }',pickStart)+3;
-const makePick=new Function('disposed','world','mvt','lastRenderPose','selectMapBuilding',view.slice(pickStart,pickEnd)+'\nreturn pickBuildingAt;');
-const pickStub=(target,pose,...args)=>({target,pose,args});
-const mvtState={features:[{osmId:1}],pending:false};
-assert.deepEqual(makePick(false,null,{state:mvtState},camera,pickStub)(1,2,3,4),{target:{mapFeatures:mvtState.features,labels:[],ready:true},pose:camera,args:[1,2,3,4]});
-assert.equal(makePick(false,map,null,camera,pickStub)(1,2,3,4).target,map);
-assert.equal(makePick(false,null,{state:null},camera,pickStub)(1,2,3,4),null);
 const {registerHooks}=await import('node:module');
 const {pathToFileURL}=await import('node:url');
 const {join}=await import('node:path');
@@ -84,6 +77,28 @@ assert.equal(selectMapBuilding(null,cam,50,50,100,100),null);
 assert.equal(selectMapBuilding(partial,null,50,50,100,100),null);
 partial.ready=true;assert.equal(selectMapBuilding(partial,cam,50,50,100,100).complete,true);
 console.log('World on-demand building selection PASS');
+const {placeObjectPoint,unplaceObjectPoint}=await import('../komorebi3d/maps/object-placement.js');
+const {xyzAt,vertexWgs84}=await import('../komorebi3d/maps/xyz-mvt-grid.js');
+const {createMapCoordinateFrame}=await import('../komorebi3d/maps/map-coordinates.js');
+const edge=vertexWgs84(29118,12891,16384,8192);
+const coordinates=createMapCoordinateFrame({latitude:edge.lat,longitude:edge.lon});
+const pickStart=view.indexOf(' function pickBuildingAt('),pickEnd=view.indexOf('\n }',pickStart)+3;
+const makePick=new Function('disposed','world','mvt','lastRenderPose','selectMapBuilding','placeObjectPoint','unplaceObjectPoint','xyzAt',view.slice(pickStart,pickEnd)+'\nreturn pickBuildingAt;');
+const crossing={...feature,points:[[-20,-10],[20,-10],[20,10],[-20,10]],bounds:[-20,20,-10,10]};
+const mvtState={features:[crossing],pending:false};
+const publicationSha='a'.repeat(40);
+const pickStream={state:mvtState,coordinates,snapshot:{publicationSha}};
+const pick=(world,stream,camera)=>makePick(false,world,stream,camera,selectMapBuilding,placeObjectPoint,unplaceObjectPoint,xyzAt)(50,50,100,100);
+for(const [east,expectedX] of [[-5,29118],[5,29119]]){
+ const camera={eye:[east,30,0],target:[east,0,0],up:[0,0,-1],far:100};
+ const hit=pick(null,pickStream,camera);
+ assert.equal(hit.building,crossing);
+ assert.deepEqual(hit.editingTile,{x:expectedX,y:12891,publicationSha});
+}
+assert.equal(pick(null,{state:null},cam),null);
+assert.equal(pick(partial,null,cam).building,feature);
+console.log('World tap tile boundary selection PASS');
+
 
 assert(view.includes('clearIsolatedScene();\n  lastRenderPose=null'));
 const sceneStart=view.indexOf(' const isolatedGeometry=new Set();'),sceneEnd=view.indexOf(' function resize()',sceneStart);
