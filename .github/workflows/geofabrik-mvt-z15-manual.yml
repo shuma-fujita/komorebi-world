@@ -95,7 +95,7 @@ jobs:
           set -euo pipefail
           extra=()
           if [ "$BINARY_EDITING" = true ]; then extra+=(--binary-editing); fi
-          python komorebi3d/maps/export-geofabrik-mvt.py --pbf "$RUNNER_TEMP/geofabrik/$PBF_FILE" --output-dir "$RUNNER_TEMP/mvt" --mode "$MODE" --latitude "$LAT" --longitude "$LON" --grid-size "$GRID" "${extra[@]}"
+          /usr/bin/time -v python komorebi3d/maps/export-geofabrik-mvt.py --pbf "$RUNNER_TEMP/geofabrik/$PBF_FILE" --output-dir "$RUNNER_TEMP/mvt" --mode "$MODE" --latitude "$LAT" --longitude "$LON" --grid-size "$GRID" "${extra[@]}"
           jq --arg run "$PBF_RUN_ID" '. + {pbf_run_id:$run}' "$RUNNER_TEMP/mvt/manifest.json" > "$RUNNER_TEMP/manifest.json"
           mv "$RUNNER_TEMP/manifest.json" "$RUNNER_TEMP/mvt/manifest.json"
           cp "$RUNNER_TEMP/geofabrik/SOURCE.txt" "$RUNNER_TEMP/mvt/SOURCE.txt"
