@@ -409,3 +409,36 @@ console.log('MVT in-flight saved change cancellation PASS');
  assert.equal(localMvtBuildingChanges([original,original],[edit({height:'20'}),edit({height:'30'})]),null);
 }
 console.log('MVT local building edit classification PASS');
+
+{
+ const building={type:3,osmType:'way',osmId:'1501',properties:{building:'yes',height:'10',osm_version:1},coordinates:new Int32Array([8000,8000,8200,8000,8200,8200,8000,8200,8000,8000]),offsets:new Uint32Array([0,5])};
+ const tile={...a,layers:{buildings:[building]}};
+ const q=vertexWgs84(a.x,a.y,8100,8100),p=vertexWgs84(a.x,a.y,1000,1000);
+ const near={latitude:q.lat,longitude:q.lon},far={latitude:p.lat,longitude:p.lon};
+ let changes=[];
+ const live=createMvtScene({origin:near,radiusM:120,getSavedChanges:()=>changes,createGeometry:m=>m,releaseGeometry:()=>{},yieldFrame:()=>new Promise(r=>setImmediate(r))});
+ const settle=async()=>{
+  for(let i=0;i<1000&&live.getDiagnostics().running;i++)await new Promise(r=>setImmediate(r));
+  assert.equal(live.getDiagnostics().running,false);
+  assert.equal(live.getDiagnostics().failed,false);
+ };
+ try{
+  live.update([tile]);await settle();
+  const original=live.getLogoTarget('way/1501');
+  assert(original);
+  changes=[{type:'way',id:'1501',operation:'modify',osmVersion:2,baseTags:{building:'yes',height:'10'},changes:{height:'30'}}];
+  assert.equal(live.refreshSavedChanges(),true);await settle();
+  const edited=live.getLogoTarget('way/1501');
+  assert.equal(edited.renderInput.elements.find(e=>e.id===1501).tags.height,'30');
+  live.setFocus(far);await settle();
+  assert.equal(live.getLogoTarget('way/1501'),null);
+  live.setFocus(near);await settle();
+  const returned=live.getLogoTarget('way/1501');
+  assert(returned);
+  assert.notEqual(returned.batch,edited.batch);
+  assert.equal(returned.renderInput.elements.find(e=>e.id===1501).tags.height,'30');
+  assert.equal(live.getEditingLocator('way',1501).version,1);
+  assert.equal(building.properties.height,'10');
+ }finally{live.dispose();}
+}
+console.log('MVT saved building height survives eviction and re-entry PASS');
