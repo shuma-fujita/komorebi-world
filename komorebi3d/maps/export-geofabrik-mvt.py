@@ -302,12 +302,16 @@ def shared_editing_groups(pbf, db):
     left,bottom,right,top = bounds(*row)
     lon,lat = Transformer.from_crs(3857,4326,always_xy=True).transform(
         (left+right)/2,(bottom+top)/2)
-    project = Transformer.from_crs(4326,
-        f"+proj=aeqd +lat_0={lat} +lon_0={lon} +datum=WGS84 +units=m",
-        always_xy=True).transform
+    # Match the World chart: WGS84 ECEF projected onto east/south
+    # tangent axes, rather than an azimuthal distance projection.
+    ecef = Transformer.from_crs(4979,4978,always_xy=True).transform
+    origin = ecef(lon,lat,0)
+    phi,lam = math.radians(lat),math.radians(lon)
+    east = (-math.sin(lam),math.cos(lam),0)
+    south = (math.sin(phi)*math.cos(lam),math.sin(phi)*math.sin(lam),-math.cos(phi))
     def xy(p):
-        x,y = project(p["lon"],p["lat"])
-        return [x,-y]
+        delta = [v-o for v,o in zip(ecef(p["lon"],p["lat"],0),origin)]
+        return [sum(v*a for v,a in zip(delta,axis)) for axis in (east,south)]
     positions = [xy(e) if e["type"]=="node" else [xy(p) for p in e["geometry"]]
                  for e in elements]
     half_size = max([1]+[abs(v) for e,p in zip(elements,positions)
