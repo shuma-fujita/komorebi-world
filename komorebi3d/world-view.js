@@ -16,6 +16,7 @@ import {matsudoCameraNear,MATSUDO_FAR_M} from './maps/matsudo-camera-depth.js';
 import {createForestScene} from './forest-scene.js';
 import {createMapGeometrySession,reusableBuilding,publishSharedBatch,shareLiveBuilding} from './maps/map-geometry-session.js';
 import {openMvtSnapshot} from './maps/mvt-loader.js';
+import {createMvtCoverage,createLegacyCoverage} from './maps/map-coverage.js';
 import {createMvtTileSession} from './maps/mvt-tile-session.js';
 import {createMvtScene} from './maps/mvt-scene.js';
 import {createMapCoordinateFrame} from './maps/map-coordinates.js';
@@ -54,7 +55,7 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
  let forest=null,world=null,renderer=null,facades=null,detach=null,frame=0,disposed=false,busy=false,ready=false,controller=null;
  const session=sessionFor(environment);let detachMap=null;
  const poseState={x:0,z:0};
- let mvt=null;
+ let mvt=null, mapCoverage=null;
  let lastRenderPose=null,lastChartCamera=null,lastFocus=null;
  function getMapViewState(){
   if(disposed||(!world&&!mvt?.state)||!lastRenderPose)return null;
@@ -189,6 +190,7 @@ const logos=createMapLogoController({
  let draftDirty=false;
  const stopDraftObserver=observeSavedDrafts(()=>{if(mvt){mvt.scene?.refreshSavedChanges();return;}if(world?.ready&&!busy)syncSavedDrafts(world,world.mapSource,createMeshGeometry,logos);else draftDirty=true;});
  function release(){
+  mapCoverage=null;
   if(mvt){const old=mvt;mvt=null;old.tiles?.dispose();old.scene?.dispose();}
   physical?.dispose();physical=null;
   detachMap?.();detachMap=null;detach?.();detach=null;facades?.dispose();facades=null;renderer?.dispose();renderer=null;uploadedCandidates.clear();world=null;forest=null;ready=false;lastRenderPose=null;lastChartCamera=null;lastFocus=null;
@@ -215,6 +217,7 @@ const logos=createMapLogoController({
     const coordinates=createMapCoordinateFrame(origin);
     const [snapshot]=await Promise.all([openMvtSnapshot({publicationSha,signal:controller.signal}),prepareLogoVisibility()]);check();
     const occluder=skyOccluderFor(coordinates);renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);
+    mapCoverage=createMvtCoverage(snapshot);
     const stream={coordinates,snapshot,editingSelection:null,scene:null,tiles:null,state:null,firstDraw:false,started:performance.now(),draw:{frames:0,visible:0,total:0,ms:0,lastAt:0},error:null,logoWorld:{
  genericPending:new Map(),genericReady:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},
  buildingSlices:new Map(),mapFeatures:[],ready:true,
@@ -262,6 +265,7 @@ const logos=createMapLogoController({
    // logos, picking, and exact OSM editing-source hydration. Never treat MVT
    // quantized geometry as the original OSM edit source.
    const map=await loadMap({source,tileId,signal:controller.signal,onLog:status});check();
+   mapCoverage=createLegacyCoverage(map.tile);
    onMapLoaded(map);check();
    // Visibility overrides must be resolved before any local or remote logo geometry.
    await prepareLogoVisibility();check();
@@ -355,7 +359,7 @@ const logos=createMapLogoController({
  }
  function refreshSavedDrafts(){if(disposed)return;if(mvt){mvt.scene?.refreshSavedChanges();return;}if(world?.ready&&!busy)syncSavedDrafts(world,world.mapSource,createMeshGeometry,logos);else draftDirty=true;}
  function preloadLogo(id){return !disposed&&ready&&logos.preload(id);}
- return {load,render,environment,refreshSavedDrafts,getMvtDiagnostics(){return mvtDiagnostics&&mvt?{elapsedMs:Math.round(performance.now()-mvt.started),firstDraw:mvt.firstDraw,error:mvt.error,draw:{...mvt.draw},fetch:mvt.tiles?.getDiagnostics(),scene:mvt.scene?.getDiagnostics()}:null},preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState:(type,id)=>mvt?getEditingElementState(type,id):getElementState(type,id),loadEditingTile,loadBuildingEditingSource,getBuildingOccupants:feature=>{
+ return {load,render,environment,getMapCoverage:()=>disposed?null:mapCoverage,refreshSavedDrafts,getMvtDiagnostics(){return mvtDiagnostics&&mvt?{elapsedMs:Math.round(performance.now()-mvt.started),firstDraw:mvt.firstDraw,error:mvt.error,draw:{...mvt.draw},fetch:mvt.tiles?.getDiagnostics(),scene:mvt.scene?.getDiagnostics()}:null},preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState:(type,id)=>mvt?getEditingElementState(type,id):getElementState(type,id),loadEditingTile,loadBuildingEditingSource,getBuildingOccupants:feature=>{
   if(!mvt)return getBuildingOccupants(world,feature);
   const selected=currentEditingSelection();
   if(!selected||selected.locator.type!==feature?.osmType||selected.locator.id!==String(feature?.osmId))throw Error('編集原本を確認できません');
