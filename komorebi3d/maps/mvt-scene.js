@@ -12,7 +12,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  const jobs=new Map();
  let desired=[],complete=false,running=false,closed=false,serial=0,revision=0,failed=false;
  let focus={lat:origin.latitude,lon:origin.longitude};
- let refreshCycle=new Set(),refreshInProgress=null;
+ const refreshCycle=new Set();
  const metrics={processed:0,steps:0,prioritySteps:0,priorityMs:0,prepareMs:0,featureMs:0,batchMs:0,maxStepMs:0,reconcileStarts:0,reconcileCancels:0,capSkips:0,lastProgress:performance.now(),error:null};
  let phase='idle';
  const key=sceneTileKey;
@@ -96,41 +96,44 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
     addReady();
     const wanted=new Set(desired.map(key));
     const pending=[...jobs.values()].filter(j=>wanted.has(key(j.tile))&&!j.done);
-    // Preparation is cooperative too: one bounded phase per iteration. The
-    // initial near source gets its first batch without waiting for other data.
-    const preparing=refreshInProgress&&!refreshInProgress.done&&refreshInProgress.event?.type!=='candidate'&&pending.includes(refreshInProgress)
-     ?refreshInProgress:pending.find(j=>j.event?.type!=='candidate');
-    if(preparing){
-     phase='prepare:'+String(preparing.event?.type??'start');
-     const [x,z]=local(preparing);
-     advance(preparing,preparing.event?.type==='feature'?{flush:true,playerX:x,playerZ:z}:undefined);
-     publish();await yieldFrame();continue;
-    }
-    // A moving focus must never keep the scheduler in reprioritization.
-    // Each source may reorder once between actual feature work slices.
-    const stale=pending.find(j=>!refreshCycle.has(j)&&(()=>{const [x,z]=local(j);return shouldReprioritize(j.priorityX,j.priorityZ,x,z)})());
-    if(stale){phase='priority';refreshCycle.add(stale);refreshInProgress=stale;refresh(stale);await yieldFrame();continue}
-    refreshInProgress=null;
+    // Use the same frame budget for cooperative preparation, sorting and
+    // generation. A generator yield is a checkpoint, not a frame boundary.
     if(pending.length){
-     phase='generate';
-     const point=chartPoint(focus);
-     pending.sort((a,b)=>candidateDistance(a,point)-candidateDistance(b,point));
-     // Advance one complete feature at a time across source boundaries.
-     // Flush only streams that actually processed work, at the frame budget.
-     const touched=new Set();let clock=performance.now();
-     refreshCycle.clear();
-     while(pending.length&&!closed){
-      pending.sort((a,b)=>candidateDistance(a,point)-candidateDistance(b,point));
-      const j=pending[0];advance(j);touched.add(j);
-      if(j.event?.type==='feature'){
-       advance(j,{flush:false});
-       if(j.event?.type==='candidate'&&performance.now()-clock<6)continue;
-      }
-      pending.shift();
-      if(performance.now()-clock>=6)break;
+     const clock=performance.now(),deadline=clock+6,maintenanceDeadline=clock+2;
+     const point=chartPoint(focus),touched=new Set();
+     // Continue one maintenance stream at a time. Never block ready feature
+     // frontiers on all other sources finishing their preparation or sorting.
+     let maintenance=pending.find(j=>j.event?.type!=='candidate');
+     if(!maintenance){
+      maintenance=pending.find(j=>!refreshCycle.has(j)&&(()=>{const [x,z]=local(j);return shouldReprioritize(j.priorityX,j.priorityZ,x,z)})());
+      if(maintenance){phase='priority';refreshCycle.add(maintenance);refresh(maintenance);}
      }
-     // A candidate yield can flush the previous feature batch without
-     // consuming the next feature. This also makes partial progress durable.
+     if(maintenance){
+      phase='prepare:'+String(maintenance.event?.type??'start');
+      do{
+       if(maintenance.done||maintenance.event?.type==='candidate')break;
+       advance(maintenance,maintenance.event?.type==='feature'?{flush:true}:undefined);
+      }while(!closed&&performance.now()<maintenanceDeadline);
+     }
+     let generated=false;
+     // Even if maintenance exhausted the budget, allow one complete feature
+     // when a frontier is ready. Single synchronous operations can overrun.
+     for(;;){
+      if(closed)break;
+      const candidates=pending.filter(j=>!j.done&&j.event?.type==='candidate');
+      if(!candidates.length)break;
+      if(generated&&performance.now()>=deadline)break;
+      candidates.sort((a,b)=>candidateDistance(a,point)-candidateDistance(b,point));
+      const j=candidates[0];phase='generate';advance(j);touched.add(j);
+      if(j.event?.type==='feature'){generated=true;advance(j,{flush:false});}
+      // Allow non-feature events from custom generators without spinning.
+      else if(j.event?.type==='candidate')break;
+     }
+     if(generated){
+      // A completed sorting cycle may be repeated only after real work.
+      // Preserve the lock for any source still in the middle of a sort.
+      for(const j of refreshCycle)if(j.event?.type==='candidate'||j.done)refreshCycle.delete(j);
+     }
      for(const j of touched)if(!j.done&&j.event?.type==='candidate')advance(j,{flushOnly:true});
      publish();await yieldFrame();continue;
     }

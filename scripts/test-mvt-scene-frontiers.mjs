@@ -65,3 +65,39 @@ console.log('MVT cross-source frontier scheduling PASS');
  moving.dispose();
 }
 console.log('MVT continuous-motion generation PASS');
+
+{
+// Many tiny priority checkpoints must not each consume a whole frame.
+// A second prepared source must generate while a long reorder is pending.
+ const q=vertexWgs84(a.x,a.y,8192,8192);
+ let instance,frames=0,triggered=false,prioritySteps=0,features=0,featuresDuringSort=0,sorting=false;
+ function* builder(map){
+  for(let i=0;i<180;i++){
+   for(;;){
+    const c=yield {type:'candidate',x:i,z:0};
+    if(c?.flushOnly){yield {type:'batch',batch:{meshes:[]}};continue}
+    if(c?.reprioritize){
+     sorting=true;
+     for(let k=0;k<160;k++){prioritySteps++;yield {type:'priority',phase:'sort'};}
+     sorting=false;continue;
+    }
+    break;
+   }
+   features++;if(sorting)featuresDuringSort++;
+   yield {type:'feature',counts:{buildings:i+1}};
+  }
+  return {counts:{buildings:180},mapFeatures:[]};
+ }
+ instance=createMvtScene({origin:{latitude:q.lat,longitude:q.lon},createGeometry:m=>m,releaseGeometry:()=>{},buildSteps:builder,diagnostics:true,yieldFrame:()=>new Promise(r=>setImmediate(()=>{
+  frames++;
+  if(!triggered&&features>0&&features<360){triggered=true;instance.setFocus({lat:q.lat,lon:q.lon+.003});}
+  r();
+ }))});
+ instance.update([a,b]);
+ for(let i=0;i<100&&features<360;i++)await new Promise(r=>setImmediate(r));
+ assert.equal(features,360,'small cooperative checkpoints must not require one frame each');
+ assert.ok(frames<160,'sorting should consume fewer frames than checkpoints');
+ assert.equal(instance.getDiagnostics().failed,false);
+ instance.dispose();
+}
+console.log('MVT budgeted checkpoint scheduling PASS');
