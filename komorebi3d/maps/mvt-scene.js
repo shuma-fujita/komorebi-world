@@ -2,104 +2,135 @@ import {preferredBuildingOwners,ownedBuildingIds,sceneTileKey} from './mvt-scene
 import {prepareMvtBuildInput} from './mvt-build-input.js';
 import {createMvtRenderFrame} from './mvt-render-frame.js';
 import {createMapBuildSteps} from './map-builder.js';
-// Publish newly ready tiles individually. Existing owners remain visible until
-// any necessary ownership transfers can be committed together.
+import {shouldReprioritize} from './map-priority.js';
+
+// Merge feature frontiers, not entire tile builds. Each suspended generator
+// retains its preparation, completed meshes and unprocessed feature queue.
+// Tile coordinates are used only for decoding, clipping and source residency.
 export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=()=>{},yieldFrame=()=>new Promise(r=>requestAnimationFrame(r)),buildSteps=createMapBuildSteps}){
  const chart=createMvtRenderFrame(origin);
- let active=new Map(),desired=[],revision=0,running=false,closed=false,serial=0;
- const signature=tiles=>tiles.map(t=>t.z+'/'+t.x+'/'+t.y).join('|');
- let requestedSignature=null,complete=true,partial=null,focus={lat:origin.latitude,lon:origin.longitude};
- function release(entry){for(const g of entry.geometry)releaseGeometry(g)}
- function state(){const entries=[...active.values(),...(partial?[partial]:[])];return {tiles:entries.map(e=>sceneTileKey(e.tile)),geometry:entries.flatMap(v=>v.geometry),faces:entries.flatMap(v=>v.faces),features:entries.flatMap(v=>v.features),buildingCount:entries.reduce((n,v)=>n+v.count,0),buildingKeys:entries.flatMap(v=>v.buildingKeys)}}
- async function build(tile,owners,token,progressive=false){
-  const key=tile.z+'/'+tile.x+'/'+tile.y;
+ const jobs=new Map();
+ let desired=[],complete=false,running=false,closed=false,serial=0,revision=0,failed=false;
+ let focus={lat:origin.latitude,lon:origin.longitude};
+ const key=sceneTileKey;
+ const chartPoint=p=>chart.geodeticPoint(p);
+ const local=j=>j.transform.geodeticPoint(focus);
+ const state=()=>{const a=[...jobs.values()];return {tiles:a.filter(j=>j.geometry.length).map(j=>key(j.tile)),geometry:a.flatMap(j=>j.geometry),faces:a.flatMap(j=>j.faces),features:a.flatMap(j=>j.features),buildingCount:a.reduce((n,j)=>n+j.count,0),buildingKeys:a.flatMap(j=>j.buildingKeys)}};
+ function publish(pending=true){if(!closed)onChange({...state(),status:'ready',pending})}
+ function release(j){j.steps.return?.();for(const g of j.geometry)releaseGeometry(g);j.geometry=[];}
+ function make(tile,owners){
   const input=prepareMvtBuildInput(tile,{ownsBuilding:(id,k)=>owners.get(id)===k});
-  const transform=chart.tileTransform(input.map.tile),entry={tile,geometry:[],faces:[],features:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners)};
-  const local=()=>transform.geodeticPoint(focus);
-  const [priorityX,priorityZ]=local();
-  const steps=buildSteps(input.map,{halfSize:input.halfSize,priorityX,priorityZ,timeBatched:true,splitPreparation:true});
-  const convertFeature=f=>({...f,points:f.points.map(([x,z])=>{const p=transform.point([x,0,z]);return [p[0],p[2]]})});
-  function discard(){if(partial===entry){partial=null;if(!closed)onChange({...state(),status:'ready',pending:true});}release(entry)}
-  let control,clock=performance.now();
+  const transform=chart.tileTransform(input.map.tile),[priorityX,priorityZ]=transform.geodeticPoint(focus);
+  const steps=buildSteps(input.map,{halfSize:input.halfSize,priorityX,priorityZ,timeBatched:true,splitPreparation:true,cooperativePriority:true});
+  return {tile,transform,steps,event:null,done:false,geometry:[],faces:[],features:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners),priorityX,priorityZ};
+ }
+ function convertFeature(j,f){return {...f,points:f.points.map(([x,z])=>{const p=j.transform.point([x,0,z]);return [p[0],p[2]]})}}
+ function advance(j,control){
+  const r=j.steps.next(control);
+  if(r.done){j.done=true;j.event=null;j.count=r.value.counts.buildings;j.features=(r.value.mapFeatures||[]).map(f=>convertFeature(j,f));return}
+  const e=j.event=r.value;
+  if(e.type==='feature')j.count=e.counts?.buildings??j.count;
+  if(e.type==='batch'){
+   for(const m of e.batch.meshes)if(m.positions.length)j.geometry.push(createGeometry({id:'mvt-scene:'+ ++serial,...j.transform.mesh(m)}));
+   for(const slice of e.batch.buildingSlices||[])j.buildingKeys.push(slice.osmKey??slice.key);
+   j.faces.push(...(e.batch.texturedFaces||[]).map(j.transform.face));
+   j.features.push(...(e.batch.mapFeatures||[]).map(f=>convertFeature(j,f)));
+  }
+ }
+ function candidateDistance(j,point){
+  const p=j.transform.point([j.event.x,0,j.event.z]);
+  const d=(p[0]-point[0])**2+(p[2]-point[1])**2;
+  return Number.isFinite(d)?d:Infinity;
+ }
+ function addReady(){
+  for(const tile of desired){
+   if(jobs.has(key(tile))||jobs.size>=18)continue;
+   const owners=preferredBuildingOwners([...jobs.values()].map(j=>j.tile).concat(tile),jobs);
+   jobs.set(key(tile),make(tile,owners));
+  }
+ }
+ function refresh(j){
+  const [x,z]=local(j);
+  if(!shouldReprioritize(j.priorityX,j.priorityZ,x,z))return false;
+  j.priorityX=x;j.priorityZ=z;
+  advance(j,{reprioritize:true,playerX:x,playerZ:z});return true;
+ }
+ // Reconcile departing footprint owners only after replacement data is ready.
+ // Replacement generators are isolated until the atomic ownership transfer.
+ async function reconcile(token){
+  const owners=preferredBuildingOwners(desired,jobs),next=new Map(),created=[];
   try{
-   for(;;){
-    if(closed||token!==revision){steps.return?.();discard();return null}
-    const r=steps.next(control);control=undefined;
-    if(r.done){entry.count=r.value.counts.buildings;entry.features=(r.value.mapFeatures||[]).map(convertFeature);if(partial===entry)partial=null;return entry}
-    const s=r.value;
-    if(s.type==='batch'){
-     for(const m of s.batch.meshes)if(m.positions.length)entry.geometry.push(createGeometry({id:'mvt-scene:'+ ++serial,...transform.mesh(m)}));
-     for(const slice of s.batch.buildingSlices||[])entry.buildingKeys.push(slice.osmKey??slice.key);
-     entry.faces.push(...(s.batch.texturedFaces||[]).map(transform.face));
-     if(progressive){entry.features.push(...(s.batch.mapFeatures||[]).map(convertFeature));partial=entry;onChange({...state(),status:'ready',pending:true});}
+   for(const tile of desired){
+    if(closed||token!==revision)return false;
+    const k=key(tile),old=jobs.get(k),ids=ownedBuildingIds(tile,owners);
+    if(old?.done&&old.tile===tile&&old.ownedIds.join('|')===ids.join('|')){next.set(k,old);continue}
+    const j=make(tile,owners);created.push(j);let clock=performance.now();
+    while(!j.done){
+     if(closed||token!==revision)return false;
+     const [x,z]=local(j);
+     advance(j,j.event?.type==='feature'?{flush:performance.now()-clock>=6,playerX:x,playerZ:z}:undefined);
+     if(j.event?.type==='batch'||j.event?.type==='preparation'||performance.now()-clock>=6){await yieldFrame();clock=performance.now()}
     }
-    if(s.type==='feature'){entry.count=s.counts?.buildings??entry.count;if(performance.now()-clock>=6){const [playerX,playerZ]=local();control={flush:true,playerX,playerZ};}}
-    if(s.type==='batch'||s.type==='preparation'||performance.now()-clock>=6){await yieldFrame();clock=performance.now()}
+    next.set(k,j);
    }
-  }catch(e){steps.return?.();discard();throw e}
- }
- function sameOwnership(entry,tile,owners){
-  return entry.tile===tile&&entry.ownedIds.join('|')===ownedBuildingIds(tile,owners).join('|');
- }
- function publish(next,pending){
-  const previous=active;active=next;
-  try{onChange({...state(),status:'ready',pending})}
-  finally{for(const [key,entry] of previous)if(active.get(key)!==entry)release(entry)}
+   if(closed||token!==revision)return false;
+   const previous=[...jobs];jobs.clear();for(const [k,j] of next)jobs.set(k,j);
+   publish(false);for(const [k,j] of previous)if(jobs.get(k)!==j)release(j);
+   return true;
+  }finally{for(const j of created)if(jobs.get(key(j.tile))!==j)release(j)}
  }
  async function pump(){
-  if(running||closed)return;running=true;
+  if(running||closed||failed)return;running=true;
   try{
    while(!closed){
-    const token=revision,tiles=desired,allReady=complete;
-    // The old scene is retained during loading, but cap temporary expansion.
-    // Once the target is complete, reconcile and trim atomically.
-    const maxResident=Math.max(18,tiles.length*2);
-    try{
-     for(const tile of tiles){
-      if(closed||token!==revision)break;
-      const key=sceneTileKey(tile);
-      if(active.has(key)||active.size>=maxResident)continue;
-      const union=[...active.values()].map(e=>e.tile).concat(tile);
-      const owners=preferredBuildingOwners(union,active);
-      const entry=await build(tile,owners,token,true);
-      if(!entry)break;
-      if(closed||token!==revision){release(entry);break}
-      const next=new Map(active);next.set(key,entry);publish(next,true);
-     }
-     if(closed||token!==revision)continue;
-     if(tiles!==desired||allReady!==complete)continue;
-     if(!allReady)break;
-     const owners=preferredBuildingOwners(tiles,active),next=new Map(),created=[];
-     try{
-      for(const tile of tiles){
-       if(closed||token!==revision)break;
-       const key=sceneTileKey(tile),old=active.get(key);
-       if(old&&sameOwnership(old,tile,owners)){next.set(key,old);continue}
-       const entry=await build(tile,owners,token);if(!entry)break;
-       next.set(key,entry);created.push(entry);
-      }
-      if(closed||token!==revision||tiles!==desired||allReady!==complete){created.forEach(release);continue}
-      publish(next,false);break;
-     }catch(error){created.filter(e=>![...active.values()].includes(e)).forEach(release);throw error}
-    }catch(error){
-     if(closed)break;
-     if(token!==revision)continue;
-     requestedSignature=null;onChange({...state(),status:'error',error:String(error?.message||error)});break;
+    addReady();
+    const wanted=new Set(desired.map(key));
+    const pending=[...jobs.values()].filter(j=>wanted.has(key(j.tile))&&!j.done);
+    // Preparation is cooperative too: one bounded phase per iteration. The
+    // initial near source gets its first batch without waiting for other data.
+    const preparing=pending.find(j=>j.event?.type!=='candidate');
+    if(preparing){
+     const [x,z]=local(preparing);
+     advance(preparing,preparing.event?.type==='feature'?{flush:true,playerX:x,playerZ:z}:undefined);
+     publish();await yieldFrame();continue;
     }
+    const stale=pending.find(j=>{const [x,z]=local(j);return shouldReprioritize(j.priorityX,j.priorityZ,x,z)});
+    if(stale){refresh(stale);await yieldFrame();continue}
+    if(pending.length){
+     const point=chartPoint(focus);
+     pending.sort((a,b)=>candidateDistance(a,point)-candidateDistance(b,point));
+     // Advance one complete feature at a time across source boundaries.
+     // Flush only streams that actually processed work, at the frame budget.
+     const touched=new Set();let clock=performance.now();
+     while(pending.length&&!closed){
+      pending.sort((a,b)=>candidateDistance(a,point)-candidateDistance(b,point));
+      const j=pending[0];advance(j);touched.add(j);
+      if(j.event?.type==='feature'){
+       advance(j,{flush:false});
+       if(j.event?.type==='candidate'&&performance.now()-clock<6)continue;
+      }
+      pending.shift();
+      if(performance.now()-clock>=6)break;
+     }
+     // A candidate yield can flush the previous feature batch without
+     // consuming the next feature. This also makes partial progress durable.
+     for(const j of touched)if(!j.done&&j.event?.type==='candidate')advance(j,{flushOnly:true});
+     publish();await yieldFrame();continue;
+    }
+    if(complete){const token=revision;if(await reconcile(token))break;continue}
+    break;
    }
-  }finally{running=false}
+  }catch(error){failed=true;if(!closed)onChange({...state(),status:'error',error:String(error?.message||error)})}
+  finally{running=false}
  }
  return {
-  update(tiles,{complete:allReady=true}={}){
+  update(tiles,{complete:ready=true}={}){
    if(closed)return;
-   const sig=signature(tiles);
-   if(sig===requestedSignature&&allReady===complete&&tiles.every((t,i)=>desired[i]===t))return;
-   // Adding decoded tiles to an unchanged target must not restart a build.
-   if(desired.some(t=>!tiles.includes(t)))revision++;
-   requestedSignature=sig;desired=[...tiles];complete=allReady;void pump();
+   if(ready===complete&&tiles.length===desired.length&&tiles.every((t,i)=>t===desired[i]))return;
+   desired=[...tiles];complete=ready;revision++;failed=false;void pump();
   },
   setFocus(p){focus={...p}},
   getState:state,
-  dispose(){if(closed)return;closed=true;revision++;for(const v of active.values())release(v);active.clear();desired=[];}
+  dispose(){if(closed)return;closed=true;revision++;for(const j of jobs.values())release(j);jobs.clear();desired=[];}
  };
 }

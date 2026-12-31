@@ -24,5 +24,5 @@ export function createMvtRenderFrame(origin){
   return {geodeticPoint(p){const q=ecefToLocal(createLocalFrame({latitude:p.lat,longitude:p.lon}).origin,source);return [q.x,q.z]},mesh(m){return {...m,positions:convert(m.positions,true),normals:convert(m.normals,false),colors:m.colors}},face,
    point(p){return array(ecefToLocal(localToEcef(vector(p),source),target))}};
  }
- return {tileTransform,frame:target};
+ return {tileTransform,frame:target,geodeticPoint(p){const q=ecefToLocal(createLocalFrame({latitude:p.lat,longitude:p.lon}).origin,target);return [q.x,q.z]}};
 }

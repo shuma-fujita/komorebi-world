@@ -46,6 +46,7 @@ function createFeatureWorkQueue(elements,xy,priorityX,priorityZ){
  let pending=entries,cursor=0,focusX=priorityX,focusZ=priorityZ;
  return {
   total,
+  peek(){return pending[cursor]??null;},
   takeNext(){return cursor<pending.length?pending[cursor++]:null;},
   *reprioritize(x,z){
    if(!shouldReprioritize(focusX,focusZ,x,z))return false;
@@ -195,7 +196,7 @@ export function getEditorFacadeDecision(map,feature){
 // Defaults preserve the original Matsudo 500m test snapshot.
 // One geometry implementation feeds both the legacy synchronous builder and
 // the time-budgeted Step 3 renderer. Each yield occurs AFTER a whole OSM item.
-export function* createMapBuildSteps(map,{latitude=35.78444,longitude=139.90061,halfSize=250,priorityX=0,priorityZ=0,timeBatched=false,splitPreparation=false,profile=null,enabledGenericLogos=null,remoteLogoOnly=null,coveredRegistryDomains=null,wallShellReadyLogos=null,swapPreparation=null,remoteTargetKey=null,plainBuildingReuse=null,independentPlainBuildings=false,independentTransport=false,independentSurfaces=false,onWikiSkip=null}={}){
+export function* createMapBuildSteps(map,{latitude=35.78444,longitude=139.90061,halfSize=250,priorityX=0,priorityZ=0,timeBatched=false,splitPreparation=false,profile=null,enabledGenericLogos=null,remoteLogoOnly=null,coveredRegistryDomains=null,wallShellReadyLogos=null,swapPreparation=null,remoteTargetKey=null,plainBuildingReuse=null,independentPlainBuildings=false,independentTransport=false,independentSurfaces=false,cooperativePriority=false,onWikiSkip=null}={}){
  // Legacy snapshots keep their exact origin; indexed 2km tiles derive it
  // from the immutable EPSG:6677 grid rather than caller-supplied coordinates.
  const coordinates=createMapCoordinates(map.tile,{latitude,longitude});
@@ -439,6 +440,17 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
  // Make terrain visible before entering the CPU-intensive feature loop.
  yield {type:'batch',batch:displayBatches[0],processed:0,total:featureQueue.total};
  for(let remaining=featureQueue.total;remaining>0;remaining--){
+  if(cooperativePriority){
+   // A streaming caller merges these sorted frontiers across decoded regions.
+   // Yield before consuming the feature, so a paused stream retains its work.
+   for(;;){
+    const next=featureQueue.peek();
+    const command=yield {type:'candidate',x:next.centerX,z:next.centerZ};
+    if(command?.flushOnly){if(batchStart<processed)yield {type:'batch',batch:flushBatch(processed-1),processed,total:featureQueue.total};continue}
+    if(command?.reprioritize){yield* featureQueue.reprioritize(command.playerX,command.playerZ);continue}
+    break;
+   }
+  }
   const {element:e,index}=featureQueue.takeNext();
   function processElement(){
   const tags=e.tags||{},p=(e.geometry||[]).map(xy);

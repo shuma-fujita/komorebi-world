@@ -1,0 +1,3 @@
+# MVT feature frontiers
+
+MVT files remain the fetch and clipping unit. The shared map builder exposes its next feature before consuming it. The scene merges all prepared source frontiers in a common physical chart, pauses generators without discarding their batches, reprioritizes pending features as focus moves, and publishes completed batches. Source-level preparation, clipping and ownership reconciliation remain per source; this is not yet feature-level eviction or global tenant matching. Existing six-millisecond cooperative budget is a target, not a hard bound on a single synchronous preparation phase. Startup still fetches the current tile first and expands after initial geometry; the three-second target requires real-device measurement.
