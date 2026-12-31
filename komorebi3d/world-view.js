@@ -209,6 +209,15 @@ const logos=createMapLogoController({
      const visibleKeys=new Set([...state.buildingKeys,...state.features.filter(f=>f.type==='building').map(f=>f.osmType+'/'+f.osmId)]);
      for(const map of [logoWorld.genericPending,logoWorld.genericReady,logoWorld.genericFallbacks,logoWorld.genericLogoPriority.centers])
       for(const key of map.keys())if(!visibleKeys.has(key))map.delete(key);
+     // A replacement batch can retain the same OSM key but lose its old
+     // image geometry. Reconcile readiness with the actual scene, not identity.
+     for(const [key,ready] of logoWorld.genericReady){
+      const current=stream.scene?.getLogoReady(key);
+      if(current&&ready.size===current.size&&[...ready].every(id=>current.has(id)))continue;
+      if(current?.size)logoWorld.genericReady.set(key,new Set(current));
+      else logoWorld.genericReady.delete(key);
+      logoWorld.genericFallbacks.delete(key);
+     }
      logoWorld.genericLogoPriority.dirty=true;
      logoWorld.buildingSlices=new Map([...visibleKeys].map(key=>[key,true]));
      logoWorld.mapFeatures=state.features;
