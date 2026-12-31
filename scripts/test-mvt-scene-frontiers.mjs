@@ -16,7 +16,7 @@ const order=[],states=[],released=[];
 function* builder(map,{cooperativePriority}){
  assert.equal(cooperativePriority,true);
  // The next tile has a closer feature than the remaining feature in A.
- const xs=map.tile.x===a.x?[500,-500]:[-500,500];
+ const xs=map.tile.x===a.x?[490,-500]:[-400,500];
  for(const x of xs){
   let c;
   do{c=yield {type:'candidate',x,z:0};if(c?.flushOnly)yield {type:'batch',batch:{meshes:[]}};}while(c?.flushOnly||c?.reprioritize);
