@@ -296,3 +296,37 @@ console.log('Registry late metadata and MVT re-entry parity PASS');
  }
 }
 console.log('MVT saved changes remain separate from editing locator PASS');
+
+{
+ const {replaceMvtBuildingShell,batchLogoGeometry,batchLogoFaces}=await import('../komorebi3d/maps/mvt-remote-logo.js');
+ const data={positions:Array(18).fill(1),normals:Array(18).fill(2),colors:Array(18).fill(3)};
+ const original={id:'original',...data},oldLogo={id:'old-logo'};
+ const slice={osmKey:'way/1',meshIndex:0,start:0,end:9},peer={osmKey:'way/2',meshIndex:0,start:9,end:18};
+ const batch={geometry:[original],buildingSlices:[slice,peer],faces:[{ownerKey:'way/1'},{ownerKey:'way/2'}],logoState:new Map([['way/1',{ready:new Set(['old']),shell:null,shellFaces:[],overlays:new Map([['old',oldLogo]]),overlayFaces:new Map([['old',[{ownerKey:'way/1',remoteLogoId:'old'}]]])}]])};
+ const target={batch,slice,transform:{mesh:m=>m,face:f=>f}};
+ const shell={data:{positions:Array(9).fill(4),normals:Array(9).fill(5),colors:Array(9).fill(6)},texturedFaces:[{ownerKey:'way/1'}]};
+ const released=[];let serial=0;
+ const options={target,key:'way/1',shell,releaseGeometry:g=>released.push(g),nextId:k=>k+':'+ ++serial};
+ let allocations=0;
+ assert.throws(()=>replaceMvtBuildingShell({...options,createGeometry:m=>{if(++allocations===2)throw Error('allocation failed');return m;}}),/allocation failed/);
+ assert.equal(batch.geometry[0],original);
+ assert.equal(peer.start,9);
+ assert.equal(slice.logoCut,undefined);
+ assert.equal(batch.logoState.get('way/1').overlays.get('old'),oldLogo);
+ assert.equal(released.length,1);
+ released.length=0;
+ assert.equal(replaceMvtBuildingShell({...options,createGeometry:m=>m}),true);
+ assert.equal(peer.start,0);assert.equal(peer.end,9);
+ assert.deepEqual(batch.geometry[0].positions,original.positions.slice(9));
+ assert.equal(batch.logoState.get('way/1').ready.size,0);
+ assert.equal(batchLogoFaces(batch).some(f=>f.remoteLogoId==='old'),false);
+ assert.equal(batchLogoFaces(batch).some(f=>f.ownerKey==='way/2'),true);
+ assert.equal(batchLogoGeometry(batch).includes(oldLogo),false);
+ assert.deepEqual(released,[original,oldLogo]);
+ const previous=batch.logoState.get('way/1').shell;
+ released.length=0;
+ assert.equal(replaceMvtBuildingShell({...options,createGeometry:m=>m}),true);
+ assert.equal(peer.end,9);
+ assert.deepEqual(released,[previous]);
+}
+console.log('MVT building shell replacement and allocation rollback PASS');
