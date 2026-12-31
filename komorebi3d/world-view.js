@@ -94,7 +94,17 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
    throw Error('Selected MVT building changed during editing source load');
   const original=result.elements?.find(e=>e.type===type&&String(e.id)===String(id));
   if(!original||original.version!==locator.version)throw Error('OSM editing identity or version mismatch');
-  return {publicationSha:stream.snapshot.publicationSha,tileId:'15/'+locator.x+'/'+locator.y,osmSource:original};
+  stream.editingSelection={locator,original:structuredClone(original)};
+  return {publicationSha:stream.snapshot.publicationSha,tileId:'15/'+locator.x+'/'+locator.y,osmSource:structuredClone(original)};
+ }
+ // Synchronous read for editor consumers, only after explicit verified hydration.
+ function getEditingElementState(type,id){
+  const selected=mvt?.editingSelection;
+  if(disposed||!selected||selected.locator.type!==type||selected.locator.id!==String(id))return null;
+  const current=mvt.scene.getEditingLocator(type,id);
+  if(!current||current.version!==selected.locator.version)return null;
+  const original=structuredClone(selected.original);
+  return {source:'mvt',tileId:mvt.snapshot.publicationSha,ready:true,tags:{...original.tags},baseTags:{...original.tags},version:original.version,osmSource:original};
  }
  function updateBuilding(request){
   if(request?.type!=='way')return {applied:false,reason:'invalid-building'};
@@ -177,7 +187,7 @@ const logos=createMapLogoController({
     const coordinates=createMapCoordinateFrame(origin);
     const [snapshot]=await Promise.all([openMvtSnapshot({publicationSha,signal:controller.signal}),prepareLogoVisibility()]);check();
     const occluder=skyOccluderFor(coordinates);renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);
-    const stream={coordinates,snapshot,scene:null,tiles:null,state:null,firstDraw:false,started:performance.now(),draw:{frames:0,visible:0,total:0,ms:0,lastAt:0},error:null,logoWorld:{
+    const stream={coordinates,snapshot,editingSelection:null,scene:null,tiles:null,state:null,firstDraw:false,started:performance.now(),draw:{frames:0,visible:0,total:0,ms:0,lastAt:0},error:null,logoWorld:{
  genericPending:new Map(),genericReady:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},
  buildingSlices:new Map(),mapFeatures:[],ready:true,
  getLateLogoCandidates:()=>stream.scene?.getLateLogoCandidates()??[]
@@ -308,5 +318,5 @@ const logos=createMapLogoController({
  }
  function refreshSavedDrafts(){if(disposed||mvt)return;if(world?.ready&&!busy)syncSavedDrafts(world,world.mapSource,createMeshGeometry,logos);else draftDirty=true;}
  function preloadLogo(id){return !disposed&&ready&&logos.preload(id);}
- return {load,render,environment,refreshSavedDrafts,getMvtDiagnostics(){return mvtDiagnostics&&mvt?{elapsedMs:Math.round(performance.now()-mvt.started),firstDraw:mvt.firstDraw,error:mvt.error,draw:{...mvt.draw},fetch:mvt.tiles?.getDiagnostics(),scene:mvt.scene?.getDiagnostics()}:null},preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState,loadEditingTile,loadBuildingEditingSource,getBuildingOccupants:feature=>getBuildingOccupants(world,feature),getBuildingFacadeDecision:feature=>getBuildingFacadeDecision(world,feature),updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready||mvt?.state);},getMapFeatures:()=>mvt?.state?.features??world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;stopDraftObserver();controller?.abort();logos.dispose();if(!busy)release();}};
+ return {load,render,environment,refreshSavedDrafts,getMvtDiagnostics(){return mvtDiagnostics&&mvt?{elapsedMs:Math.round(performance.now()-mvt.started),firstDraw:mvt.firstDraw,error:mvt.error,draw:{...mvt.draw},fetch:mvt.tiles?.getDiagnostics(),scene:mvt.scene?.getDiagnostics()}:null},preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState:(type,id)=>mvt?getEditingElementState(type,id):getElementState(type,id),loadEditingTile,loadBuildingEditingSource,getBuildingOccupants:feature=>getBuildingOccupants(world,feature),getBuildingFacadeDecision:feature=>getBuildingFacadeDecision(world,feature),updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready||mvt?.state);},getMapFeatures:()=>mvt?.state?.features??world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;stopDraftObserver();controller?.abort();logos.dispose();if(!busy)release();}};
 }
