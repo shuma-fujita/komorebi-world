@@ -17,6 +17,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  const selected=new WeakMap();
  const jobs=new Map();
  let desired=[],complete=false,running=false,closed=false,serial=0,revision=0,failed=false;
+ let savedChanges=getSavedChanges(),savedSignature=JSON.stringify(savedChanges);
  let focus={lat:origin.latitude,lon:origin.longitude};
  const external=buildSteps===createMapBuildSteps;
  if(radiusM!==null&&(!external||!Number.isFinite(radiusM)||radiusM<=0))throw new RangeError('Invalid MVT scene radius');
@@ -59,7 +60,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  function publish(pending=true){if(!closed){refreshResidency();const snapshot=state();if(trace)trace({event:'publish',pending,buildings:snapshot.buildingCount,features:snapshot.features.length,meshes:snapshot.geometry.length});onChange({...snapshot,status:'ready',pending})}}
  function release(j){j.steps.return?.();for(const g of radiusM===null?j.geometry:activeBatches(j).flatMap(batchLogoGeometry))releaseGeometry(g);j.geometry=[];j.batches=[];j.faces=[];j.features=[];j.logoCandidates=[];j.renderInput=null;}
  function make(tile,owners){
-  const input=prepareMvtBuildInput(tile,{ownsBuilding:(id,k)=>owners.get(id)===k,changes:getSavedChanges()});
+  const input=prepareMvtBuildInput(tile,{ownsBuilding:(id,k)=>owners.get(id)===k,changes:savedChanges});
   const transform=chart.tileTransform(input.map.tile),[priorityX,priorityZ]=transform.geodeticPoint(focus);
   const steps=buildSteps(input.map,{halfSize:input.halfSize,priorityX,priorityZ,timeBatched:true,splitPreparation:true,cooperativePriority:true,externalPriority:external,streamingResidency:radiusM!==null});
   return {tile,transform,steps,halfSize:input.halfSize,renderInput:input.map,source:trace?input.map.elements:null,event:null,done:false,forget:new Set(),batchGroup:null,batches:[],geometry:[],faces:[],features:[],logoCandidates:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners),priorityX,priorityZ,processed:0,total:input.map.elements.length};
@@ -277,15 +278,20 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   getLogoTarget,
   refreshSavedChanges(){
    if(closed)return false;
-   const changes=getSavedChanges();
+   const changes=getSavedChanges(),signature=JSON.stringify(changes);
+   if(signature===savedSignature)return false;
+   savedChanges=changes;savedSignature=signature;
    let changed=false;
    for(const j of jobs.values()){
     const owned=new Set(j.ownedIds);
     const next=prepareMvtBuildInput(j.tile,{ownsBuilding:id=>owned.has(id),changes});
-    if(JSON.stringify(next.map.elements)===JSON.stringify(j.renderInput.elements))continue;
-    j.savedChangesDirty=true;changed=true;
+    const dirty=JSON.stringify(next.map.elements)!==JSON.stringify(j.renderInput.elements);
+    if(dirty||j.savedChangesDirty)changed=true;
+    j.savedChangesDirty=dirty;
    }
-   if(changed){revision++;queueDirty=true;failed=false;void pump();}
+   // Cancel an in-flight replacement even when the latest edit restores
+   // the currently published input, or only affects a not-yet-admitted tile.
+   revision++;queueDirty=true;failed=false;void pump();
    return changed;
   },
   getEditingLocator(type,id){
