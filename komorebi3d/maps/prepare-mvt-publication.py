@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Validate a generated MVT artifact and create an immutable-by-commit snapshot."""
+import argparse
+from datetime import datetime
+import hashlib
+import json
+from pathlib import Path
+import re
+import tempfile
+
+import brotli
+import mapbox_vector_tile
+
+ZOOM, EXTENT, LIMIT = 15, 16384, 32768
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+def valid_xy(x,y):
+    return type(x) is int and type(y) is int and 0 <= x < LIMIT and 0 <= y < LIMIT
+
+def source_time(path):
+    prefix = "Downloaded at (UTC): "
+    times = [s[len(prefix):] for s in path.read_text(encoding="utf-8").splitlines()
+             if s.startswith(prefix)]
+    require(len(times)==1, "Missing source download timestamp")
+    stamp = datetime.fromisoformat(times[0].replace("Z","+00:00"))
+    require(stamp.tzinfo is not None, "Source timestamp needs timezone")
+    return stamp
+
+def prepare(source, output, run_id):
+    require(re.fullmatch(r"[0-9]+",run_id), "Invalid generation run ID")
+    require(not output.exists(), "Output must not exist")
+    require(not any(p.is_symlink() for p in source.rglob("*")), "Artifact contains symlinks")
+    m = read_json(source/"manifest.json")
+    require(m["format"]=="MVT 2.1" and m["zoom"]==ZOOM and
+            m["extent"]==EXTENT and m["scheme"]=="xyz", "Unexpected tile format")
+    require(m["source"]=="OpenStreetMap contributors" and m["license"]=="ODbL-1.0",
+            "Missing source attribution")
+    require(re.fullmatch(r"[0-9a-f]{64}",m["pbf_sha256"]), "Invalid PBF checksum")
+    require(re.fullmatch(r"[0-9]+",m["pbf_run_id"]), "Invalid PBF run ID")
+    require(re.fullmatch(r"[A-Za-z0-9._-]+\.osm\.pbf",m["pbf"]), "Invalid PBF name")
+    stamp = source_time(source/"SOURCE.txt")
+    expected = {}
+    for t in m["tiles"]:
+        x,y=t["x"],t["y"]
+        require(valid_xy(x,y) and (x,y) not in expected, "Invalid or duplicate XYZ")
+        expected[x,y]=t
+    require(expected, "No nonempty tiles")
+    empty=set()
+    for x,y in m["empty_tiles"]:
+        require(valid_xy(x,y) and (x,y) not in expected and (x,y) not in empty,
+                "Invalid empty tile")
+        empty.add((x,y))
+    region=m["region"]
+    if region is not None:
+        a,b,c,d=region
+        require(valid_xy(a,b) and valid_xy(c,d) and a<=c and b<=d, "Invalid region")
+        require(all(a<=x<=c and b<=y<=d for x,y in expected.keys()|empty)
+                and len(expected)+len(empty)==(c-a+1)*(d-b+1), "Incomplete partial grid")
+    else:
+        require(not empty, "Unexpected empty tiles in full export")
+    allowed={"manifest.json","SOURCE.txt"}|{f"15/{x}/{y}.mvt" for x,y in expected}
+    actual={p.relative_to(source).as_posix() for p in source.rglob("*") if p.is_file()}
+    require(actual==allowed, "Missing or unexpected artifact files")
+    output.mkdir(parents=True)
+    entries=[]
+    for (x,y),t in sorted(expected.items()):
+        rel=Path(str(ZOOM))/str(x)/f"{y}.mvt"
+        raw=(source/rel).read_bytes()
+        require(len(raw)==t["bytes"] and len(raw)>0, f"Byte mismatch {rel}")
+        decoded=mapbox_vector_tile.decode(raw)
+        require(decoded and all(l["version"]==2 and l["extent"]==EXTENT
+                               for l in decoded.values()), f"Invalid MVT {rel}")
+        require(sum(len(l["features"]) for l in decoded.values())==t["features"],
+                f"Feature count mismatch {rel}")
+        require(all(f["properties"].get("osm_type") in ("node","way","relation")
+                    and isinstance(f["properties"].get("osm_id"),str)
+                    and f["properties"]["osm_id"].isdigit()
+                    for l in decoded.values() for f in l["features"]), f"Missing OSM identity {rel}")
+        compressed=brotli.compress(raw,quality=9)
+        require(brotli.decompress(compressed)==raw, f"Brotli mismatch {rel}")
+        target=output/rel
+        target.parent.mkdir(parents=True,exist_ok=True)
+        target.write_bytes(raw)
+        target.with_suffix(".mvt.br").write_bytes(compressed)
+        entries.append({**t,"sha256":hashlib.sha256(raw).hexdigest(),
+                        "brotli_bytes":len(compressed),
+                        "brotli_sha256":hashlib.sha256(compressed).hexdigest()})
+    m.update(tiles=entries,publication_schema=1,mvt_run_id=run_id,
+             pbf_downloaded_at=stamp.isoformat(),
+             tile_template="15/{x}/{y}.mvt",
+             brotli_template="15/{x}/{y}.mvt.br",
+             brotli_transport="explicit-decompression",
+             raw_bytes=sum(t["bytes"] for t in entries),
+             brotli_bytes=sum(t["brotli_bytes"] for t in entries))
+    (output/"manifest.json").write_text(json.dumps(m,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
+    (output/"SOURCE.txt").write_bytes((source/"SOURCE.txt").read_bytes())
+    print(f"Validated {len(entries)} tiles: raw {m['raw_bytes']:,} bytes, Brotli {m['brotli_bytes']:,} bytes")
+
+def check_replacement(target, output):
+    old=target/"manifest.json"
+    if not old.exists():
+        require(not target.exists() or not any(target.iterdir()),"Unrecognized existing distribution")
+        return
+    a,b=read_json(old),read_json(output/"manifest.json")
+    require(a.get("publication_schema")==1,"Unrecognized existing distribution schema")
+    require(datetime.fromisoformat(b["pbf_downloaded_at"])>=datetime.fromisoformat(a["pbf_downloaded_at"]),
+            "Refusing older PBF snapshot")
+    require(a["pbf"]==b["pbf"],"Refusing different PBF source in same publication directory")
+    if a["region"] is None:
+        require(b["region"] is None,"Refusing replacement of full snapshot by partial snapshot")
+    elif b["region"] is not None:
+        x0,y0,x1,y1=a["region"]
+        u0,v0,u1,v1=b["region"]
+        require(u0<=x0 and v0<=y0 and u1>=x1 and v1>=y1,
+                "Refusing partial replacement that removes published coverage")
+
+def self_test():
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp); src=root/"src"; out=root/"out"
+        p=src/"15/1/2.mvt";p.parent.mkdir(parents=True)
+        raw=mapbox_vector_tile.encode([{"name":"roads","features":[{"geometry":"LINESTRING (0 0, 1 1)","properties":{"osm_type":"way","osm_id":"123"}}]}],default_options={"extents":EXTENT})
+        p.write_bytes(raw)
+        m={"format":"MVT 2.1","zoom":15,"extent":EXTENT,"scheme":"xyz",
+           "source":"OpenStreetMap contributors","license":"ODbL-1.0","pbf_sha256":"a"*64,
+           "pbf_run_id":"1","pbf":"test.osm.pbf","tiles":[{"x":1,"y":2,"bytes":len(raw),"features":1}],
+           "empty_tiles":[],"region":[1,2,1,2]}
+        (src/"manifest.json").write_text(json.dumps(m))
+        (src/"SOURCE.txt").write_text("Downloaded at (UTC): 2026-12-30T00:00:00+00:00\n")
+        prepare(src,out,"2")
+        require(brotli.decompress((out/"15/1/2.mvt.br").read_bytes())==raw,"Round trip failed")
+        check_replacement(out,out)
+        (src/"15/1/2.mvt").write_bytes(raw+b"x")
+        try:
+            prepare(src,root/"bad","3")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Corrupt artifact accepted")
+    print("Publication self-test passed")
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--source",type=Path)
+    p.add_argument("--output",type=Path)
+    p.add_argument("--run-id")
+    p.add_argument("--check-replacement",type=Path)
+    p.add_argument("--self-test",action="store_true")
+    args=p.parse_args()
+    if args.self_test:
+        self_test()
+    elif args.check_replacement is not None:
+        check_replacement(args.check_replacement,args.output)
+    elif args.source and args.output and args.run_id:
+        prepare(args.source,args.output,args.run_id)
+    else:
+        p.error("Missing arguments")

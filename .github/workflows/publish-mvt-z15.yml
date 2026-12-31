@@ -1,0 +1,80 @@
+name: Publish XYZ Z15 MVT snapshot
+on:
+  workflow_dispatch:
+    inputs:
+      mvt_run_id:
+        description: 'Successful MVT generation run ID'
+        type: string
+        required: true
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-xyz-z15-mvt
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install publication dependencies
+        run: python -m pip install --disable-pip-version-check brotli==1.1.0 mapbox-vector-tile==2.2.0
+      - name: Restore successful generation artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MVT_RUN_ID: ${{ inputs.mvt_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$MVT_RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MVT_RUN_ID" > "$RUNNER_TEMP/mvt-run.json"
+          jq -e '.conclusion == "success" and .head_branch == "main" and .path == ".github/workflows/geofabrik-mvt-z15-manual.yml"' "$RUNNER_TEMP/mvt-run.json" >/dev/null
+          gh run download "$MVT_RUN_ID" --repo "$GITHUB_REPOSITORY" --name geofabrik-mvt-z15 --dir "$RUNNER_TEMP/mvt-source"
+      - name: Validate and prepare distribution snapshot
+        env:
+          MVT_RUN_ID: ${{ inputs.mvt_run_id }}
+        run: |
+          set -euo pipefail
+          python komorebi3d/maps/prepare-mvt-publication.py --self-test
+          python komorebi3d/maps/prepare-mvt-publication.py --source "$RUNNER_TEMP/mvt-source" --output "$RUNNER_TEMP/mvt-publish" --run-id "$MVT_RUN_ID"
+      - name: Commit only MVT snapshot
+        id: publish
+        run: |
+          set -euo pipefail
+          target=komorebi3d/maps/data/mvt-z15
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main
+            git reset --hard origin/main
+            python komorebi3d/maps/prepare-mvt-publication.py --check-replacement "$target" --output "$RUNNER_TEMP/mvt-publish"
+            mkdir -p "$target"
+            rsync -a --delete "$RUNNER_TEMP/mvt-publish/" "$target/"
+            git add -A -- "$target"
+            if git diff --cached --quiet; then
+              sha="$(git rev-parse HEAD)"
+              break
+            fi
+            git commit -m "Publish validated XYZ Z15 MVT snapshot"
+            if git push origin HEAD:main; then
+              sha="$(git rev-parse HEAD)"
+              break
+            fi
+            sleep 3
+          done
+          test -n "${sha:-}"
+          echo "publication_sha=$sha" >> "$GITHUB_OUTPUT"
+          {
+            echo "## MVT snapshot published"
+            echo "Commit: $sha"
+            echo "Manifest: https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$sha/$target/manifest.json"
+            echo "Tile URL: https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$sha/$target/15/{x}/{y}.mvt"
+            echo "Brotli sidecar: append .br (explicit decompression required)"
+            echo "No legacy JSON changes or consumer notifications."
+          } >> "$GITHUB_STEP_SUMMARY"
