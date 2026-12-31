@@ -364,7 +364,7 @@ def write_editing_sources(pbf, out, db, tiles, digest):
         path.write_bytes(payload)
         tile["editing"]={"bytes":len(payload),"sha256":hashlib.sha256(payload).hexdigest(),"elements":len(records)}
 
-def export(pbf,out,region):
+def export(pbf,out,region,*,binary_editing=False):
     if out.exists():
         raise FileExistsError(out)
     started = time.monotonic()
@@ -410,12 +410,19 @@ def export(pbf,out,region):
             for y in range(region[1],region[3]+1) if (x,y) not in present]
         with pbf.open("rb") as stream:
             digest = hashlib.file_digest(stream,"sha256").hexdigest()
-        write_editing_sources(pbf,out,db,tiles,digest)
+        if binary_editing:
+            groups = shared_editing_groups(pbf,db)
+            write_binary_editing_tiles(out,tiles,digest,
+                assemble_tile_editing_bundles(pbf,db,groups))
+        else:
+            write_editing_sources(pbf,out,db,tiles,digest)
         report = {"format":"MVT 2.1","zoom":Z,"extent":EXTENT,"scheme":"xyz",
                   "source":"OpenStreetMap contributors","license":"ODbL-1.0",
                   "pbf":pbf.name,"pbf_sha256":digest,"region":region,"tiles":tiles,
                   "empty_tiles":empty,"counts":dict(store.counts),
                   "elapsed_seconds":round(time.monotonic()-started,2)}
+        if binary_editing:
+            report["editing_binary_format"] = "KED1"
         (out/"manifest.json").write_text(json.dumps(report,ensure_ascii=False)+"\n")
         print(f"Generated {len(tiles)} nonempty tiles, {len(empty)} empty, "
               f"{sum(t['bytes'] for t in tiles):,} bytes",flush=True)
@@ -532,6 +539,17 @@ def self_test():
                     raise AssertionError("Wrong editing tile accepted")
 
             assert set(exact["dependencies"])=={f"node/{i}" for i in range(1,5)}
+        binary_export = root/"binary-export"
+        export(pbf,binary_export,selection("partial",35.78444,139.90061,1),binary_editing=True)
+        binary_manifest = json.loads((binary_export/"manifest.json").read_text())
+        assert binary_manifest["editing_binary_format"]=="KED1"
+        assert not (binary_export/"editing").exists()
+        bt = binary_manifest["tiles"][0]
+        payload = (binary_export/"editing-binary"/str(Z)/str(bt["x"])/f'{bt["y"]}.bin').read_bytes()
+        assert hashlib.sha256(payload).hexdigest()==bt["editing_binary"]["sha256"]
+        actual = decode_tile_editing_bundle(payload,bt["x"],bt["y"],binary_manifest["pbf_sha256"],"way/123")
+        assert actual["building"]==originals["way/123"]
+        assert [e["id"] for e in actual["tenants"]]==[5]
         assert len(manifest["tiles"])==1
         tile=manifest["tiles"][0]
         payload=(out/"editing"/str(Z)/str(tile["x"])/f'{tile["y"]}.json').read_bytes()
@@ -553,6 +571,7 @@ if __name__=="__main__":
     p.add_argument("--latitude",type=float,default=35.78444)
     p.add_argument("--longitude",type=float,default=139.90061)
     p.add_argument("--grid-size",type=int,default=5)
+    p.add_argument("--binary-editing",action="store_true",help="Experimental unpublished editing format")
     p.add_argument("--self-test",action="store_true")
     args=p.parse_args()
     if args.self_test:
@@ -560,4 +579,4 @@ if __name__=="__main__":
     else:
         if not args.pbf or not args.pbf.is_file() or not args.output_dir:
             p.error("Existing local --pbf and --output-dir required")
-        export(args.pbf,args.output_dir,selection(args.mode,args.latitude,args.longitude,args.grid_size))
+        export(args.pbf,args.output_dir,selection(args.mode,args.latitude,args.longitude,args.grid_size),binary_editing=args.binary_editing)
