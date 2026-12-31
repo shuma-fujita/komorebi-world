@@ -159,6 +159,8 @@ def materialize_building_editing_group(key, children, records):
 
     records maps type/id to original PBF records, not MVT features.
     """
+    metadata = {child['key']: child['outsideFootprint'] for child in children if isinstance(child,dict)}
+    children = [child['key'] if isinstance(child,dict) else child for child in children]
     required = {}
     def include(identity):
         if identity in required:
@@ -177,7 +179,8 @@ def materialize_building_editing_group(key, children, records):
     for child in children:
         include(child)
     roots = {key, *children}
-    return {"building": required[key],
+    return {**({"tenant_metadata": {child: {"outsideFootprint": value} for child,value in sorted(metadata.items()) if child != key}} if metadata else {}),
+            "building": required[key],
             "tenants": [required[child] for child in sorted(set(children)) if child != key],
             "dependencies": {identity: required[identity] for identity in sorted(required)
                              if identity not in roots}}
@@ -228,7 +231,7 @@ def assemble_tile_editing_bundles(pbf, db, groups):
     for _, tile_groups in tile_building_editing_groups(db, groups):
         for key, children in tile_groups.items():
             identities.add(key)
-            identities.update(children)
+            identities.update(child['key'] if isinstance(child,dict) else child for child in children)
     records = read_building_editing_records(pbf, identities)
     bundles = {key: materialize_building_editing_group(key, groups[key], records)
                for key in sorted(identities.intersection(groups))}
@@ -276,7 +279,7 @@ def decode_tile_editing_bundle(payload, x, y, digest, key):
         raise ValueError("Editing building identity mismatch")
     return bundle
 
-def shared_editing_groups(pbf, db):
+def shared_editing_groups(pbf, db, *, include_metadata=False):
     """Use the existing World directory matcher, with exact PBF coordinates."""
     import subprocess
     elements = []
@@ -332,7 +335,7 @@ def shared_editing_groups(pbf, db):
         for point in ([p] if e["type"]=="node" else p) for v in point])+1
     result = subprocess.run(["node","--experimental-default-type=module",
         str(Path(__file__).with_name("building-editing-ownership.mjs"))],
-        input=json.dumps(dict(elements=elements,positions=positions,halfSize=half_size)),
+        input=json.dumps(dict(elements=elements,positions=positions,halfSize=half_size,includeMetadata=include_metadata)),
         text=True,capture_output=True,check=True)
     groups = json.loads(result.stdout)
     # The shared directory currently assigns tenants only to building ways.
@@ -528,6 +531,7 @@ def self_test():
             store.add(box(139.9006123,35.7844123,139.9007123,35.7845123),
                       {"building":"yes"},"polygon","way",123,7)
             assert shared_editing_groups(pbf,db)=={"way/123":["node/5"]}
+            assert shared_editing_groups(pbf,db,include_metadata=True)=={"way/123":[{"key":"node/5","outsideFootprint":False}]}
             store.add(box(139.9006123,35.7844123,139.9007123,35.7845123),
                       {"building:part":"yes"},"polygon","way",124,1)
             store.add(box(139.9006123,35.7844123,139.9007123,35.7845123),
