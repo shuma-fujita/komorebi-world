@@ -61,7 +61,7 @@ console.log('Exact editing source integrity and lazy loading checks passed');
 const {deflateSync}=await import('node:zlib');
 const dependencies=Object.fromEntries(original.nodes.map((id,i)=>['node/'+id,{type:'node',id,version:1,visible:true,tags:{},...original.geometry[i]}]));
 const tenant={type:'node',id:99,version:2,visible:true,tags:{shop:'yes',name:'Fixture'},...original.geometry[0]};
-const bundle={building:original,tenants:[tenant],dependencies};
+const bundle={building:original,tenants:[tenant],dependencies,tenant_metadata:{'node/99':{outsideFootprint:true}}};
 const block=deflateSync(JSON.stringify(bundle));
 // A second deliberately invalid block proves that only the requested block is decoded.
 const other=Buffer.from('not a compressed block');
@@ -81,6 +81,7 @@ assert.equal(binaryRequests.length,3);
 assert.ok(binaryRequests.at(-1).endsWith('/editing-binary/15/'+x+'/'+y+'.bin'));
 assert.deepEqual(loaded.building,original);
 assert.deepEqual(loaded.tenants,[tenant]);
+assert.deepEqual(loaded.tenantMetadata,{'node/99':{outsideFootprint:true}});
 assert.deepEqual(loaded.elements,[original,tenant,...Object.values(dependencies)]);
 await assert.rejects(binarySnapshot.loadEditingBuilding(x,y,{key:'way/123',version:8}),/version/);
 await assert.rejects(binarySnapshot.loadEditingBuilding(x,y,{key:'way/999',version:7}),/unavailable/);
