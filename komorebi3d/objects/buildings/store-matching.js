@@ -186,8 +186,9 @@ export function collectWayOwners(elements,project,halfSize){
 export function registeredBuildingTenants(elements,project,halfSize,buildingId){
  return (collectBuildingTenants(elements.filter(e=>!e.komorebiDraft||isRegisteredFacility(e)),project,halfSize).get(buildingId)||[]);
 }
-export function buildingTenantDirectory(elements,project,halfSize,buildingId){
- return registeredBuildingTenants(elements,project,halfSize,buildingId).filter(t=>!t.sameBuilding).flatMap(t=>{
+// Both directory display and offline editing packaging consume this list.
+function directoryEntries(tenants,buildingId){
+ return tenants.filter(t=>!t.sameBuilding).flatMap(t=>{
   const name=String(t.tags['name:ja']||t.tags.name||'').trim();
   if(!name)return [];
   const base={osmType:t.type,osmId:t.id,osmVersion:t.version,name,tags:t.tags};
@@ -195,4 +196,22 @@ export function buildingTenantDirectory(elements,project,halfSize,buildingId){
   if(t.type==='way'&&t.polygon)return [{...base,kind:'tenant-way',polygon:t.polygon,ownerBuildingId:buildingId}];
   return [];
  }).sort(compareTenantLevel);
+}
+
+export function buildingTenantDirectory(elements,project,halfSize,buildingId){
+ return directoryEntries(registeredBuildingTenants(elements,project,halfSize,buildingId),buildingId);
+}
+
+// Offline packaging uses the same directory membership, not a second
+// geometric ownership algorithm. The caller supplies the normal map chart.
+export function buildingEditingOwnership(elements,project,halfSize){
+ const registered=elements.filter(e=>!e.komorebiDraft||isRegisteredFacility(e));
+ const tenants=collectBuildingTenants(registered,project,halfSize);
+ const result=new Map();
+ for(const e of registered){
+  if(e.type!=='way'||!e.tags?.building||e.tags.building==='no')continue;
+  result.set('way/'+e.id,directoryEntries(tenants.get(e.id)||[],e.id)
+   .map(t=>t.osmType+'/'+t.osmId));
+ }
+ return result;
 }
