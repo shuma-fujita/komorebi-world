@@ -155,7 +155,7 @@ assert.equal(elementState(false,sampleMap,true,()=>null)('way',1).ready,false);a
  const requests=[];
  const stream={scene:{getEditingLocator:()=>locator},snapshot:{
   publicationSha:'a'.repeat(40),manifest:{editing_binary_template:'editing-binary/15/{x}/{y}.bin'},
-  async loadEditingBuilding(x,y,options){requests.push({x,y,key:options.key,version:options.version});return {elements:[building,tenant]};}
+  async loadEditingBuilding(x,y,options){requests.push({x,y,key:options.key,version:options.version});return {elements:[building,tenant],tenants:[tenant]};}
  }};
  const load=make(stream,false,()=>{throw Error('Unexpected legacy fetch');});
  const editingTile={x:29119,y:12891,publicationSha:stream.snapshot.publicationSha};
@@ -167,5 +167,6 @@ assert.equal(elementState(false,sampleMap,true,()=>null)('way',1).ready,false);a
  assert.equal(result.tileId,'15/29119/12891');
  assert.deepEqual(stream.editingSelection.originals.get('node/99'),tenant);
  assert.notEqual(stream.editingSelection.originals.get('node/99'),tenant);
+ assert.deepEqual(stream.editingSelection.tenantKeys,['node/99']);
  console.log('Explicit tap tile hydration and tenant originals PASS');
 }

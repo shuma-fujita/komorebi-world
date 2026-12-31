@@ -24,6 +24,7 @@ import {mapObjectRenderPose,mapCameraRenderPose} from './maps/map-render-pose.js
 import {listOsmChanges} from './maps/osm-pending-changes.js';
 import {syncSavedDrafts,observeSavedDrafts} from './maps/saved-draft-overlay.js';
 import {updateMapElement} from './maps/map-building-update.js';
+import {assignedBuildingTenant} from './objects/buildings/store-matching.js?v=way-owner-20261219';
 import {getBuildingOccupants,getBuildingFacadeDecision} from './maps/editor-world-access.js';
 import {selectMapBuilding} from './maps/map-building-selection.js';
 import {placeObjectPoint,unplaceObjectPoint} from './maps/object-placement.js';
@@ -114,7 +115,7 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
    throw Error('Selected MVT building changed during editing source load');
   const original=result.elements?.find(e=>e.type===type&&String(e.id)===String(id));
   if(!original||original.version!==locator.version)throw Error('OSM editing identity or version mismatch');
-  stream.editingSelection={locator,originals:new Map(result.elements.map(element=>[element.type+'/'+element.id,structuredClone(element)]))};
+  stream.editingSelection={locator,tenantKeys:binary?result.tenants.map(e=>e.type+'/'+e.id):null,originals:new Map(result.elements.map(element=>[element.type+'/'+element.id,structuredClone(element)]))};
   return {publicationSha:stream.snapshot.publicationSha,tileId:'15/'+address.x+'/'+address.y,osmSource:structuredClone(original)};
  }
  // Synchronous read for editor consumers, only after explicit verified hydration.
@@ -358,6 +359,9 @@ const logos=createMapLogoController({
   if(!mvt)return getBuildingOccupants(world,feature);
   const selected=currentEditingSelection();
   if(!selected||selected.locator.type!==feature?.osmType||selected.locator.id!==String(feature?.osmId))throw Error('編集原本を確認できません');
+  if(selected.tenantKeys){
+   return selected.tenantKeys.map(key=>assignedBuildingTenant(selected.originals.get(key),mvt.coordinates.xy));
+  }
   const elements=[...selected.originals.values()];
   const original=selected.originals.get(selected.locator.type+'/'+selected.locator.id);
   return getBuildingOccupants({sourceMap:{elements},coordinates:mvt.coordinates,mapFeatures:[{...feature,osmId:original.id}],ready:true},{...feature,osmId:original.id});
