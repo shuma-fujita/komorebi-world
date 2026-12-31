@@ -254,6 +254,32 @@ def self_test():
             decoded=mapbox_vector_tile.decode((Path(tmp)/str(Z)/str(t["x"])/f'{t["y"]}.mvt').read_bytes())
             assert decoded["roads"]["features"][0]["properties"]["osm_id"]=="123"
             assert decoded["buildings"]["features"][0]["properties"]["osm_id"]=="456"
+    # Exercise the actual PBF reader, not reconstructed MVT coordinates.
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp)
+        pbf=root/"fixture.osm.pbf"
+        writer=osmium.SimpleWriter(str(pbf))
+        coords=[(139.9006123,35.7844123),(139.9007123,35.7844123),
+                (139.9007123,35.7845123),(139.9006123,35.7845123)]
+        for i,(lon,lat) in enumerate(coords,1):
+            writer.add_node(osmium.osm.mutable.Node(id=i,version=1,visible=True,location=(lon,lat)))
+        writer.add_way(osmium.osm.mutable.Way(id=123,version=7,visible=True,
+                       nodes=[1,2,3,4,1],tags={"building":"yes","name":"Exact original"}))
+        writer.close()
+        out=root/"export"
+        export(pbf,out,selection("partial",35.78444,139.90061,1))
+        manifest=json.loads((out/"manifest.json").read_text())
+        assert len(manifest["tiles"])==1
+        tile=manifest["tiles"][0]
+        payload=(out/"editing"/str(Z)/str(tile["x"])/f'{tile["y"]}.json').read_bytes()
+        assert hashlib.sha256(payload).hexdigest()==tile["editing"]["sha256"]
+        doc=json.loads(payload)
+        assert doc["pbf_sha256"]==manifest["pbf_sha256"]
+        record=next(e for e in doc["elements"] if e["type"]=="way" and e["id"]==123)
+        assert record["version"]==7 and record["visible"] is True
+        assert record["nodes"]==[1,2,3,4,1]
+        assert record["tags"]=={"building":"yes","name":"Exact original"}
+        assert record["geometry"]==[dict(lat=lat,lon=lon) for lon,lat in coords+[coords[0]]]
     print("Synthetic XYZ / boundary / MVT round-trip checks passed")
 
 if __name__=="__main__":
