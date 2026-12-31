@@ -3,6 +3,8 @@ import {prepareMvtBuildInput} from './mvt-build-input.js';
 import {createMvtRenderFrame} from './mvt-render-frame.js';
 import {createMapBuildSteps} from './map-builder.js';
 import {releasePublishedMeshData} from './map-geometry-share.js';
+import {batchLogoGeometry,batchLogoFaces,applyMvtRemoteLogoPatch} from './mvt-remote-logo.js';
+import {createLateLogoCandidateIndex} from './map-builder.js';
 import {shouldReprioritize,priorityDistanceSq,comparePriority,transformHorizontalBounds,boundsDistanceSq,residencyGroup} from './map-priority.js';
 
 // Merge feature frontiers, not entire tile builds. Each suspended generator
@@ -32,7 +34,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  const state=()=>{const a=[...jobs.values()];
   if(radiusM===null)return {tiles:a.filter(j=>j.geometry.length).map(j=>key(j.tile)),geometry:a.flatMap(j=>j.geometry),faces:a.flatMap(j=>j.faces),features:a.flatMap(j=>j.features),buildingCount:a.reduce((n,j)=>n+j.count,0),buildingKeys:a.flatMap(j=>j.buildingKeys),logoCandidates:a.flatMap(j=>j.logoCandidates)};
   const batches=a.flatMap(activeBatches),buildingKeys=batches.flatMap(b=>b.buildingKeys);
-  return {tiles:a.filter(j=>activeBatches(j).some(b=>b.geometry.length)).map(j=>key(j.tile)),geometry:batches.flatMap(b=>b.geometry),faces:batches.flatMap(b=>b.faces),features:batches.flatMap(b=>b.features),buildingCount:buildingKeys.length,buildingKeys,logoCandidates:batches.flatMap(b=>b.logoCandidates)};
+  return {tiles:a.filter(j=>activeBatches(j).some(b=>b.geometry.length)).map(j=>key(j.tile)),geometry:batches.flatMap(batchLogoGeometry),faces:batches.flatMap(batchLogoFaces),features:batches.flatMap(b=>b.features),buildingCount:buildingKeys.length,buildingKeys,logoCandidates:batches.flatMap(b=>b.logoCandidates)};
  };
  // Retire complete distant batches, including the CPU vertex copies.
  // Keep source preparation and requeue only their exact source indices.
@@ -44,9 +46,9 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
    for(const b of j.batches){
     const distance=boundsDistanceSq(b.bounds,...point);
     if(distance===null||distance<=(radiusM+retentionMarginM)**2){keep.push(b);continue;}
-    for(const g of b.geometry)releaseGeometry(g);
+    for(const g of batchLogoGeometry(b))releaseGeometry(g);
     for(const i of b.indices){j.consumed.delete(i);j.forget.add(i);metrics.requeuedFeatures++;}
-    b.geometry.length=0;b.faces.length=0;b.features.length=0;b.buildingKeys.length=0;b.buildingSlices.length=0;b.logoCandidates.length=0;
+    b.geometry.length=0;b.faces.length=0;b.features.length=0;b.buildingKeys.length=0;b.buildingSlices.length=0;b.logoCandidates.length=0;b.localFeatures.length=0;b.logoState?.clear();
     metrics.retiredBatches++;metrics.evictedBatches++;changed=true;queueDirty=true;
    }
    j.batches=keep;
@@ -54,7 +56,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   return changed;
  }
  function publish(pending=true){if(!closed){refreshResidency();const snapshot=state();if(trace)trace({event:'publish',pending,buildings:snapshot.buildingCount,features:snapshot.features.length,meshes:snapshot.geometry.length});onChange({...snapshot,status:'ready',pending})}}
- function release(j){j.steps.return?.();for(const g of radiusM===null?j.geometry:activeBatches(j).flatMap(b=>b.geometry))releaseGeometry(g);j.geometry=[];j.batches=[];j.faces=[];j.features=[];j.logoCandidates=[];j.renderInput=null;}
+ function release(j){j.steps.return?.();for(const g of radiusM===null?j.geometry:activeBatches(j).flatMap(batchLogoGeometry))releaseGeometry(g);j.geometry=[];j.batches=[];j.faces=[];j.features=[];j.logoCandidates=[];j.renderInput=null;}
  function make(tile,owners){
   const input=prepareMvtBuildInput(tile,{ownsBuilding:(id,k)=>owners.get(id)===k});
   const transform=chart.tileTransform(input.map.tile),[priorityX,priorityZ]=transform.geodeticPoint(focus);
@@ -92,7 +94,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
     // The referenced renderInput is reconstructed from quantized MVT and MUST
     // never be exposed to the authoritative OSM editor/save pipeline.
     const buildingSlices=(e.batch.buildingSlices||[]).map(({osmKey,meshIndex,start,end})=>({osmKey,meshIndex,start,end}));
-   const faces=(e.batch.texturedFaces||[]).map(j.transform.face),features=(e.batch.mapFeatures||[]).map(f=>convertFeature(j,f));
+   const faces=(e.batch.texturedFaces||[]).map(j.transform.face),features=(e.batch.mapFeatures||[]).map(f=>convertFeature(j,f)),localFeatures=e.batch.mapFeatures||[];
     // MVT must preserve shared-builder logo candidates as tile-owned render
     // inputs. These follow the same spatial residency as the building batches;
     // coordinates are transformed once into the common scene chart.
@@ -110,7 +112,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
      // Include rendered extents, e.g. road width, not merely OSM centerlines.
      for(const g of geometry)for(let i=0;i<g.positions.length;i+=3){const x=g.positions[i],z=g.positions[i+2];bounds[0]=Math.min(bounds[0],x);bounds[1]=Math.max(bounds[1],x);bounds[2]=Math.min(bounds[2],z);bounds[3]=Math.max(bounds[3],z);}
     }
-    j.batches.push({active:true,bounds,indices:e.batch.sourceIndices||[],geometry,faces,features,buildingKeys,buildingSlices,logoCandidates});
+    j.batches.push({active:true,bounds,indices:e.batch.sourceIndices||[],geometry,faces,features,localFeatures:[...localFeatures],buildingKeys,buildingSlices,logoCandidates});
     // The streaming scene has copied these arrays. Avoid retaining a second
     // complete raw vertex set in the suspended shared builder.
     releasePublishedMeshData(e.batch);
@@ -262,14 +264,42 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  function getLogoTarget(osmKey){
   if(closed||typeof osmKey!=='string')return null;
   for(const j of jobs.values())for(const batch of activeBatches(j)){
-   const slice=batch.buildingSlices.find(s=>s.osmKey===osmKey);
-   if(slice&&j.renderInput&&batch.geometry[slice.meshIndex])
+   const slice=batch.buildingSlices.find(s=>s.osmKey===osmKey)??null;
+   const feature=batch.features.find(f=>f.type==='building'&&f.osmType+'/'+f.osmId===osmKey);
+   if(j.renderInput&&(slice||feature))
     return {renderInput:j.renderInput,transform:j.transform,batch,slice};
   }
   return null;
  }
  return {
   getLogoTarget,
+  getLogoReady(osmKey){return getLogoTarget(osmKey)?.batch.logoState?.get(osmKey)?.ready??null;},
+  // A loaded image triggers one targeted rebuild via the common facade
+  // composer. The old JSON loader is not involved.
+  applyRemoteLogo(osmKey,ids){
+   const target=getLogoTarget(osmKey);
+   if(!target||!ids?.length)return false;
+   const applied=applyMvtRemoteLogoPatch({
+    target,key:osmKey,ids,createGeometry,releaseGeometry,
+    nextId:kind=>'mvt-scene:'+kind+':'+ ++serial
+   });
+   if(applied)publish();
+   return applied;
+  },
+  getLateLogoCandidates(){
+   const result=[];
+   for(const j of jobs.values()){
+    if(!j.renderInput)continue;
+    const local=[...activeBatches(j)].flatMap(b=>b.localFeatures);
+    if(!local.length)continue;
+    const index=createLateLogoCandidateIndex(j.renderInput);
+    for(const candidate of index?.candidates(local)||[]){
+     const p=j.transform.point([candidate.centerX,0,candidate.centerZ]);
+     result.push({...candidate,centerX:p[0],centerZ:p[2]});
+    }
+   }
+   return result;
+  },
   update(tiles,{complete:ready=true}={}){
    if(closed)return;
    if(ready===complete&&tiles.length===desired.length&&tiles.every((t,i)=>t===desired[i]))return;

@@ -2,6 +2,7 @@ import {createPhysicalRenderController} from './physical-render-controller.js';
 import {skyOccluderFor} from './sky-occluder.js';
 import {beginPerformanceFrame,markPerformance,renderMeasured,finishPerformanceFrame} from './performance-diagnostics.js';
 import {createMapLogoController} from './maps/map-logo-controller.js';
+import {refreshRemoteLogoBuilding} from './maps/remote-logo-geometry.js';
 import {createRenderer} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@86ed7f7b426707e0e1cc41eaa9196664bfbfbc2c/engine/graphics/renderer/RendererFactory.js';
 import {createMeshGeometry,createMeshRenderSnapshot} from 'https://cdn.jsdelivr.net/gh/shuma-fujita/komorebi-engine@86ed7f7b426707e0e1cc41eaa9196664bfbfbc2c/engine/graphics/renderer/MeshRenderSnapshot.js';
 import {prepareLogoVisibility} from './maps/logo-registry-source.js?v=emission-settings-20261208';
@@ -111,7 +112,16 @@ function releaseRemovedGeometry(){
  for(const g of uploadedCandidates)if(!retained.has(g))renderer.releaseGeometry(g);
  uploadedCandidates=retained;
 }
-const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,getFocus:()=>poseState,createMeshGeometry,status,onSwap:(world,key)=>shareLiveBuilding(session,world,key)});
+const logos=createMapLogoController({
+ getWorld:()=>mvt?.logoWorld??world,getFacades:()=>facades,getFocus:()=>poseState,createMeshGeometry,status,
+ onSwap:(target,key)=>{if(!mvt)shareLiveBuilding(session,target,key);},
+ replaceBuilding:(target,key,ids,make)=>{
+  if(!mvt)return refreshRemoteLogoBuilding(target,key,ids,make);
+  const applied=mvt.scene?.applyRemoteLogo(key,ids)??false;
+  if(applied){const ready=mvt.scene.getLogoReady(key);if(ready)target.genericReady.set(key,new Set(ready));}
+  return applied;
+ }
+});
 
 
  let draftDirty=false;
@@ -128,7 +138,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   try{
    // Optional image metadata and Registry requests run in parallel with map loading.
    // Neither is a prerequisite for renderer initialization or geometry generation.
-   if(kind==='map')logos.start();
+   if(kind==='map'||kind==='mvt')logos.start();
    const instance=await createRenderer(backend,{profile:'mesh',settings:{background:{color:'#c0d6c5'},fog:{enabled:legacyFog,mode:'linear',color:'#c0d6c5',start:kind==='forest'?120:1000,end:kind==='forest'?220:2200}}});
    if(disposed){instance.dispose();check();}
    renderer=instance;renderer.setRawStarDisplay(rawStarDisplay);if(sunDiscRadiusDegrees!==undefined)renderer.setSunDiscRadiusDegrees(sunDiscRadiusDegrees);await renderer.initialize({canvas});check();if(attachEnvironment)detach=environment.attach(renderer,{physical:Boolean(environment.physicalLighting)});
@@ -143,12 +153,25 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
     const coordinates=createMapCoordinateFrame(origin);
     const [snapshot]=await Promise.all([openMvtSnapshot({publicationSha,signal:controller.signal}),prepareLogoVisibility()]);check();
     const occluder=skyOccluderFor(coordinates);renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);
-    const stream={coordinates,scene:null,tiles:null,state:null,firstDraw:false,started:performance.now(),draw:{frames:0,visible:0,total:0,ms:0,lastAt:0},error:null};mvt=stream;
+    const stream={coordinates,scene:null,tiles:null,state:null,firstDraw:false,started:performance.now(),draw:{frames:0,visible:0,total:0,ms:0,lastAt:0},error:null,logoWorld:{
+ genericPending:new Map(),genericReady:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},
+ buildingSlices:new Map(),mapFeatures:[],ready:true,
+ getLateLogoCandidates:()=>stream.scene?.getLateLogoCandidates()??[]
+ }};mvt=stream;
     const ownedRenderer=renderer;
     stream.scene=createMvtScene({origin,radiusM:mvtRadiusM,diagnostics:mvtDiagnostics,createGeometry:createMeshGeometry,releaseGeometry:g=>{if(renderer===ownedRenderer)ownedRenderer.releaseGeometry(g)},yieldFrame,onChange:state=>{
      if(disposed||mvt!==stream)return;
      if(state.status==='error'){stream.error=state.error;status('MVT生成失敗: '+state.error);return}
-     stream.state=state;status('MVT表示 '+state.tiles.length+' tiles / '+state.buildingCount+' 建物'+(state.pending?' / 追加生成中':''));
+     stream.state=state;
+     const logoWorld=stream.logoWorld;
+     const visibleKeys=new Set([...state.buildingKeys,...state.features.filter(f=>f.type==='building').map(f=>f.osmType+'/'+f.osmId)]);
+     for(const map of [logoWorld.genericPending,logoWorld.genericReady,logoWorld.genericFallbacks,logoWorld.genericLogoPriority.centers])
+      for(const key of map.keys())if(!visibleKeys.has(key))map.delete(key);
+     logoWorld.genericLogoPriority.dirty=true;
+     logoWorld.buildingSlices=new Map([...visibleKeys].map(key=>[key,true]));
+     logoWorld.mapFeatures=state.features;
+     logos.publishBatch({genericLogoCandidates:state.logoCandidates,mapFeatures:[]});
+     status('MVT表示 '+state.tiles.length+' tiles / '+state.buildingCount+' 建物'+(state.pending?' / 追加生成中':''));
     }});
     stream.tiles=createMvtTileSession({snapshot,initialCenterOnly:true,radiusM:mvtRadiusM,maxConcurrent:2,onChange:state=>{
      if(disposed||mvt!==stream)return;
@@ -226,6 +249,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
   if(physical){const observer=environment.getObserver();physical.request({...observer,minutes:environment.getMinutes(),moonGain:environment.getMoonGain(),heightM:Math.max(0,camera.eye[1])});}
   if(forest){resize();const scene=forest.map(o=>({...o,...forestVisibility(o.name)}));const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...scene,...objects]});if(sample){sample.totalMeshes=scene.length;sample.visibleMeshes=scene.length;sample.excludedMeshes=0;markPerformance(sample,'snapshotMs');}drawFrame(snapshot,[],sample);completed=true;return true;}
   if(mvt){
+   try{logos.refresh();}catch(error){console.warn('Optional MVT logo update failed',error);}
    const visible=visibleGeometry(pose,canvas.clientWidth/Math.max(1,canvas.clientHeight));
    const horizontalClip={center:[focus.x,focus.z],radius:mvtRadiusM};
    const meshes=(mvt.state?.geometry??[]).filter(visible).map(g=>({id:g.id,geometry:g,position:[0,0,0],horizontalClip}));

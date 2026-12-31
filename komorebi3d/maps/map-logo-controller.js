@@ -6,7 +6,7 @@ import {priorityDistanceSq,comparePriority,shouldReprioritize} from './map-prior
 import {createLateLogoCandidateIndex} from './map-builder.js?v=production-share-3';
 import {prepareFacadeImageMetadata} from './map-facade-textures.js?v=startup-direct-20261207';
 // One lifecycle for Builder and Play. GPU resources remain owned by each view.
-export function createMapLogoController({getWorld,getFacades,getFocus,createMeshGeometry,status=()=>{},onSwap=()=>{}}){
+export function createMapLogoController({getWorld,getFacades,getFocus,createMeshGeometry,status=()=>{},onSwap=()=>{},replaceBuilding=null}){
  let registryDirty=true,disposed=false;
 const wikiFailed=new Set();
 const failed=id=>id.startsWith('registry:')?Boolean(registryImageError(id)):wikiFailed.has(id);
@@ -21,8 +21,9 @@ function refreshLogos(){
  if(disposed||!world||!facades)return;
  if(registryDirty){
   registryDirty=false;
-  world.registryLogoIndex=createLateLogoCandidateIndex(world.sourceMap,1000);
-  for(const candidate of world.registryLogoIndex?.candidates(world.mapFeatures)||[])enqueue(candidate,true);
+  if(world.getLateLogoCandidates){for(const candidate of world.getLateLogoCandidates())enqueue(candidate,true);}
+  else{world.registryLogoIndex=createLateLogoCandidateIndex(world.sourceMap,1000);
+   for(const candidate of world.registryLogoIndex?.candidates(world.mapFeatures)||[])enqueue(candidate,true);}
  }
  const priority=world.genericLogoPriority;
  if(!priority.order||priority.dirty||shouldReprioritize(priority.focusX,priority.focusZ,poseState.x,poseState.z)){
@@ -42,7 +43,7 @@ function refreshLogos(){
   const {ready,waiting}=partitionRemoteLogoCandidates(ids,id=>facades.preloadGeneric(id));
   if(waiting.length)world.genericPending.set(key,waiting);else world.genericPending.delete(key);
   if(ready.length){
-   try{const swapped=refreshRemoteLogoBuilding(world,key,ready,createMeshGeometry);if(swapped)onSwap(world,key);const registryIds=ready.filter(id=>id.startsWith('registry:'));if(registryIds.length)status('Registry '+(swapped?'描画反映':'看板生成対象なし')+' / '+(world.ready?'地図生成後':'地図生成中')+': '+key+' '+registryIds.join(', '));}
+   try{const swapped=replaceBuilding?replaceBuilding(world,key,ready,createMeshGeometry):refreshRemoteLogoBuilding(world,key,ready,createMeshGeometry);if(swapped)onSwap(world,key);const registryIds=ready.filter(id=>id.startsWith('registry:'));if(registryIds.length)status('Registry '+(swapped?'描画反映':'看板生成対象なし')+' / '+(world.ready?'地図生成後':'地図生成中')+': '+key+' '+registryIds.join(', '));}
    catch(error){console.warn('Remote logo swap failed',key,error);}
    break;
   }

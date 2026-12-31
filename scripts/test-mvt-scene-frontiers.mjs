@@ -210,14 +210,23 @@ console.log('MVT radius admission suspends and resumes without re-generating PAS
  assert.equal(first[0].osmKey,'way/881');
  assert(first[0].ids.includes('Q9999'));
  assert(Number.isFinite(first[0].centerX)&&Number.isFinite(first[0].centerZ));
+ const original=live.getState().geometry.slice();
+ assert.equal(live.applyRemoteLogo('way/881',['Q9999']),true,'ready image can regenerate a single MVT building');
+ assert(live.getState().faces.some(f=>f.remoteLogoId==='Q9999'),'shared logo painter emits the remote facade');
+ assert(live.getLogoReady('way/881')?.has('Q9999'));
+ assert(live.getState().geometry.some(g=>!original.includes(g)),'logo replacement publishes new geometry');
  live.setFocus(far);
  for(let i=0;i<500&&live.getDiagnostics().running;i++)await new Promise(r=>setImmediate(r));
  assert.equal(error,undefined);
  assert.equal(live.getState().logoCandidates.length,0,'retired map batch cannot retain remote logo candidates');
+ assert.equal(live.getLogoReady('way/881'),null,'eviction retires remote-logo state');
  live.setFocus(near);
  for(let i=0;i<500&&live.getDiagnostics().running;i++)await new Promise(r=>setImmediate(r));
  assert.equal(error,undefined);
  assert.deepEqual(live.getState().logoCandidates.map(c=>c.osmKey),['way/881']);
+ assert.equal(live.getLogoReady('way/881'),null,'reentry must not use retired geometry as a logo cache');
+ assert.equal(live.applyRemoteLogo('way/881',['Q9999']),true,'cached image may paint a newly regenerated building');
+ assert(live.getState().faces.some(f=>f.remoteLogoId==='Q9999'));
  live.dispose();
 }
 console.log('MVT logo candidates follow circular residency PASS');

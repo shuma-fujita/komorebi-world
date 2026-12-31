@@ -81,7 +81,7 @@ export function removeOriginalTriangles(world,key,createMeshGeometry){
 // wall must be cut out under successful image facades (as local PNGs already
 // do), otherwise Safari depth precision causes Z-fighting. Rebuild only the
 // affected building's wall shell, without touching other tenants' UV faces.
-export function refreshRemoteLogoBuilding(world,id,ids,createMeshGeometry){
+export function refreshRemoteLogoBuilding(world,id,ids,createMeshGeometry,{onReplace=null}={}){
  // A fully logo-faced building may have no ordinary opaque mesh slice.
  // Its OSM building feature still owns future asynchronous logo updates.
  if(!world?.sourceMap||(!world.buildingSlices?.has(id)&&
@@ -143,6 +143,9 @@ export function refreshRemoteLogoBuilding(world,id,ids,createMeshGeometry){
    incoming.set(candidate,part);
   }
  }
+ // A streaming MVT scene publishes the same validated building patch into
+ // its own spatial batch. The legacy map keeps its existing publication path.
+ if(onReplace)return Boolean(onReplace({id,previous,accepted,incoming,shell}));
  const nextGeometry=new Map();
  for(const [candidate,part] of incoming)if(part.data?.positions.length)
   nextGeometry.set(candidate,measureStartup('logo:swap-overlay-geometry',id,()=>createMeshGeometry({
