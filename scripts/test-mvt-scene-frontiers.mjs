@@ -101,3 +101,27 @@ console.log('MVT continuous-motion generation PASS');
  instance.dispose();
 }
 console.log('MVT budgeted checkpoint scheduling PASS');
+
+{
+// Real shared builder, not a mocked feature frontier. Two buildings on each
+// side of the boundary, with independent OSM identities and known distances.
+ const building=(id,x,y)=>({type:3,osmType:'way',osmId:String(id),properties:{building:'yes',osm_type:'way',osm_id:String(id),osm_version:1},coordinates:new Int32Array([x,y,x+80,y,x+80,y+80,x,y+80,x,y]),offsets:new Uint32Array([0,5])});
+ const left={...a,layers:{buildings:[building(101,16200,8150),building(103,500,8150)]}};
+ const right={...b,layers:{buildings:[building(102,300,8150),building(104,15000,8150)]}};
+ const produced=[],seen=new Set();let error,finished=false;
+ const live=createMvtScene({origin:{latitude:p.lat,longitude:p.lon},createGeometry:m=>m,releaseGeometry:()=>{},diagnostics:true,yieldFrame:()=>new Promise(r=>setImmediate(r)),onChange:s=>{
+  if(s.status==='error')error=s.error;
+  for(const k of s.buildingKeys)if(!seen.has(k)){seen.add(k);produced.push(k);}
+  if(s.pending===false)finished=true;
+ }});
+ live.update([left,right]);
+ for(let i=0;i<1000&&!finished&&!error;i++)await new Promise(r=>setImmediate(r));
+ assert.equal(error,undefined);
+ assert.equal(finished,true);
+ assert.deepEqual(produced.slice(0,2),['way/101','way/102'],'real generated buildings must cross the tile boundary in near-first order');
+ assert.equal(seen.size,4);
+ assert.equal(live.getState().buildingKeys.length,4);
+ assert.equal(live.getDiagnostics().processed,4);
+ live.dispose();
+}
+console.log('MVT real shared builder global queue PASS');
