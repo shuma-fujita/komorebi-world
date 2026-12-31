@@ -144,3 +144,28 @@ assert.equal(elementState(false,sampleMap,true,()=>null)('way',1).ready,false);a
  assert.deepEqual(enqueueRemoteLogoCandidate(world,candidate),[]);
  console.log('Remote logos remain reachable after fully colored facade replacement PASS');
 }
+
+{
+ const start=view.indexOf(' async function loadBuildingEditingSource(');
+ const end=view.indexOf(' // Synchronous read for editor consumers',start);
+ const make=new Function('mvt','disposed','loadEditingTile',view.slice(start,end)+'\nreturn loadBuildingEditingSource;');
+ const locator={type:'way',id:123,x:29118,y:12891,version:7};
+ const building={type:'way',id:123,version:7,tags:{building:'yes'}};
+ const tenant={type:'node',id:99,version:2,tags:{shop:'yes'}};
+ const requests=[];
+ const stream={scene:{getEditingLocator:()=>locator},snapshot:{
+  publicationSha:'a'.repeat(40),manifest:{editing_binary_template:'editing-binary/15/{x}/{y}.bin'},
+  async loadEditingBuilding(x,y,options){requests.push({x,y,key:options.key,version:options.version});return {elements:[building,tenant]};}
+ }};
+ const load=make(stream,false,()=>{throw Error('Unexpected legacy fetch');});
+ const editingTile={x:29119,y:12891,publicationSha:stream.snapshot.publicationSha};
+ assert.equal(requests.length,0);
+ await assert.rejects(load('way',123,{editingTile:{...editingTile,publicationSha:'b'.repeat(40)}}),/stale/);
+ assert.equal(requests.length,0);
+ const result=await load('way',123,{editingTile});
+ assert.deepEqual(requests,[{x:29119,y:12891,key:'way/123',version:7}]);
+ assert.equal(result.tileId,'15/29119/12891');
+ assert.deepEqual(stream.editingSelection.originals.get('node/99'),tenant);
+ assert.notEqual(stream.editingSelection.originals.get('node/99'),tenant);
+ console.log('Explicit tap tile hydration and tenant originals PASS');
+}
