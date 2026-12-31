@@ -2,7 +2,7 @@ import {preferredBuildingOwners,ownedBuildingIds,sceneTileKey} from './mvt-scene
 import {prepareMvtBuildInput} from './mvt-build-input.js';
 import {createMvtRenderFrame} from './mvt-render-frame.js';
 import {createMapBuildSteps} from './map-builder.js';
-import {shouldReprioritize,priorityDistanceSq,comparePriority} from './map-priority.js';
+import {shouldReprioritize,priorityDistanceSq,comparePriority,transformHorizontalBounds,boundsDistanceSq} from './map-priority.js';
 
 // Merge feature frontiers, not entire tile builds. Each suspended generator
 // retains its preparation, completed meshes and unprocessed feature queue.
@@ -44,9 +44,9 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
      if(trace){const item=j.source[e.index];trace({event:'unlocated',tile:key(j.tile),index:e.index,key:item.type+'/'+item.id,tags:item.tags});}
      // Preserve the common priority policy: unknown location sorts last.
      // Never feed an invalid coordinate into a physical frame transform.
-     return {job:j,index:e.index,x:NaN,z:NaN};
+     return {job:j,index:e.index,x:NaN,z:NaN,bounds:null};
     }
-    const p=j.transform.point([e.x,0,e.z]);return {job:j,index:e.index,x:p[0],z:p[2]};
+    const p=j.transform.point([e.x,0,e.z]);return {job:j,index:e.index,x:p[0],z:p[2],bounds:transformHorizontalBounds(e.bounds,j.transform.point)};
    });j.consumed=new Set();queueDirty=true;
   }
   if(e.type==='feature'&&trace){const item=selected.get(j);if(item)trace({event:'generated',...item,processed:e.processed,buildings:e.counts?.buildings,roads:e.counts?.roads,rails:e.counts?.rails});}
@@ -144,7 +144,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
        if(j.done||j.consumed.has(e.index)||!wanted.has(key(j.tile)))continue;
        if(j.event?.type!=='external'){queueDirty=true;break}
        phase='generate';j.consumed.add(e.index);
-       if(trace){const element=j.source[e.index],item={tile:key(j.tile),index:e.index,key:element.type+'/'+element.id,kind:element.tags?.building?'building':element.tags?.highway?'road':element.tags?.railway?'rail':'other',x:e.x,z:e.z,focusX:point[0],focusZ:point[1],distance:Math.sqrt(priorityDistanceSq(e.x,e.z,...point)),queueDistance:Math.sqrt(e.distanceSq)};selected.set(j,item);trace({event:'selected',...item});}
+       if(trace){const element=j.source[e.index],item={tile:key(j.tile),index:e.index,key:element.type+'/'+element.id,kind:element.tags?.building?'building':element.tags?.highway?'road':element.tags?.railway?'rail':'other',x:e.x,z:e.z,focusX:point[0],focusZ:point[1],distance:Math.sqrt(priorityDistanceSq(e.x,e.z,...point)),queueDistance:Math.sqrt(e.distanceSq),bounds:e.bounds,boundsDistanceM:e.bounds?Math.sqrt(boundsDistanceSq(e.bounds,...point)):null};selected.set(j,item);trace({event:'selected',...item});}
        advance(j,{index:e.index});touched.add(j);
        if(j.event?.type==='feature')advance(j,{flush:false});
        if(j.event?.type!=='external'&&!j.done)break;

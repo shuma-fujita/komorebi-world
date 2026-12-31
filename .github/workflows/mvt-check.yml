@@ -14,6 +14,7 @@ jobs:
           node-version: '22'
       - run: node --experimental-default-type=module scripts/test-mvt-loader.mjs
       - run: node --experimental-default-type=module scripts/test-mvt-tile-session.mjs
+      - run: node --experimental-default-type=module scripts/test-map-residency-bounds.mjs
 
       - run: node --experimental-default-type=module scripts/test-mvt-build-input.mjs
       - uses: actions/checkout@v4

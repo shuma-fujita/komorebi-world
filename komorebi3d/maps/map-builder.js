@@ -39,7 +39,8 @@ function createFeatureWorkQueue(elements,xy,priorityX,priorityZ,external=false){
    minZ=Math.min(minZ,z);maxZ=Math.max(maxZ,z);
   }
   const centerX=(minX+maxX)/2,centerZ=(minZ+maxZ)/2;
-  return {element,index,centerX,centerZ,distanceSq:priorityDistanceSq(centerX,centerZ,priorityX,priorityZ)};
+  const bounds=Number.isFinite(centerX)&&Number.isFinite(centerZ)?[minX,maxX,minZ,maxZ]:null;
+  return {element,index,centerX,centerZ,bounds,distanceSq:priorityDistanceSq(centerX,centerZ,priorityX,priorityZ)};
  });
  if(!external)entries.sort(comparePriority);
  const compare=comparePriority;
@@ -49,7 +50,7 @@ function createFeatureWorkQueue(elements,xy,priorityX,priorityZ,external=false){
  return {
   total,
   peek(){return pending[cursor]??null;},
-  entries:()=>entries.map(({index,centerX,centerZ})=>({index,x:centerX,z:centerZ})),
+  entries:()=>entries.map(({index,centerX,centerZ,bounds})=>({index,x:centerX,z:centerZ,bounds})),
   takeIndex(index){const e=entries[index];if(!e||consumed.has(index))throw Error('Invalid external feature index '+index);consumed.add(index);return e;},
   takeNext(){return cursor<pending.length?pending[cursor++]:null;},
   *reprioritize(x,z){
