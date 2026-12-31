@@ -230,3 +230,43 @@ console.log('MVT radius admission suspends and resumes without re-generating PAS
  live.dispose();
 }
 console.log('MVT logo candidates follow circular residency PASS');
+
+{
+ // Registry metadata arriving after initial geometry must produce the same
+ // candidate as a fresh build, and survive eviction/re-entry.
+ const {loadLogoRegistryCatalog,subscribeLogoRegistryEntries}=await import('../komorebi3d/maps/logo-registry-source.js?v=emission-settings-20261208');
+ const {createRegistryCandidateCache}=await import('../komorebi3d/maps/map-builder.js');
+ const props=(type,id,tags)=>({...tags,osm_type:type,osm_id:String(id),osm_version:1});
+ const building={type:3,osmType:'way',osmId:'991',properties:props('way',991,{building:'yes',name:'Registry Test'}),coordinates:new Int32Array([1000,8000,1200,8000,1200,8200,1000,8200,1000,8000]),offsets:new Uint32Array([0,5])};
+ const poi={type:1,osmType:'node',osmId:'992',properties:props('node',992,{name:'Registry Test',shop:'supermarket'}),coordinates:new Int32Array([1100,8100]),offsets:new Uint32Array([0,1])};
+ const tile={...a,layers:{buildings:[building],facilities:[poi]}};
+ const near=vertexWgs84(a.x,a.y,1100,8100),far=vertexWgs84(a.x,a.y,14040,8100);
+ const live=createMvtScene({origin:{latitude:near.lat,longitude:near.lon},radiusM:120,createGeometry:m=>m,releaseGeometry:()=>{},yieldFrame:()=>new Promise(r=>setImmediate(r))});
+ const settle=async()=>{for(let i=0;i<500&&live.getDiagnostics().running;i++)await new Promise(r=>setImmediate(r));assert.equal(live.getDiagnostics().running,false);assert.equal(live.getDiagnostics().failed,false);};
+ const originalFetch=globalThis.fetch;
+ let unsubscribe=()=>{};
+ try{
+  live.update([tile]);await settle();
+  assert.equal(live.getLateLogoCandidates().length,0);
+  const target=live.getLogoTarget('way/991');
+  assert(target);
+  const cache=createRegistryCandidateCache(target.renderInput);
+  assert.deepEqual(cache.candidates(target.batch.localFeatures),[]);
+  const entry=new Promise(resolve=>{unsubscribe=subscribeLogoRegistryEntries(resolve);});
+  globalThis.fetch=async url=>({ok:true,json:async()=>String(url).includes('logo-mappings.json')?{version:3,logos:{'Registry Test':{domain:'example.com',match:['name']}},stores:{},tags:{}}:String(url).endsWith('index.json')?{brands:[{domain:'example.com',logos:[{type:'horizontal',file:'horizontal.svg',width:200,height:50}]}]}:null});
+  await loadLogoRegistryCatalog();assert.equal(await entry,'example.com');
+  const id='registry:example.com:horizontal';
+  const late=live.getLateLogoCandidates();
+  assert(late.some(c=>c.osmKey==='way/991'&&c.ids.includes(id)));
+  assert.deepEqual(cache.candidates(target.batch.localFeatures).map(c=>c.ids),late.map(c=>c.ids));
+  assert.equal(live.applyRemoteLogo('way/991',[id]),true);
+  assert(live.getState().faces.some(f=>f.remoteLogoId===id));
+  live.setFocus(far);await settle();
+  assert.equal(live.getLogoReady('way/991'),null);
+  live.setFocus(near);await settle();
+  assert(live.getState().logoCandidates.some(c=>c.osmKey==='way/991'&&c.ids.includes(id)));
+  assert.equal(live.applyRemoteLogo('way/991',[id]),true);
+  assert(live.getState().faces.some(f=>f.remoteLogoId===id));
+ }finally{unsubscribe();globalThis.fetch=originalFetch;live.dispose();}
+}
+console.log('Registry late metadata and MVT re-entry parity PASS');
