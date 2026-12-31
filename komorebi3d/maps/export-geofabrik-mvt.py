@@ -339,11 +339,15 @@ def shared_editing_groups(pbf, db, *, include_metadata=False):
     # The shared directory currently assigns tenants only to building ways.
     # Every rendered building identity still needs its exact original,
     # including relations and building parts with no directory entry.
+    rendered_keys = []
     for kind, osm_id in db.execute(
         "SELECT DISTINCT json_extract(props,'$.osm_type'),json_extract(props,'$.osm_id') "
         "FROM features WHERE layer='buildings'"):
-        groups.setdefault(f"{kind}/{osm_id}", [])
-    return groups
+        key = f"{kind}/{osm_id}"
+        rendered_keys.append(key)
+        groups.setdefault(key, [])
+    # Retain only rendered roots after the full shared ownership decision.
+    return {key: groups[key] for key in rendered_keys}
 
 def write_binary_editing_tiles(out, tiles, digest, tile_bundles):
     """Stage the new format separately; do not replace published JSON yet."""
