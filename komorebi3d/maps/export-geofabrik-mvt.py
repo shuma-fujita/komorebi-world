@@ -145,36 +145,6 @@ class Store:
                           "features":sum(len(v["features"]) for v in decoded.values())})
         return tiles
 
-def building_editing_groups(buildings, facilities):
-    """Prototype ownership index over complete, unquantized local-metre geometries.
-
-    Inputs are (OSM identity, geometry) pairs. Keep ownership independent
-    of tile membership; callers duplicate the resulting group across tiles.
-    """
-    from shapely.strtree import STRtree
-    buildings = list(buildings)
-    shapes = [g for _, g in buildings]
-    tree = STRtree(shapes)
-    groups = {key: [] for key, _ in buildings}
-    for key, geom in facilities:
-        if key in groups:
-            continue
-        if geom.geom_type == "Point":
-            candidates = list(tree.query(geom.buffer(1)))
-            inside = [i for i in candidates if shapes[i].covers(geom)]
-            near = [i for i in candidates if shapes[i].distance(geom) <= 1]
-            owners = inside or (near if len(near) == 1 else [])
-        elif geom.geom_type == "Polygon":
-            vertices = [Point(p) for p in geom.exterior.coords]
-            candidates = tree.query(geom)
-            owners = [i for i in candidates if any(shapes[i].covers(p) for p in vertices)]
-        else:
-            continue
-        if owners:
-            owner = min(owners, key=lambda i: (shapes[i].area, buildings[i][0]))
-            groups[buildings[owner][0]].append(key)
-    return {key: sorted(set(children)) for key, children in groups.items()}
-
 def tile_building_editing_groups(db, groups):
     """Map complete building groups to every tile containing their footprint."""
     for x, y in db.execute("SELECT DISTINCT x,y FROM features ORDER BY x,y"):
@@ -306,72 +276,44 @@ def decode_tile_editing_bundle(payload, x, y, digest, key):
         raise ValueError("Editing building identity mismatch")
     return bundle
 
-def collect_editing_geometry(pbf, db):
-    """Collect complete candidate geometries, independent of export clipping.
-
-    Partial exports retain spatial candidates rather than the entire PBF.
-    Full-region memory and runtime still require measurement.
-    """
-    factory = osmium.geom.WKBFactory()
-    buildings, facilities = [], []
-    # Retain complete footprints, not clipped tile fragments. A two-pass
-    # envelope filter includes facilities near any exported building, then
-    # competing buildings near the full facility envelopes.
-    from shapely.strtree import STRtree
-    exported = [wkb.loads(row[0]) for row in db.execute(
-        "SELECT DISTINCT geom FROM features WHERE layer='buildings'")]
-    if not exported:
-        return [], []
-    inverse = Transformer.from_crs(3857,4326,always_xy=True).transform
-    targets = [transform(inverse,g.buffer(5)).envelope for g in exported]
-    target_tree = STRtree(targets)
-    candidate_tree = None
-    def facility(tags):
-        return any(tags.get(k) for k in FACILITIES) or bool(
-            (tags.get("brand") or tags.get("brand:wikidata")) and
-            (tags.get("name") or tags.get("name:ja")))
-    class GeometryReader(osmium.SimpleHandler):
+def shared_editing_groups(pbf, db):
+    """Use the existing World directory matcher, with exact PBF coordinates."""
+    import subprocess
+    elements = []
+    class Reader(osmium.SimpleHandler):
         def node(self,n):
-            if candidate_tree is None and n.location.valid() and facility(dict(n.tags)) and len(target_tree.query(Point(n.location.lon,n.location.lat))):
-                facilities.append((f"node/{n.id}",Point(n.location.lon,n.location.lat)))
-        def area(self,a):
-            tags = dict(a.tags)
-            building = bool(tags.get("building") and tags["building"] != "no")
-            tenant = facility(tags)
-            if not building and not tenant:
+            tags = dict(n.tags)
+            if tags and n.location.valid():
+                elements.append(dict(type="node",id=n.id,version=n.version,
+                    tags=tags,lat=n.location.lat,lon=n.location.lon))
+        def way(self,w):
+            tags = dict(w.tags)
+            if not tags or not w.is_closed() or not all(n.location.valid() for n in w.nodes):
                 return
-            try:
-                geom = wkb.loads(factory.create_multipolygon(a),hex=True)
-            except (RuntimeError,ValueError):
-                return
-            if not geom.is_valid:
-                geom = make_valid(geom)
-            if geom.is_empty or geom.geom_type not in ("Polygon","MultiPolygon"):
-                return
-            key = f"{'way' if a.from_way() else 'relation'}/{a.orig_id()}"
-            if candidate_tree is not None and building and len(candidate_tree.query(geom)):
-                buildings.append((key,geom))
-            if candidate_tree is None and tenant and len(target_tree.query(geom)):
-                facilities.append((key,geom))
-    GeometryReader().apply_file(str(pbf),locations=True)
-    # Include all exported buildings even when they have no tenants.
-    # Expand candidate facility envelopes conservatively in Mercator metres.
-    candidates = targets + [transform(inverse,transform(PROJECT,g).buffer(5)).envelope
-                            for _,g in facilities]
-    candidate_tree = STRtree(candidates)
-    GeometryReader().apply_file(str(pbf),locations=True)
-    # Use a local metric projection centered on the exported region.
+            elements.append(dict(type="way",id=w.id,version=w.version,tags=tags,
+                geometry=[dict(lat=n.location.lat,lon=n.location.lon) for n in w.nodes]))
+    Reader().apply_file(str(pbf),locations=True)
     row = db.execute("SELECT x,y FROM features LIMIT 1").fetchone()
     if row is None:
-        return [], []
+        return {}
     left,bottom,right,top = bounds(*row)
     lon,lat = Transformer.from_crs(3857,4326,always_xy=True).transform(
         (left+right)/2,(bottom+top)/2)
     project = Transformer.from_crs(4326,
         f"+proj=aeqd +lat_0={lat} +lon_0={lon} +datum=WGS84 +units=m",
         always_xy=True).transform
-    return ([(k,transform(project,g)) for k,g in buildings],
-            [(k,transform(project,g)) for k,g in facilities])
+    def xy(p):
+        x,y = project(p["lon"],p["lat"])
+        return [x,-y]
+    positions = [xy(e) if e["type"]=="node" else [xy(p) for p in e["geometry"]]
+                 for e in elements]
+    half_size = max([1]+[abs(v) for e,p in zip(elements,positions)
+        for point in ([p] if e["type"]=="node" else p) for v in point])+1
+    result = subprocess.run(["node","--experimental-default-type=module",
+        str(Path(__file__).with_name("building-editing-ownership.mjs"))],
+        input=json.dumps(dict(elements=elements,positions=positions,halfSize=half_size)),
+        text=True,capture_output=True,check=True)
+    return json.loads(result.stdout)
 
 def write_binary_editing_tiles(out, tiles, digest, tile_bundles):
     """Stage the new format separately; do not replace published JSON yet."""
@@ -480,15 +422,6 @@ def export(pbf,out,region):
 
 def self_test():
     from shapely.geometry import Polygon
-    # Ownership is independent of the tile containing a tenant.
-    groups = building_editing_groups(
-        [("way/1", box(0,0,20,20)), ("way/2", box(5,5,10,10)),
-         ("way/3", box(21,0,30,20))],
-        [("node/1", Point(2,2)), ("node/2", Point(7,7)),
-         ("node/3", Point(20.5,5)), ("node/4", Point(-0.5,5)),
-         ("way/4", box(12,12,14,14)), ("way/1", box(0,0,20,20))])
-    assert groups == {"way/1": ["node/1","node/4","way/4"],
-                      "way/2": ["node/2"], "way/3": []}
     records = {"way/1": dict(type="way",id=1,version=7,nodes=[1,2,1]),
                "node/1": dict(type="node",id=1,version=2,lat=35.1,lon=139.1),
                "node/2": dict(type="node",id=2,version=3,lat=35.2,lon=139.2),
@@ -539,7 +472,7 @@ def self_test():
                 (139.9007123,35.7845123),(139.9006123,35.7845123)]
         for i,(lon,lat) in enumerate(coords,1):
             writer.add_node(osmium.osm.mutable.Node(id=i,version=1,visible=True,location=(lon,lat)))
-        writer.add_node(osmium.osm.mutable.Node(id=5,version=2,visible=True,location=(139.90065,35.78445),tags={"shop":"yes"}))
+        writer.add_node(osmium.osm.mutable.Node(id=5,version=2,visible=True,location=(139.90065,35.78445),tags={"shop":"yes","name":"Fixture shop"}))
         writer.add_way(osmium.osm.mutable.Way(id=123,version=7,visible=True,
                        nodes=[1,2,3,4,1],tags={"building":"yes","name":"Exact original"}))
         writer.close()
@@ -557,8 +490,7 @@ def self_test():
             store = Store(db,selection("partial",35.78444,139.90061,1))
             store.add(box(139.9006123,35.7844123,139.9007123,35.7845123),
                       {"building":"yes"},"polygon","way",123,7)
-            buildings, facilities = collect_editing_geometry(pbf,db)
-            assert building_editing_groups(buildings,facilities)=={"way/123":["node/5"]}
+            assert shared_editing_groups(pbf,db)=={"way/123":["node/5"]}
 
         # Exercise the complete ownership -> PBF -> tile bundle join,
         # including a tenant and the same building in two adjacent tiles.
@@ -577,7 +509,7 @@ def self_test():
             exact=result[(x,y)]["way/123"]
             assert exact["building"]["version"]==7
             assert exact["tenants"][0]["id"]==5
-            assert exact["tenants"][0]["tags"]=={"shop":"yes"}
+            assert exact["tenants"][0]["tags"]=={"shop":"yes","name":"Fixture shop"}
             digest = manifest["pbf_sha256"]
             binary_tiles = [{"x":tx,"y":ty} for tx,ty in result]
             binary_out = root/"binary-test"
