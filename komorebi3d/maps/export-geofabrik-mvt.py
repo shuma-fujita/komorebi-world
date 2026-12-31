@@ -266,6 +266,47 @@ def assemble_tile_editing_bundles(pbf, db, buildings, facilities):
     for tile, tile_groups in tile_building_editing_groups(db, groups):
         yield tile, {key: bundles[key] for key in tile_groups}
 
+def encode_tile_editing_bundles(x, y, digest, bundles):
+    """Prototype indexed binary container with independently compressed records.
+
+    Header: magic, XYZ, PBF SHA256, index length (big endian).
+    Index: UTF-8 identity -> [offset relative to data start, byte length].
+    Each record is UTF-8 JSON compressed independently with zlib.
+    """
+    import struct
+    import zlib
+    index, blocks, offset = {}, [], 0
+    for key, bundle in sorted(bundles.items()):
+        block = zlib.compress(json.dumps(bundle,ensure_ascii=False,
+            separators=(",",":"),sort_keys=True).encode("utf-8"))
+        index[key] = [offset,len(block)]
+        blocks.append(block)
+        offset += len(block)
+    encoded = json.dumps(index,separators=(",",":"),sort_keys=True).encode("utf-8")
+    return struct.pack(">4sBII32sI",b"KED1",Z,x,y,bytes.fromhex(digest),len(encoded)) + encoded + b"".join(blocks)
+
+def decode_tile_editing_bundle(payload, x, y, digest, key):
+    """Reference decoder for format tests; reject mismatched provenance."""
+    import struct
+    import zlib
+    fmt = ">4sBII32sI"
+    size = struct.calcsize(fmt)
+    magic,z,tx,ty,sha,length = struct.unpack_from(fmt,payload)
+    if (magic,z,tx,ty,sha) != (b"KED1",Z,x,y,bytes.fromhex(digest)):
+        raise ValueError("Editing tile identity mismatch")
+    start = size+length
+    if start > len(payload):
+        raise ValueError("Truncated editing index")
+    index = json.loads(payload[size:start])
+    offset,count = index[key]
+    if offset < 0 or count <= 0 or start+offset+count > len(payload):
+        raise ValueError("Invalid editing block bounds")
+    bundle = json.loads(zlib.decompress(payload[start+offset:start+offset+count]))
+    building = bundle["building"]
+    if f"{building['type']}/{building['id']}" != key:
+        raise ValueError("Editing building identity mismatch")
+    return bundle
+
 def write_editing_sources(pbf, out, db, tiles, digest):
     """Exact OSM records selected by MVT identity, never decoded geometry."""
     db.execute("CREATE TABLE editing_keys(x INTEGER,y INTEGER,kind TEXT,id INTEGER,PRIMARY KEY(x,y,kind,id))")
@@ -446,6 +487,17 @@ def self_test():
             assert exact["building"]["version"]==7
             assert exact["tenants"][0]["id"]==5
             assert exact["tenants"][0]["tags"]=={"shop":"yes"}
+            digest = manifest["pbf_sha256"]
+            for (tx,ty), bundles in result.items():
+                payload = encode_tile_editing_bundles(tx,ty,digest,bundles)
+                assert decode_tile_editing_bundle(payload,tx,ty,digest,"way/123")==exact
+                try:
+                    decode_tile_editing_bundle(payload,tx+1,ty,digest,"way/123")
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("Wrong editing tile accepted")
+
             assert set(exact["dependencies"])=={f"node/{i}" for i in range(1,5)}
         assert len(manifest["tiles"])==1
         tile=manifest["tiles"][0]
