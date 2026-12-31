@@ -1,4 +1,5 @@
-import {vertexWgs84,tileKey,ZOOM,EXTENT} from './xyz-mvt-grid.js';
+import {vertexWgs84,tileKey,xyzAt,ZOOM,EXTENT} from './xyz-mvt-grid.js';
+import {planOsmChanges} from './osm-pending-changes.js';
 import {createXyzSurfaceGrid} from './xyz-surface-grid.js';
 
 function rings(feature,tile){
@@ -30,7 +31,7 @@ function polygons(parts){
 }
 // This is a transient input to the shared mesh generator, not an editing source
 // or a serialized legacy JSON tile. Never use quantized coordinates for OSM writes.
-export function prepareMvtBuildInput(tile,{ownsBuilding=()=>true}={}){
+export function prepareMvtBuildInput(tile,{ownsBuilding=()=>true,changes=[]}={}){
  if(tile.status!=='available'||tile.z!==ZOOM||tile.extent!==EXTENT)throw Error('Decoded MVT tile required');
  const id=tileKey(tile.x,tile.y),meta={scheme:'xyz',id,x:tile.x,y:tile.y,z:tile.z,extent:tile.extent};
  const elements=[],skipped=[],seen=new Set();
@@ -74,8 +75,12 @@ export function prepareMvtBuildInput(tile,{ownsBuilding=()=>true}={}){
   }
   skipped.push({layer,key,reason:'geometry not supported by shared builder'});
  }
+ // Display-only overlay: never release storage or expose this as an OSM original.
+ const rendered=changes.length?planOsmChanges(elements,changes,{source:'new',containsPosition:p=>{
+  try{const address=xyzAt(p.lat,p.lon);return address.x===tile.x&&address.y===tile.y;}catch{return false;}
+ }}).elements:elements;
  const grid=createXyzSurfaceGrid(meta);
- return {map:{source:'OpenStreetMap contributors',tile:meta,elements},halfSize:grid.halfSize,skipped};
+ return {map:{source:'OpenStreetMap contributors',tile:meta,elements:rendered},halfSize:grid.halfSize,skipped};
 }
 // Whole building footprints are replicated by the exporter. Pick one owner
 // among the current ready/display tiles; clipped transport must not be deduplicated.
@@ -91,8 +96,8 @@ export function buildingOwners(tiles){
  return owners;
 }
 export async function createMvtBuildSteps(tile,options={}){
- const {ownsBuilding, ...buildOptions}=options;
- const input=prepareMvtBuildInput(tile,{ownsBuilding});
+ const {ownsBuilding,changes, ...buildOptions}=options;
+ const input=prepareMvtBuildInput(tile,{ownsBuilding,changes});
  const {createMapBuildSteps}=await import('./map-builder.js');
  return {tile:input.map.tile,skipped:input.skipped,steps:createMapBuildSteps(input.map,{...buildOptions,halfSize:input.halfSize})};
 }
