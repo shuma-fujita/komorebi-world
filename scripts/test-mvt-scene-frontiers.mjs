@@ -394,3 +394,18 @@ console.log('MVT saved change refresh and unaffected tile preservation PASS');
  }finally{pause=false;resume?.();live.dispose();}
 }
 console.log('MVT in-flight saved change cancellation PASS');
+
+{
+ const {localMvtBuildingChanges}=await import('../komorebi3d/maps/mvt-scene.js');
+ const original={type:'way',id:1401,version:1,tags:{building:'yes',name:'Original',height:'10'},geometry:[{lat:35,lon:139}]};
+ const edit=tags=>({...original,version:2,tags:{...original.tags,...tags}});
+ assert.deepEqual(localMvtBuildingChanges([original],[edit({height:'20'})]),['way/1401']);
+ assert.deepEqual(localMvtBuildingChanges([original],[original]),[]);
+ assert.equal(localMvtBuildingChanges([original],[edit({name:'New'})]),null);
+ assert.equal(localMvtBuildingChanges([original],[edit({shop:'clothes'})]),null);
+ assert.equal(localMvtBuildingChanges([original],[edit({building:'no'})]),null);
+ assert.equal(localMvtBuildingChanges([original],[{...original,geometry:[{lat:36,lon:139}]}]),null);
+ assert.equal(localMvtBuildingChanges([original],[]),null);
+ assert.equal(localMvtBuildingChanges([original,original],[edit({height:'20'}),edit({height:'30'})]),null);
+}
+console.log('MVT local building edit classification PASS');
