@@ -1,6 +1,13 @@
 {
   "version": 2,
   "logos": {
+    "イトーヨーカドー": {
+      "domain": "itoyokado.co.jp",
+      "match": [
+        "brand",
+        "name"
+      ]
+    },
     "鳥貴族": {
       "domain": "torikizoku.co.jp",
       "match": [
