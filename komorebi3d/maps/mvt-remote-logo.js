@@ -114,3 +114,32 @@ export function applyMvtRemoteLogoPatch({target,key,ids,createGeometry,releaseGe
   throw error;
  }
 }
+
+// Replace a building with a freshly composed ordinary shell. The caller
+// supplies the updated render input and handles feature/candidate publication.
+export function replaceMvtBuildingShell({target,key,shell,createGeometry,releaseGeometry,nextId}){
+ const {batch,slice,transform}=target;
+ const existing=batch.logoState?.get(key);
+ const staged=[];
+ let retired;
+ try{
+  const geometry=shell.data?.positions?.length?createGeometry({id:nextId('edit-shell'),...transform.mesh(shell.data)}):null;
+  if(geometry)staged.push(geometry);
+  const record={ready:new Set(),shell:geometry,shellFaces:shell.texturedFaces.filter(f=>!f.remoteLogoId).map(transform.face),overlays:new Map(),overlayFaces:new Map()};
+  const faces=batch.faces.filter(face=>face.ownerKey!==key);
+  const commitCut=stageMvtBuildingCut(batch,slice,createGeometry,nextId,staged);
+  retired=commitCut();
+  batch.faces=faces;
+  if(!batch.logoState)batch.logoState=new Map();
+  batch.logoState.set(key,record);
+  if(existing){
+   if(existing.shell)retired.push(existing.shell);
+   for(const mesh of existing.overlays.values())if(mesh)retired.push(mesh);
+  }
+ }catch(error){
+  for(const g of staged)releaseGeometry(g);
+  throw error;
+ }
+ for(const g of retired)releaseGeometry(g);
+ return true;
+}
