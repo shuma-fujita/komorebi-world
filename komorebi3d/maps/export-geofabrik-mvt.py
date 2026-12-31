@@ -248,6 +248,24 @@ def read_building_editing_records(pbf, identities):
             raise ValueError(f"Missing exact OSM originals: {sorted(wanted.difference(records))[:10]}")
     return records
 
+def assemble_tile_editing_bundles(pbf, db, buildings, facilities):
+    """Join ownership, exact PBF records and XYZ membership.
+
+    Geometry inputs must include neighboring candidates and complete
+    footprints in a common local metre coordinate system.
+    """
+    groups = building_editing_groups(buildings, facilities)
+    identities = set()
+    for _, tile_groups in tile_building_editing_groups(db, groups):
+        for key, children in tile_groups.items():
+            identities.add(key)
+            identities.update(children)
+    records = read_building_editing_records(pbf, identities)
+    bundles = {key: materialize_building_editing_group(key, groups[key], records)
+               for key in sorted(identities.intersection(groups))}
+    for tile, tile_groups in tile_building_editing_groups(db, groups):
+        yield tile, {key: bundles[key] for key in tile_groups}
+
 def write_editing_sources(pbf, out, db, tiles, digest):
     """Exact OSM records selected by MVT identity, never decoded geometry."""
     db.execute("CREATE TABLE editing_keys(x INTEGER,y INTEGER,kind TEXT,id INTEGER,PRIMARY KEY(x,y,kind,id))")
@@ -396,6 +414,7 @@ def self_test():
                 (139.9007123,35.7845123),(139.9006123,35.7845123)]
         for i,(lon,lat) in enumerate(coords,1):
             writer.add_node(osmium.osm.mutable.Node(id=i,version=1,visible=True,location=(lon,lat)))
+        writer.add_node(osmium.osm.mutable.Node(id=5,version=2,visible=True,location=(139.90065,35.78445),tags={"shop":"yes"}))
         writer.add_way(osmium.osm.mutable.Way(id=123,version=7,visible=True,
                        nodes=[1,2,3,4,1],tags={"building":"yes","name":"Exact original"}))
         writer.close()
@@ -409,6 +428,25 @@ def self_test():
         out=root/"export"
         export(pbf,out,selection("partial",35.78444,139.90061,1))
         manifest=json.loads((out/"manifest.json").read_text())
+        # Exercise the complete ownership -> PBF -> tile bundle join,
+        # including a tenant and the same building in two adjacent tiles.
+        with sqlite3.connect(":memory:") as db:
+            x,y=xyz(*PROJECT(139.90061,35.78444))
+            store=Store(db,(x,y,x+1,y))
+            inv=Transformer.from_crs(3857,4326,always_xy=True).transform
+            _,bottom,right,top=bounds(x,y)
+            mid=(bottom+top)/2
+            store.add(transform(inv,box(right-10,mid-10,right+10,mid+10)),
+                      {"building":"yes"},"polygon","way",123,7)
+            result=dict(assemble_tile_editing_bundles(pbf,db,
+                [("way/123",box(0,0,20,20))],[("node/5",Point(15,10))]))
+            assert set(result)=={(x,y),(x+1,y)}
+            assert result[(x,y)]==result[(x+1,y)]
+            exact=result[(x,y)]["way/123"]
+            assert exact["building"]["version"]==7
+            assert exact["tenants"][0]["id"]==5
+            assert exact["tenants"][0]["tags"]=={"shop":"yes"}
+            assert set(exact["dependencies"])=={f"node/{i}" for i in range(1,5)}
         assert len(manifest["tiles"])==1
         tile=manifest["tiles"][0]
         payload=(out/"editing"/str(Z)/str(tile["x"])/f'{tile["y"]}.json').read_bytes()
