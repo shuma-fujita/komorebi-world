@@ -32,6 +32,47 @@ def source_time(path):
     require(stamp.tzinfo is not None, "Source timestamp needs timezone")
     return stamp
 
+def validate_bundle_records(bundle):
+    def positive(v):
+        return type(v) is int and 0 < v <= 9007199254740991
+    def position(p):
+        return all(type(p.get(k)) in (int,float) and abs(p[k])<=limit
+                   for k,limit in (("lat",90),("lon",180)))
+    require(isinstance(bundle["tenants"],list) and isinstance(bundle["dependencies"],dict),
+            "Invalid bundle structure")
+    records=[bundle["building"],*bundle["tenants"],*bundle["dependencies"].values()]
+    identities={}
+    for e in records:
+        kind=e["type"]
+        require(kind in ("node","way","relation") and positive(e["id"]) and positive(e["version"])
+                and e["visible"] is True and isinstance(e["tags"],dict)
+                and all(isinstance(v,str) for v in e["tags"].values()),"Invalid bundle record")
+        key=f"{kind}/{e['id']}"
+        require(key not in identities,"Duplicate bundle record")
+        identities[key]=e
+        if kind=="node":
+            require(position(e),"Invalid node position")
+        elif kind=="way":
+            require(isinstance(e["nodes"],list) and isinstance(e["geometry"],list)
+                    and len(e["nodes"])==len(e["geometry"])>=2
+                    and all(positive(n) for n in e["nodes"])
+                    and all(position(p) for p in e["geometry"]),"Invalid way geometry")
+        else:
+            require(isinstance(e["members"],list) and all(m["type"] in ("node","way","relation")
+                    and positive(m["ref"]) and isinstance(m["role"],str) for m in e["members"]),
+                    "Invalid relation members")
+    for key,e in bundle["dependencies"].items():
+        require(key==f"{e['type']}/{e['id']}","Dependency identity mismatch")
+    for e in records:
+        if e["type"]=="way":
+            for n,p in zip(e["nodes"],e["geometry"]):
+                node=identities.get(f"node/{n}")
+                require(node is not None and all(node[k]==p[k] for k in ("lat","lon")),
+                        "Missing or inconsistent way node")
+        elif e["type"]=="relation":
+            require(all(f"{m['type']}/{m['ref']}" in identities for m in e["members"]),
+                    "Missing relation member")
+
 def validate_binary_editing(payload, x, y, digest, meta):
     """Validate the complete index before any binary artifact can be published."""
     import struct
@@ -65,6 +106,7 @@ def validate_binary_editing(payload, x, y, digest, meta):
         require(decoder.eof and not decoder.unused_data,"Invalid binary editing compression")
         building=bundle["building"]
         require(f"{building['type']}/{building['id']}"==key,"Binary building identity mismatch")
+        validate_bundle_records(bundle)
         bundles[key]=bundle
         cursor+=count
     require(start+cursor==len(payload),"Unexpected binary editing bytes")
@@ -223,7 +265,15 @@ def self_test():
         require(brotli.decompress((out/"15/1/2.mvt.br").read_bytes())==raw,"Round trip failed")
         check_replacement(out,out)
         import struct,zlib
-        bundle={"building":{"type":"way","id":123},"tenants":[],"dependencies":{}}
+        node={"type":"node","id":11,"version":1,"visible":True,"tags":{},"lat":35.0,"lon":139.0}
+        bundle={"building":{"type":"way","id":123,"version":7,"visible":True,"tags":{"building":"yes"},"nodes":[11,11],"geometry":[{"lat":35.0,"lon":139.0}]*2},"tenants":[],"dependencies":{"node/11":node}}
+        validate_bundle_records(bundle)
+        try:
+            validate_bundle_records({**bundle,"dependencies":{}})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Missing way dependency accepted")
         block=zlib.compress(json.dumps(bundle).encode())
         index=json.dumps({"way/123":[0,len(block)]}).encode()
         binary=struct.pack(">4sBII32sI",b"KED1",15,1,2,bytes.fromhex("a"*64),len(index))+index+block
