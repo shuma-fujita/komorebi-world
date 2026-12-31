@@ -414,9 +414,9 @@ console.log('MVT local building edit classification PASS');
  const building={type:3,osmType:'way',osmId:'1501',properties:{building:'yes',height:'10',osm_version:1},coordinates:new Int32Array([8000,8000,8200,8000,8200,8200,8000,8200,8000,8000]),offsets:new Uint32Array([0,5])};
  const tile={...a,layers:{buildings:[building]}};
  const q=vertexWgs84(a.x,a.y,8100,8100),p=vertexWgs84(a.x,a.y,1000,1000);
- const near={latitude:q.lat,longitude:q.lon},far={latitude:p.lat,longitude:p.lon};
+ const near=q,far=p;
  let changes=[];
- const live=createMvtScene({origin:near,radiusM:120,getSavedChanges:()=>changes,createGeometry:m=>m,releaseGeometry:()=>{},yieldFrame:()=>new Promise(r=>setImmediate(r))});
+ const live=createMvtScene({origin:{latitude:q.lat,longitude:q.lon},radiusM:120,getSavedChanges:()=>changes,createGeometry:m=>m,releaseGeometry:()=>{},yieldFrame:()=>new Promise(r=>setImmediate(r))});
  const settle=async()=>{
   for(let i=0;i<1000&&live.getDiagnostics().running;i++)await new Promise(r=>setImmediate(r));
   assert.equal(live.getDiagnostics().running,false);
