@@ -5,13 +5,13 @@ import {createMapBuildSteps} from './map-builder.js';
 import {releasePublishedMeshData} from './map-geometry-share.js';
 import {batchLogoGeometry,batchLogoFaces,applyMvtRemoteLogoPatch} from './mvt-remote-logo.js';
 import {createRegistryCandidateCache} from './map-builder.js';
-function lateIndex(job){return job.logoIndex??=createRegistryCandidateCache(job.renderInput);}
+function lateIndex(job){return job.logoIndex??=createRegistryCandidateCache(job.renderInput,job.halfSize);}
 import {shouldReprioritize,priorityDistanceSq,comparePriority,transformHorizontalBounds,boundsDistanceSq,residencyGroup} from './map-priority.js';
 
 // Merge feature frontiers, not entire tile builds. Each suspended generator
 // retains its preparation, completed meshes and unprocessed feature queue.
 // Tile coordinates are used only for decoding, clipping and source residency.
-export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=()=>{},yieldFrame=()=>new Promise(r=>requestAnimationFrame(r)),buildSteps=createMapBuildSteps,diagnostics=false,onTrace=null,radiusM=null,batchCellM=200}){
+export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=()=>{},yieldFrame=()=>new Promise(r=>requestAnimationFrame(r)),buildSteps=createMapBuildSteps,diagnostics=false,onTrace=null,radiusM=null,batchCellM=200,getSavedChanges=()=>[]}){
  const chart=createMvtRenderFrame(origin);
  const trace=onTrace?event=>onTrace({at:performance.now(),...event}):null;
  const selected=new WeakMap();
@@ -59,10 +59,10 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  function publish(pending=true){if(!closed){refreshResidency();const snapshot=state();if(trace)trace({event:'publish',pending,buildings:snapshot.buildingCount,features:snapshot.features.length,meshes:snapshot.geometry.length});onChange({...snapshot,status:'ready',pending})}}
  function release(j){j.steps.return?.();for(const g of radiusM===null?j.geometry:activeBatches(j).flatMap(batchLogoGeometry))releaseGeometry(g);j.geometry=[];j.batches=[];j.faces=[];j.features=[];j.logoCandidates=[];j.renderInput=null;}
  function make(tile,owners){
-  const input=prepareMvtBuildInput(tile,{ownsBuilding:(id,k)=>owners.get(id)===k});
+  const input=prepareMvtBuildInput(tile,{ownsBuilding:(id,k)=>owners.get(id)===k,changes:getSavedChanges()});
   const transform=chart.tileTransform(input.map.tile),[priorityX,priorityZ]=transform.geodeticPoint(focus);
   const steps=buildSteps(input.map,{halfSize:input.halfSize,priorityX,priorityZ,timeBatched:true,splitPreparation:true,cooperativePriority:true,externalPriority:external,streamingResidency:radiusM!==null});
-  return {tile,transform,steps,renderInput:input.map,source:trace?input.map.elements:null,event:null,done:false,forget:new Set(),batchGroup:null,batches:[],geometry:[],faces:[],features:[],logoCandidates:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners),priorityX,priorityZ,processed:0,total:input.map.elements.length};
+  return {tile,transform,steps,halfSize:input.halfSize,renderInput:input.map,source:trace?input.map.elements:null,event:null,done:false,forget:new Set(),batchGroup:null,batches:[],geometry:[],faces:[],features:[],logoCandidates:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners),priorityX,priorityZ,processed:0,total:input.map.elements.length};
  }
  function convertFeature(j,f){return {...f,points:f.points.map(([x,z])=>{const p=j.transform.point([x,0,z]);return [p[0],p[2]]})}}
  function advance(j,control){

@@ -21,6 +21,7 @@ import {createMvtScene} from './maps/mvt-scene.js';
 import {createMapCoordinateFrame} from './maps/map-coordinates.js';
 import {createMapCoordinates} from './maps/map-coordinates.js?v=wgs84-grid-20261210';
 import {mapObjectRenderPose,mapCameraRenderPose} from './maps/map-render-pose.js';
+import {listOsmChanges} from './maps/osm-pending-changes.js';
 import {syncSavedDrafts,observeSavedDrafts} from './maps/saved-draft-overlay.js';
 import {updateMapElement} from './maps/map-building-update.js';
 import {getBuildingOccupants,getBuildingFacadeDecision} from './maps/editor-world-access.js';
@@ -200,7 +201,7 @@ const logos=createMapLogoController({
  getLateLogoCandidates:()=>stream.scene?.getLateLogoCandidates()??[]
  }};mvt=stream;
     const ownedRenderer=renderer;
-    stream.scene=createMvtScene({origin,radiusM:mvtRadiusM,diagnostics:mvtDiagnostics,createGeometry:createMeshGeometry,releaseGeometry:g=>{if(renderer===ownedRenderer)ownedRenderer.releaseGeometry(g)},yieldFrame,onChange:state=>{
+    stream.scene=createMvtScene({origin,getSavedChanges:()=>listOsmChanges(),radiusM:mvtRadiusM,diagnostics:mvtDiagnostics,createGeometry:createMeshGeometry,releaseGeometry:g=>{if(renderer===ownedRenderer)ownedRenderer.releaseGeometry(g)},yieldFrame,onChange:state=>{
      if(disposed||mvt!==stream)return;
      if(state.status==='error'){stream.error=state.error;status('MVT生成失敗: '+state.error);return}
      stream.state=state;
