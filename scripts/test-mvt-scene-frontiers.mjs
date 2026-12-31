@@ -270,3 +270,29 @@ console.log('MVT logo candidates follow circular residency PASS');
  }finally{unsubscribe();globalThis.fetch=originalFetch;live.dispose();}
 }
 console.log('Registry late metadata and MVT re-entry parity PASS');
+
+{
+ // Saved changes must reach the real streaming builder, without changing
+ // the original tile's edit locator or leaking into another scene.
+ const building={type:3,osmType:'way',osmId:'1101',properties:{building:'yes',name:'Original',osm_type:'way',osm_id:'1101',osm_version:1},coordinates:new Int32Array([8000,8000,8200,8000,8200,8200,8000,8200,8000,8000]),offsets:new Uint32Array([0,5])};
+ const tile={...a,layers:{buildings:[building]}};
+ const q=vertexWgs84(a.x,a.y,8100,8100);
+ const edit={type:'way',id:'1101',operation:'modify',osmVersion:2,baseTags:{building:'yes',name:'Original'},changes:{name:'Edited'}};
+ for(const changes of [[edit],[]]){
+  const live=createMvtScene({origin:{latitude:q.lat,longitude:q.lon},radiusM:120,getSavedChanges:()=>changes,createGeometry:m=>m,releaseGeometry:()=>{},yieldFrame:()=>new Promise(r=>setImmediate(r))});
+  try{
+   live.update([tile]);
+   for(let i=0;i<500&&live.getDiagnostics().running;i++)await new Promise(r=>setImmediate(r));
+   assert.equal(live.getDiagnostics().failed,false);
+   assert.equal(live.getDiagnostics().running,false);
+   const target=live.getLogoTarget('way/1101');
+   assert(target);
+   const rendered=target.renderInput.elements.find(e=>e.id===1101);
+   assert.equal(rendered.tags.name,changes.length?'Edited':'Original');
+   assert.equal(rendered.version,changes.length?2:1);
+   assert.deepEqual(live.getEditingLocator('way',1101),{x:a.x,y:a.y,type:'way',id:'1101',version:1});
+   assert.equal(building.properties.name,'Original');
+  }finally{live.dispose();}
+ }
+}
+console.log('MVT saved changes remain separate from editing locator PASS');
