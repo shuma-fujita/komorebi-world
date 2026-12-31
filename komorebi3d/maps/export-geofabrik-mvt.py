@@ -322,8 +322,9 @@ def shared_editing_groups(pbf, db, *, include_metadata=False):
         return [sum(v*a for v,a in zip(delta,axis)) for axis in (east,south)]
     positions = [xy(e) if e["type"]=="node" else [xy(p) for p in e["geometry"]]
                  for e in elements]
-    half_size = max([1]+[abs(v) for e,p in zip(elements,positions)
-        for point in ([p] if e["type"]=="node" else p) for v in point])+1
+    # Reduce over coordinates without allocating another region-wide list.
+    half_size = max(1, max((abs(v) for e,p in zip(elements,positions)
+        for point in ([p] if e["type"]=="node" else p) for v in point), default=0))+1
     result = subprocess.run(["node","--experimental-default-type=module",
         str(Path(__file__).with_name("building-editing-ownership.mjs"))],
         input=json.dumps(dict(elements=elements,positions=positions,halfSize=half_size,includeMetadata=include_metadata)),
