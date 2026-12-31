@@ -214,6 +214,13 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   if(running||closed||failed)return;running=true;
   try{
    while(!closed){
+    // Reconcile saved edits before spending another frame generating from
+    // a stale suspended source. The replacement retains the old published
+    // batches until the new source is ready.
+    if(complete&&[...jobs.values()].some(j=>j.savedChangesDirty)){
+     phase='reconcile-saved';const token=revision;
+     if(!await reconcile(token))continue;
+    }
     addReady();
     if(refreshResidency())publish();
     const wanted=new Set(desired.map(key));
