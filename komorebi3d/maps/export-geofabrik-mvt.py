@@ -655,6 +655,13 @@ def self_test():
         for t in manifest["tiles"]:
             payload=(out/"editing-binary"/str(Z)/str(t["x"])/f'{t["y"]}.bin').read_bytes()
             bundles.append(decode_tile_editing_bundle(payload,t["x"],t["y"],manifest["pbf_sha256"],"way/123"))
+        metrics=manifest["editing_metrics"]
+        sizes=[(out/"editing-binary"/str(Z)/str(t["x"])/f'{t["y"]}.bin').stat().st_size
+               for t in manifest["tiles"]]
+        assert metrics["total_bytes"]==sum(sizes)
+        assert metrics["max_tile_bytes"]==max(sizes)
+        assert metrics["building_entries"]==2
+        assert metrics["seconds"]>=0
         assert bundles[0]==bundles[1]
         assert {e["id"] for e in bundles[0]["tenants"]}=={5,6}
         assert bundles[0]["tenant_metadata"]=={"node/5":{"outsideFootprint":False},"node/6":{"outsideFootprint":False}}
