@@ -145,6 +145,36 @@ class Store:
                           "features":sum(len(v["features"]) for v in decoded.values())})
         return tiles
 
+def building_editing_groups(buildings, facilities):
+    """Prototype ownership index over complete, unquantized local-metre geometries.
+
+    Inputs are (OSM identity, geometry) pairs. Keep ownership independent
+    of tile membership; callers duplicate the resulting group across tiles.
+    """
+    from shapely.strtree import STRtree
+    buildings = list(buildings)
+    shapes = [g for _, g in buildings]
+    tree = STRtree(shapes)
+    groups = {key: [] for key, _ in buildings}
+    for key, geom in facilities:
+        if key in groups:
+            continue
+        if geom.geom_type == "Point":
+            candidates = list(tree.query(geom.buffer(1)))
+            inside = [i for i in candidates if shapes[i].covers(geom)]
+            near = [i for i in candidates if shapes[i].distance(geom) <= 1]
+            owners = inside or (near if len(near) == 1 else [])
+        elif geom.geom_type == "Polygon":
+            vertices = [Point(p) for p in geom.exterior.coords]
+            candidates = tree.query(geom)
+            owners = [i for i in candidates if any(shapes[i].covers(p) for p in vertices)]
+        else:
+            continue
+        if owners:
+            owner = min(owners, key=lambda i: (shapes[i].area, buildings[i][0]))
+            groups[buildings[owner][0]].append(key)
+    return {key: sorted(set(children)) for key, children in groups.items()}
+
 def write_editing_sources(pbf, out, db, tiles, digest):
     """Exact OSM records selected by MVT identity, never decoded geometry."""
     db.execute("CREATE TABLE editing_keys(x INTEGER,y INTEGER,kind TEXT,id INTEGER,PRIMARY KEY(x,y,kind,id))")
@@ -234,6 +264,15 @@ def export(pbf,out,region):
 
 def self_test():
     from shapely.geometry import Polygon
+    # Ownership is independent of the tile containing a tenant.
+    groups = building_editing_groups(
+        [("way/1", box(0,0,20,20)), ("way/2", box(5,5,10,10)),
+         ("way/3", box(21,0,30,20))],
+        [("node/1", Point(2,2)), ("node/2", Point(7,7)),
+         ("node/3", Point(20.5,5)), ("node/4", Point(-0.5,5)),
+         ("way/4", box(12,12,14,14)), ("way/1", box(0,0,20,20))])
+    assert groups == {"way/1": ["node/1","node/4","way/4"],
+                      "way/2": ["node/2"], "way/3": []}
     assert xyz(0,0)==(N//2,N//2)
     region=selection("partial",35.78444,139.90061,5)
     assert region[2]-region[0]==region[3]-region[1]==4
