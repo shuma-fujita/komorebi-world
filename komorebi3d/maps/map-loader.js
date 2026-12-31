@@ -1,6 +1,9 @@
 import {listOsmChanges,planOsmChanges,osmChangeStorageKey,normalizeOsmChangeRecord} from './osm-pending-changes.js?v=osm-base-changes-20261206';
 import {captureOsmSourceElements} from './osm-source-snapshot.js?v=osm-review-20261225';
 import {createTileGrid} from './tile-grid.js?v=wgs84-grid-20261210';
+// TODO(REMOVE-LEGACY-JSON): Delete this old/new 2km JSON loader and its published
+// tiles/index once Matsudo and Ueno are served by MVT and Builder retrieves
+// exact OSM editing originals separately. Do not retain a hidden JSON fallback.
 // Two independent 2km Matsudo snapshots. No 500m or live Overpass fetch.
 // Code is pinned by consumers; map data follows World main independently.
 const MAP_DATA_ROOT='https://raw.githubusercontent.com/shuma-fujita/komorebi-world/main/komorebi3d/maps/';

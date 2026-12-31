@@ -163,6 +163,10 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
     const initial=coordinates.osmAt(poseState.x,poseState.z);stream.scene.setFocus(initial);stream.tiles.updatePosition(initial.lat,initial.lon);
     status('MVT配信 '+publicationSha+' / 読み込み開始');return {streaming:true};
    }
+   // TODO(REMOVE-LEGACY-JSON): Delete the kind='map' JSON load/build path and its
+   // map-loader dependency once both Play and Builder exclusively use MVT, including
+   // logos, picking, and exact OSM editing-source hydration. Never treat MVT
+   // quantized geometry as the original OSM edit source.
    const map=await loadMap({source,tileId,signal:controller.signal,onLog:status});check();
    onMapLoaded(map);check();
    // Visibility overrides must be resolved before any local or remote logo geometry.
