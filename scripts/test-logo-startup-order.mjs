@@ -27,12 +27,11 @@ const state=getState(map,false,camera,chart,focus,9);
 assert.deepEqual(state,{source:'new',tileId:'0_0',ready:true,frameId:9,camera,chartCamera:chart,focus});
 state.camera.eye[0]=99;state.chartCamera.target[0]=99;state.focus.x=99;
 assert.equal(camera.eye[0],1);assert.equal(chart.target[0],4);assert.equal(focus.x,1);
-const captureLine=view.split('\n').find(line=>line.includes('lastRenderPose=pose;lastChartCamera=camera;lastFocus=focus;'));
-assert(captureLine);
-const capture=new Function('world','mvt','pose','camera','focus','let lastRenderPose=null,lastChartCamera=null,lastFocus=null;'+captureLine+';return [lastRenderPose,lastChartCamera,lastFocus];');
-assert.deepEqual(capture(map,null,camera,chart,focus),[camera,chart,focus]);
-assert.deepEqual(capture(null,{},camera,chart,focus),[camera,chart,focus]);
-assert.deepEqual(capture(null,null,camera,chart,focus),[null,null,null]);
+const mvtDraw=view.indexOf('drawFrame(snapshot,facades.prepare(mvt.state?.faces');
+const mvtReturn=view.indexOf('completed=true;return true;',mvtDraw);
+assert(mvtDraw>=0&&mvtReturn>mvtDraw);
+assert(view.slice(mvtDraw,mvtReturn).includes('lastRenderPose=pose;lastChartCamera=camera;lastFocus=focus;'));
+assert(view.includes('if(world){lastRenderPose=pose;lastChartCamera=camera;lastFocus=focus;}'));
 console.log('World map view state checks PASS');
 
 const publicApi=view.slice(view.lastIndexOf(' return {load,render,environment,'));

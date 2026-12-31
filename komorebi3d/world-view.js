@@ -268,6 +268,7 @@ const logos=createMapLogoController({
    resize();const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...objects.map(item=>mapObjectRenderPose(coordinates,item))]});
    const drawStart=mvtDiagnostics?performance.now():0;
    drawFrame(snapshot,facades.prepare(mvt.state?.faces??[]).map(item=>({...item,horizontalClip})),sample);facades.releaseRetired();
+   lastRenderPose=pose;lastChartCamera=camera;lastFocus=focus;
    if(mvtDiagnostics){mvt.draw.frames++;mvt.draw.visible=meshes.length;mvt.draw.total=mvt.state?.geometry.length??0;mvt.draw.ms+=performance.now()-drawStart;mvt.draw.lastAt=performance.now();}
    if(!mvt.firstDraw&&mvt.state?.geometry.length&&meshes.length){mvt.firstDraw=true;status('MVT初期地図描画 '+Math.round(performance.now())+' ms（ページ開始） / '+Math.round(performance.now()-mvt.started)+' ms（取得開始後）');mvt.tiles.expand();}
    completed=true;return true;
@@ -281,7 +282,7 @@ const logos=createMapLogoController({
   if(sample)markPerformance(sample,'snapshotMs');
   const surfaces=facades.prepare(world?.texturedFaces||[]);if(sample)markPerformance(sample,'facadeMs');
   drawFrame(snapshot,surfaces,sample);facades.releaseRetired();releaseRemovedGeometry();if(sample)markPerformance(sample,'cleanupMs');
-  if(world||mvt){lastRenderPose=pose;lastChartCamera=camera;lastFocus=focus;}
+  if(world){lastRenderPose=pose;lastChartCamera=camera;lastFocus=focus;}
   completed=true;return true;
   }finally{finishPerformanceFrame(renderer,sample,completed);}
  }
