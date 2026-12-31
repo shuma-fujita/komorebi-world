@@ -443,12 +443,14 @@ def export(pbf,out,region,*,binary_editing=False):
             for y in range(region[1],region[3]+1) if (x,y) not in present]
         with pbf.open("rb") as stream:
             digest = hashlib.file_digest(stream,"sha256").hexdigest()
+        editing_started = time.monotonic()
         if binary_editing:
             groups = shared_editing_groups(pbf,db,include_metadata=True)
             write_binary_editing_tiles(out,tiles,digest,
                 assemble_tile_editing_bundles(pbf,db,groups))
         else:
             write_editing_sources(pbf,out,db,tiles,digest)
+        editing_seconds = round(time.monotonic()-editing_started,2)
         report = {"format":"MVT 2.1","zoom":Z,"extent":EXTENT,"scheme":"xyz",
                   "source":"OpenStreetMap contributors","license":"ODbL-1.0",
                   "pbf":pbf.name,"pbf_sha256":digest,"region":region,"tiles":tiles,
@@ -456,6 +458,11 @@ def export(pbf,out,region,*,binary_editing=False):
                   "elapsed_seconds":round(time.monotonic()-started,2)}
         if binary_editing:
             report["editing_binary_format"] = "KED1"
+            report["editing_metrics"] = {"seconds":editing_seconds,
+                "total_bytes":sum(t["editing_binary"]["bytes"] for t in tiles),
+                "max_tile_bytes":max(t["editing_binary"]["bytes"] for t in tiles),
+                "building_entries":sum(t["editing_binary"]["buildings"] for t in tiles)}
+            print("Binary editing metrics: "+json.dumps(report["editing_metrics"]),flush=True)
         (out/"manifest.json").write_text(json.dumps(report,ensure_ascii=False)+"\n")
         print(f"Generated {len(tiles)} nonempty tiles, {len(empty)} empty, "
               f"{sum(t['bytes'] for t in tiles):,} bytes",flush=True)
