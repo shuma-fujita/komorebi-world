@@ -107,10 +107,16 @@ def prepare(source, output, run_id):
     if editing:
         require(all('editing' in t for t in expected.values()), 'Incomplete editing coverage')
         allowed |= {f'editing/15/{x}/{y}.json' for x,y in expected}
+    binary=m.get("editing_binary_format")=="KED1"
+    require(not (binary and editing),"Mixed editing formats")
+    require(all(("editing_binary" in t)==binary for t in expected.values()),"Incomplete binary editing coverage")
+    if binary:
+        allowed |= {f'editing-binary/15/{x}/{y}.bin' for x,y in expected}
     actual={p.relative_to(source).as_posix() for p in source.rglob("*") if p.is_file()}
     require(actual==allowed, "Missing or unexpected artifact files")
     output.mkdir(parents=True)
     entries=[]
+    bundle_hashes={}
     for (x,y),t in sorted(expected.items()):
         rel=Path(str(ZOOM))/str(x)/f"{y}.mvt"
         raw=(source/rel).read_bytes()
@@ -143,6 +149,20 @@ def prepare(source, output, run_id):
             dest=output/edit_rel
             dest.parent.mkdir(parents=True,exist_ok=True)
             dest.write_bytes(payload)
+        if binary:
+            edit_rel=Path("editing-binary")/str(ZOOM)/str(x)/f"{y}.bin"
+            payload=(source/edit_rel).read_bytes()
+            bundles=validate_binary_editing(payload,x,y,m["pbf_sha256"],t["editing_binary"])
+            buildings={f"{f['properties']['osm_type']}/{f['properties']['osm_id']}":f['properties']['osm_version']
+                       for f in decoded.get("buildings",{}).get("features",[])}
+            require(set(bundles)==set(buildings),"Binary building coverage mismatch")
+            for key,bundle in bundles.items():
+                require(bundle["building"]["version"]==buildings[key],"Binary building version mismatch")
+                digest=hashlib.sha256(json.dumps(bundle,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+                require(bundle_hashes.setdefault(key,digest)==digest,"Cross-tile editing bundle mismatch")
+            dest=output/edit_rel
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            dest.write_bytes(payload)
         compressed=brotli.compress(raw,quality=9)
         require(brotli.decompress(compressed)==raw, f"Brotli mismatch {rel}")
         target=output/rel
@@ -161,6 +181,8 @@ def prepare(source, output, run_id):
              brotli_bytes=sum(t["brotli_bytes"] for t in entries))
     if editing:
         m["editing_template"]="editing/15/{x}/{y}.json"
+    if binary:
+        m["editing_binary_template"]="editing-binary/15/{x}/{y}.bin"
     (output/"manifest.json").write_text(json.dumps(m,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
     (output/"SOURCE.txt").write_bytes((source/"SOURCE.txt").read_bytes())
     print(f"Validated {len(entries)} tiles: raw {m['raw_bytes']:,} bytes, Brotli {m['brotli_bytes']:,} bytes")
@@ -174,7 +196,8 @@ def check_replacement(target, output):
     require(a.get("publication_schema")==1,"Unrecognized existing distribution schema")
     require(datetime.fromisoformat(b["pbf_downloaded_at"])>=datetime.fromisoformat(a["pbf_downloaded_at"]),
             "Refusing older PBF snapshot")
-    require(not a.get("editing_template") or b.get("editing_template"),"Refusing removal of editing originals")
+    require(not (a.get("editing_template") or a.get("editing_binary_template")) or (b.get("editing_template") or b.get("editing_binary_template")),"Refusing removal of editing originals")
+    require(not a.get("editing_binary_template") or b.get("editing_binary_template"),"Refusing binary editing downgrade")
     require(a["pbf"]==b["pbf"],"Refusing different PBF source in same publication directory")
     if a["region"] is None:
         require(b["region"] is None,"Refusing replacement of full snapshot by partial snapshot")
