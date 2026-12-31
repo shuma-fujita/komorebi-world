@@ -180,3 +180,34 @@ console.log('MVT unknown priority position does not abort valid geometry PASS');
  live.dispose();
 }
 console.log('MVT radius admission suspends and resumes without re-generating PASS');
+
+{
+ // Real shared builder: a branded POI inside its same-named building produces
+ // exactly the candidate that the remote logo pipeline needs. The candidate
+ // must disappear with a far-away spatial batch, never outlive its geometry.
+ const props=(type,id,tags)=>({...tags,osm_type:type,osm_id:String(id),osm_version:1});
+ const building={type:3,osmType:'way',osmId:'881',properties:props('way',881,{building:'yes',name:'Test Store'}),coordinates:new Int32Array([1000,8000,1080,8000,1080,8080,1000,8080,1000,8000]),offsets:new Uint32Array([0,5])};
+ const poi={type:1,osmType:'node',osmId:'882',properties:props('node',882,{name:'Test Store',shop:'supermarket','brand:wikidata':'Q9999'}),coordinates:new Int32Array([1040,8040]),offsets:new Uint32Array([0,1])};
+ const tile={...a,layers:{buildings:[building],facilities:[poi]}};
+ const near=vertexWgs84(a.x,a.y,1040,8040),far=vertexWgs84(a.x,a.y,14040,8040);
+ let error;
+ const live=createMvtScene({origin:{latitude:near.lat,longitude:near.lon},radiusM:120,createGeometry:m=>m,releaseGeometry:()=>{},yieldFrame:()=>new Promise(r=>setImmediate(r)),onChange:s=>{if(s.status==='error')error=s.error;}});
+ live.update([tile]);
+ for(let i=0;i<500&&live.getDiagnostics().running;i++)await new Promise(r=>setImmediate(r));
+ assert.equal(error,undefined);
+ const first=live.getState().logoCandidates;
+ assert.equal(first.length,1);
+ assert.equal(first[0].osmKey,'way/881');
+ assert(first[0].ids.includes('Q9999'));
+ assert(Number.isFinite(first[0].centerX)&&Number.isFinite(first[0].centerZ));
+ live.setFocus(far);
+ for(let i=0;i<500&&live.getDiagnostics().running;i++)await new Promise(r=>setImmediate(r));
+ assert.equal(error,undefined);
+ assert.equal(live.getState().logoCandidates.length,0,'retired map batch cannot retain remote logo candidates');
+ live.setFocus(near);
+ for(let i=0;i<500&&live.getDiagnostics().running;i++)await new Promise(r=>setImmediate(r));
+ assert.equal(error,undefined);
+ assert.deepEqual(live.getState().logoCandidates.map(c=>c.osmKey),['way/881']);
+ live.dispose();
+}
+console.log('MVT logo candidates follow circular residency PASS');
