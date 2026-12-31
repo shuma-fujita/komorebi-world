@@ -175,6 +175,15 @@ def building_editing_groups(buildings, facilities):
             groups[buildings[owner][0]].append(key)
     return {key: sorted(set(children)) for key, children in groups.items()}
 
+def tile_building_editing_groups(db, groups):
+    """Map complete building groups to every tile containing their footprint."""
+    for x, y in db.execute("SELECT DISTINCT x,y FROM features ORDER BY x,y"):
+        keys = db.execute(
+            "SELECT DISTINCT json_extract(props,'$.osm_type'),json_extract(props,'$.osm_id') "
+            "FROM features WHERE x=? AND y=? AND layer='buildings' ORDER BY 1,2", (x,y))
+        yield (x,y), {key: groups[key] for kind, osm_id in keys
+                      if (key := f"{kind}/{osm_id}") in groups}
+
 def write_editing_sources(pbf, out, db, tiles, digest):
     """Exact OSM records selected by MVT identity, never decoded geometry."""
     db.execute("CREATE TABLE editing_keys(x INTEGER,y INTEGER,kind TEXT,id INTEGER,PRIMARY KEY(x,y,kind,id))")
@@ -289,6 +298,11 @@ def self_test():
                   {"building":"yes"},"polygon","way",456,1)
         tiles=store.write(Path(tmp))
         assert len(tiles)==2
+        # A boundary building carries the same complete tenant group in both
+        # tiles, regardless of which side contains each individual tenant.
+        groups = {"way/456": ["node/101", "node/102"]}
+        indexed = dict(tile_building_editing_groups(db, groups))
+        assert indexed == {(x,y): groups, (x+1,y): groups}
         for t in tiles:
             decoded=mapbox_vector_tile.decode((Path(tmp)/str(Z)/str(t["x"])/f'{t["y"]}.mvt').read_bytes())
             assert decoded["roads"]["features"][0]["properties"]["osm_id"]=="123"
