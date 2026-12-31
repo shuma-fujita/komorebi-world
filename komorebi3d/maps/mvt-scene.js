@@ -7,7 +7,7 @@ import {shouldReprioritize,priorityDistanceSq,comparePriority,transformHorizonta
 // Merge feature frontiers, not entire tile builds. Each suspended generator
 // retains its preparation, completed meshes and unprocessed feature queue.
 // Tile coordinates are used only for decoding, clipping and source residency.
-export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=()=>{},yieldFrame=()=>new Promise(r=>requestAnimationFrame(r)),buildSteps=createMapBuildSteps,diagnostics=false,onTrace=null}){
+export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=()=>{},yieldFrame=()=>new Promise(r=>requestAnimationFrame(r)),buildSteps=createMapBuildSteps,diagnostics=false,onTrace=null,radiusM=null}){
  const chart=createMvtRenderFrame(origin);
  const trace=onTrace?event=>onTrace({at:performance.now(),...event}):null;
  const selected=new WeakMap();
@@ -15,6 +15,9 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  let desired=[],complete=false,running=false,closed=false,serial=0,revision=0,failed=false;
  let focus={lat:origin.latitude,lon:origin.longitude};
  const external=buildSteps===createMapBuildSteps;
+ if(radiusM!==null&&(!external||!Number.isFinite(radiusM)||radiusM<=0))throw new RangeError('Invalid MVT scene radius');
+ const inRange=(e,p)=>{const d=boundsDistanceSq(e.bounds,...p);return radiusM===null||d===null||d<=radiusM*radiusM;};
+ let lastWake=null;
  let queue=[],cursor=0,queueDirty=true,queueFocus=null;
  const metrics={processed:0,steps:0,prioritySteps:0,priorityMs:0,prepareMs:0,featureMs:0,batchMs:0,maxStepMs:0,reconcileStarts:0,reconcileCancels:0,capSkips:0,unlocated:0,lastProgress:performance.now(),error:null};
  let phase='idle';
@@ -91,13 +94,16 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
    for(const tile of desired){
     if(closed||token!==revision)return false;
     const k=key(tile),old=jobs.get(k),ids=ownedBuildingIds(tile,owners);
-    if(old?.done&&old.tile===tile&&old.ownedIds.join('|')===ids.join('|')){next.set(k,old);continue}
+    if(old&&(old.done||radiusM!==null)&&old.tile===tile&&old.ownedIds.join('|')===ids.join('|')){next.set(k,old);continue}
     const j=make(tile,owners);created.push(j);let clock=performance.now();
     while(!j.done){
      if(closed||token!==revision)return false;
      const [x,z]=local(j);
-     advance(j,j.event?.type==='external'?{index:j.entries.find(e=>!j.consumed.has(e.index)).index}:j.event?.type==='feature'?{flush:performance.now()-clock>=6,playerX:x,playerZ:z}:undefined);
-     if(j.event?.type==='feature'&&external){const next=j.entries.find(e=>!j.consumed.has(e.index));if(next)j.consumed.add(next.index);}
+     if(j.event?.type==='external'){
+      const point=chartPoint(focus),entry=j.entries.filter(e=>!j.consumed.has(e.index)&&inRange(e,point)).sort((a,b)=>priorityDistanceSq(a.x,a.z,...point)-priorityDistanceSq(b.x,b.z,...point)||a.index-b.index)[0];
+      if(!entry){advance(j,{flushOnly:true});if(j.event?.type==='batch')advance(j);break;}
+      j.consumed.add(entry.index);advance(j,{index:entry.index});
+     }else advance(j,j.event?.type==='feature'?{flush:performance.now()-clock>=6,playerX:x,playerZ:z}:undefined);
      if(j.event?.type==='batch'||j.event?.type==='preparation'||performance.now()-clock>=6){await yieldFrame();clock=performance.now()}
     }
     next.set(k,j);
@@ -133,7 +139,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
       // movement invalidate only the unfinished list, never generated meshes.
       if(queueDirty||!queueFocus||shouldReprioritize(...queueFocus,...point)){
        phase='priority';const started=performance.now();
-       queue=pending.flatMap(j=>(j.entries||[]).filter(e=>!j.consumed.has(e.index)));
+       queue=pending.flatMap(j=>(j.entries||[]).filter(e=>!j.consumed.has(e.index)&&inRange(e,point)));
        for(const e of queue)e.distanceSq=priorityDistanceSq(e.x,e.z,...point);
        queue.sort(comparePriority);
        cursor=0;queueDirty=false;queueFocus=point;
@@ -141,7 +147,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
       }
       while(cursor<queue.length&&!closed&&(touched.size===0||performance.now()<deadline)){
        const e=queue[cursor++],j=e.job;
-       if(j.done||j.consumed.has(e.index)||!wanted.has(key(j.tile)))continue;
+       if(j.done||j.consumed.has(e.index)||!wanted.has(key(j.tile))||!inRange(e,point))continue;
        if(j.event?.type!=='external'){queueDirty=true;break}
        phase='generate';j.consumed.add(e.index);
        if(trace){const element=j.source[e.index],item={tile:key(j.tile),index:e.index,key:element.type+'/'+element.id,kind:element.tags?.building?'building':element.tags?.highway?'road':element.tags?.railway?'rail':'other',x:e.x,z:e.z,focusX:point[0],focusZ:point[1],distance:Math.sqrt(priorityDistanceSq(e.x,e.z,...point)),queueDistance:Math.sqrt(e.distanceSq),bounds:e.bounds,boundsDistanceM:e.bounds?Math.sqrt(boundsDistanceSq(e.bounds,...point)):null};selected.set(j,item);trace({event:'selected',...item});}
@@ -168,6 +174,11 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
       }
      }
      for(const j of touched)if(!j.done&&j.event?.type===readyType)advance(j,{flushOnly:true});
+     if(radiusM!==null&&external&&!touched.size&&cursor>=queue.length){
+      // No eligible work: keep unfinished generators suspended, not spinning.
+      if(complete){const token=revision;if(!await reconcile(token))continue;}else publish(false);
+      break;
+     }
      publish();await yieldFrame();continue;
     }
     if(complete){phase='reconcile';const token=revision;if(await reconcile(token))break;continue}
@@ -186,7 +197,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
    if(membershipChanged||ready!==complete){revision++;queueDirty=true;}
    desired=[...tiles];complete=ready;failed=false;void pump();
   },
-  setFocus(p){focus={...p}},
+  setFocus(p){focus={...p};if(radiusM!==null&&!closed&&!failed){const point=chartPoint(focus);if(!lastWake||Math.hypot(point[0]-lastWake[0],point[1]-lastWake[1])>=10){lastWake=point;queueDirty=true;void pump();}}},
   getState:state,
   getDiagnostics(){const wanted=new Set(desired.map(key));return {...metrics,phase,running,failed,complete,revision,desired:[...wanted],jobs:[...jobs.values()].map(j=>({key:key(j.tile),wanted:wanted.has(key(j.tile)),done:j.done,phase:j.event?.type??'none',processed:j.processed,total:j.total,meshes:j.geometry.length})),unadmitted:desired.filter(t=>!jobs.has(key(t))).map(key),lastProgressAgoMs:performance.now()-metrics.lastProgress};},
   dispose(){if(closed)return;closed=true;revision++;for(const j of jobs.values())release(j);jobs.clear();desired=[];}

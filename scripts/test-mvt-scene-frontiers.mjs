@@ -149,3 +149,24 @@ console.log('MVT real shared builder global queue PASS');
  live.dispose();
 }
 console.log('MVT unknown priority position does not abort valid geometry PASS');
+
+{
+ const building=(id,x,y)=>({type:3,osmType:'way',osmId:String(id),properties:{building:'yes',osm_type:'way',osm_id:String(id),osm_version:1},coordinates:new Int32Array([x,y,x+80,y,x+80,y+80,x,y+80,x,y]),offsets:new Uint32Array([0,5])});
+ const tile={...a,layers:{buildings:[building(701,1000,8000),building(702,14000,8000)]}};
+ const start=vertexWgs84(a.x,a.y,1040,8040),end=vertexWgs84(a.x,a.y,14040,8040);
+ let error;const selected=[];
+ const live=createMvtScene({origin:{latitude:start.lat,longitude:start.lon},radiusM:100,createGeometry:m=>m,releaseGeometry:()=>{},diagnostics:true,onTrace:e=>{if(e.event==='selected')selected.push(e.key);},yieldFrame:()=>new Promise(r=>setImmediate(r)),onChange:s=>{if(s.status==='error')error=s.error;}});
+ live.update([tile]);
+ for(let i=0;i<500&&live.getDiagnostics().running;i++)await new Promise(r=>setImmediate(r));
+ assert.equal(error,undefined);assert.equal(live.getDiagnostics().running,false);
+ assert.deepEqual(live.getState().buildingKeys,['way/701']);
+ const old=live.getState().geometry.slice();
+ live.setFocus(end);
+ for(let i=0;i<500&&live.getDiagnostics().running;i++)await new Promise(r=>setImmediate(r));
+ assert.equal(error,undefined);assert.equal(live.getDiagnostics().running,false);
+ assert.deepEqual(live.getState().buildingKeys,['way/701','way/702']);
+ assert.deepEqual(selected,['way/701','way/702']);
+ assert.ok(old.every(g=>live.getState().geometry.includes(g)),'retained geometry must not regenerate');
+ live.dispose();
+}
+console.log('MVT radius admission suspends and resumes without re-generating PASS');

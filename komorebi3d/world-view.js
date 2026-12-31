@@ -144,7 +144,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
     const occluder=skyOccluderFor(coordinates);renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);
     const stream={coordinates,scene:null,tiles:null,state:null,firstDraw:false,started:performance.now(),draw:{frames:0,visible:0,total:0,ms:0,lastAt:0},error:null};mvt=stream;
     const ownedRenderer=renderer;
-    stream.scene=createMvtScene({origin,diagnostics:mvtDiagnostics,createGeometry:createMeshGeometry,releaseGeometry:g=>{if(renderer===ownedRenderer)ownedRenderer.releaseGeometry(g)},yieldFrame,onChange:state=>{
+    stream.scene=createMvtScene({origin,radiusM:mvtRadiusM,diagnostics:mvtDiagnostics,createGeometry:createMeshGeometry,releaseGeometry:g=>{if(renderer===ownedRenderer)ownedRenderer.releaseGeometry(g)},yieldFrame,onChange:state=>{
      if(disposed||mvt!==stream)return;
      if(state.status==='error'){stream.error=state.error;status('MVT生成失敗: '+state.error);return}
      stream.state=state;status('MVT表示 '+state.tiles.length+' tiles / '+state.buildingCount+' 建物'+(state.pending?' / 追加生成中':''));
