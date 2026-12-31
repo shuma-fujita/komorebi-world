@@ -5,6 +5,17 @@ import {createMapBuildSteps} from './map-builder.js';
 import {releasePublishedMeshData} from './map-geometry-share.js';
 import {batchLogoGeometry,batchLogoFaces,applyMvtRemoteLogoPatch} from './mvt-remote-logo.js';
 import {createLateLogoCandidateIndex} from './map-builder.js';
+import {getLogoRegistryCatalog} from './logo-registry-source.js?v=emission-settings-20261208';
+
+// Metadata may arrive after shared-builder preparation but before publication.
+function lateIndex(job){
+ const size=getLogoRegistryCatalog()?.records.size??0;
+ if(job.logoIndexSize!==size){
+  job.logoIndexSize=size;
+  job.logoIndex=size?createLateLogoCandidateIndex(job.renderInput):null;
+ }
+ return job.logoIndex;
+}
 import {shouldReprioritize,priorityDistanceSq,comparePriority,transformHorizontalBounds,boundsDistanceSq,residencyGroup} from './map-priority.js';
 
 // Merge feature frontiers, not entire tile builds. Each suspended generator
@@ -98,7 +109,8 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
     // MVT must preserve shared-builder logo candidates as tile-owned render
     // inputs. These follow the same spatial residency as the building batches;
     // coordinates are transformed once into the common scene chart.
-    const logoCandidates=(e.batch.genericLogoCandidates||[]).map(candidate=>{
+    const late=lateIndex(j)?.candidates(localFeatures)||[];
+    const logoCandidates=[...(e.batch.genericLogoCandidates||[]),...late].map(candidate=>{
      const p=j.transform.point([candidate.centerX,0,candidate.centerZ]);
      return {...candidate,centerX:p[0],centerZ:p[2]};
     });
@@ -307,7 +319,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
     if(!j.renderInput)continue;
     const local=[...activeBatches(j)].flatMap(b=>b.localFeatures);
     if(!local.length)continue;
-    const index=createLateLogoCandidateIndex(j.renderInput);
+    const index=lateIndex(j);
     for(const candidate of index?.candidates(local)||[]){
      const p=j.transform.point([candidate.centerX,0,candidate.centerZ]);
      result.push({...candidate,centerX:p[0],centerZ:p[2]});
