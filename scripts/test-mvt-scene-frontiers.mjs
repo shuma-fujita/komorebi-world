@@ -363,3 +363,34 @@ console.log('MVT building shell replacement and allocation rollback PASS');
  }finally{live.dispose();}
 }
 console.log('MVT saved change refresh and unaffected tile preservation PASS');
+
+{
+ const building={type:3,osmType:'way',osmId:'1301',properties:{building:'yes',name:'Original',osm_version:1},coordinates:new Int32Array([8000,8000,8200,8000,8200,8200,8000,8200,8000,8000]),offsets:new Uint32Array([0,5])};
+ const tile={...a,layers:{buildings:[building]}},q=vertexWgs84(a.x,a.y,8100,8100);
+ let changes=[],pause=false,resume=null;
+ const live=createMvtScene({origin:{latitude:q.lat,longitude:q.lon},radiusM:120,getSavedChanges:()=>changes,createGeometry:m=>m,releaseGeometry:()=>{},yieldFrame:()=>pause?new Promise(r=>{resume=r;}):new Promise(r=>setImmediate(r))});
+ const settle=async()=>{
+  for(let i=0;i<1000&&live.getDiagnostics().running;i++)await new Promise(r=>setImmediate(r));
+  assert.equal(live.getDiagnostics().running,false);
+  assert.equal(live.getDiagnostics().failed,false);
+ };
+ try{
+  live.update([tile]);await settle();
+  const original=live.getLogoTarget('way/1301');
+  assert(original);
+  pause=true;
+  changes=[{type:'way',id:'1301',operation:'modify',osmVersion:2,baseTags:{building:'yes',name:'Original'},changes:{name:'Cancelled'}}];
+  assert.equal(live.refreshSavedChanges(),true);
+  for(let i=0;i<100&&!resume;i++)await new Promise(r=>setImmediate(r));
+  assert(resume,'replacement must reach a cooperative checkpoint');
+  changes=[];
+  assert.equal(live.refreshSavedChanges(),true);
+  pause=false;resume();resume=null;
+  await settle();
+  const target=live.getLogoTarget('way/1301');
+  assert.equal(target.batch,original.batch);
+  assert.equal(target.renderInput.elements.find(e=>e.id===1301).tags.name,'Original');
+  assert.equal(live.refreshSavedChanges(),false);
+ }finally{pause=false;resume?.();live.dispose();}
+}
+console.log('MVT in-flight saved change cancellation PASS');
