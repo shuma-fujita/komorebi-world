@@ -3,7 +3,9 @@ import {prepareMvtBuildInput} from './mvt-build-input.js';
 import {createMvtRenderFrame} from './mvt-render-frame.js';
 import {createMapBuildSteps} from './map-builder.js';
 import {releasePublishedMeshData} from './map-geometry-share.js';
-import {batchLogoGeometry,batchLogoFaces,applyMvtRemoteLogoPatch} from './mvt-remote-logo.js';
+import {batchLogoGeometry,batchLogoFaces,applyMvtRemoteLogoPatch,replaceMvtBuildingShell} from './mvt-remote-logo.js';
+import {rebuildOne} from './remote-logo-geometry.js';
+import {createMapCoordinates} from './map-coordinates.js?v=wgs84-grid-20261210';
 import {createRegistryCandidateCache} from './map-builder.js';
 // Only ordinary building metadata changes are candidates for a local swap.
 // Geometry, membership and facility changes retain the full reconciliation path.
@@ -296,6 +298,32 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   }
   return null;
  }
+ function tryLocalEdit(j,next){
+  // A suspended generator retains old preparation and can regenerate an
+  // evicted feature. Until it supports replacement, use reconciliation.
+  if(running||!external||radiusM===null||!j.done||j.savedChangesDirty)return false;
+  const keys=localMvtBuildingChanges(j.renderInput.elements,next.map.elements);
+  if(keys?.length!==1)return false;
+  const osmKey=keys[0],target=getLogoTarget(osmKey);
+  if(!target||target.renderInput!==j.renderInput)return false;
+  const building=next.map.elements.find(e=>e.type+'/'+e.id===osmKey);
+  const shell=rebuildOne(next.map,building,createMapCoordinates(next.map.tile));
+  if(!shell.feature||!shell.data?.positions?.length)return false;
+  const {batch}=target;
+  const matches=f=>f.type==='building'&&f.osmType+'/'+f.osmId===osmKey;
+  const features=batch.features.map(f=>matches(f)?convertFeature(j,shell.feature):f);
+  const localFeatures=batch.localFeatures.map(f=>matches(f)?shell.feature:f);
+  const index=createRegistryCandidateCache(next.map,j.halfSize);
+  const candidates=[...shell.genericLogoCandidates,...index.candidates([shell.feature])].map(candidate=>{
+   const p=j.transform.point([candidate.centerX,0,candidate.centerZ]);
+   return {...candidate,centerX:p[0],centerZ:p[2]};
+  });
+  replaceMvtBuildingShell({target,key:osmKey,shell,createGeometry,releaseGeometry,nextId:kind=>'mvt-scene:'+kind+':'+ ++serial});
+  batch.features=features;batch.localFeatures=localFeatures;
+  batch.logoCandidates=[...batch.logoCandidates.filter(c=>c.osmKey!==osmKey),...candidates];
+  j.renderInput=next.map;j.logoIndex=index;
+  return true;
+ }
  return {
   getLogoTarget,
   refreshSavedChanges(){
@@ -303,14 +331,16 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
    const changes=getSavedChanges(),signature=JSON.stringify(changes);
    if(signature===savedSignature)return false;
    savedChanges=changes;savedSignature=signature;
-   let changed=false;
+   let changed=false,localChanged=false;
    for(const j of jobs.values()){
     const owned=new Set(j.ownedIds);
     const next=prepareMvtBuildInput(j.tile,{ownsBuilding:id=>owned.has(id),changes});
     const dirty=JSON.stringify(next.map.elements)!==JSON.stringify(j.renderInput.elements);
     if(dirty||j.savedChangesDirty)changed=true;
-    j.savedChangesDirty=dirty;
+    if(dirty&&tryLocalEdit(j,next)){j.savedChangesDirty=false;localChanged=true;}
+    else j.savedChangesDirty=dirty;
    }
+   if(localChanged)publish();
    // Cancel an in-flight replacement even when the latest edit restores
    // the currently published input, or only affects a not-yet-admitted tile.
    revision++;queueDirty=true;failed=false;void pump();
