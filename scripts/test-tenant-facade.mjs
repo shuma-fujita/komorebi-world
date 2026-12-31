@@ -452,3 +452,22 @@ assert.deepEqual(suppressDenseLogoWalls(polygon,[0,1],10),[0,1]);
  assert.ok(rendered[0].backgroundPositions.length>0,'shared floor retains color');
  console.log('Exclusive floor logo placement and shared facade preservation PASS');
 }
+
+// Explicit building visibility wins over same-name inferred ownership.
+{
+ const {prepareLogoVisibility}=await import('../komorebi3d/maps/logo-registry-source.js?v=emission-settings-20261208');
+ const {isBuildingLogoOwner,buildingLogoSignLayout}=await import('../komorebi3d/objects/buildings/logos/osm-adapter.js');
+ const originalFetch=globalThis.fetch;
+ globalThis.fetch=async()=>({ok:true,json:async()=>({version:3,logos:{},stores:{'way/9001':{hidden:true}},tags:{}})});
+ try{
+  await prepareLogoVisibility();
+  const tags={name:'Example','building:levels':'4'};
+  const same={key:'node/9002',name:'Example',sameBuilding:false,facility:true,brand:{id:'example'}};
+  const tenant={key:'node/9003',name:'Other',level:'1',brand:{id:'other'}};
+  assert.equal(isBuildingLogoOwner(same,'way/9001',tags),false);
+  assert.equal(isBuildingLogoOwner({...same,key:'way/9001'},'way/9001',tags),false);
+  assert.equal(isBuildingLogoOwner(same,'way/9004',tags),true);
+  assert.equal(isBuildingLogoOwner(tenant,'way/9004',tags),false);
+  assert.equal(buildingLogoSignLayout([same,tenant],'way/9001',tags,12,null,polygon,[0]),null);
+ }finally{globalThis.fetch=originalFetch;}
+}
