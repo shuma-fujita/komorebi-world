@@ -623,6 +623,39 @@ def self_test():
         assert record["nodes"]==[1,2,3,4,1]
         assert record["tags"]=={"building":"yes","name":"Exact original"}
         assert record["geometry"]==[dict(lat=lat,lon=lon) for lon,lat in coords+[coords[0]]]
+    # Real PBF geometry crossing an XYZ boundary, through export and publication.
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp)
+        x,y=xyz(*PROJECT(139.90061,35.78444))
+        _,bottom,right,top=bounds(x,y)
+        mid=(bottom+top)/2
+        inv=Transformer.from_crs(3857,4326,always_xy=True).transform
+        pbf=root/"boundary.osm.pbf"
+        writer=osmium.SimpleWriter(str(pbf))
+        for i,(px,py) in enumerate([(right-10,mid-10),(right+10,mid-10),
+                (right+10,mid+10),(right-10,mid+10),(right-5,mid),(right+5,mid)],1):
+            tags={"shop":"yes","name":f"Shop {i}"} if i>4 else {}
+            writer.add_node(osmium.osm.mutable.Node(id=i,version=1,visible=True,location=inv(px,py),tags=tags))
+        writer.add_way(osmium.osm.mutable.Way(id=123,version=7,visible=True,
+                       nodes=[1,2,3,4,1],tags={"building":"yes"}))
+        writer.close()
+        out=root/"export"
+        export(pbf,out,(x,y,x+1,y),binary_editing=True)
+        manifest=json.loads((out/"manifest.json").read_text())
+        assert {(t["x"],t["y"]) for t in manifest["tiles"]}=={(x,y),(x+1,y)}
+        bundles=[]
+        for t in manifest["tiles"]:
+            payload=(out/"editing-binary"/str(Z)/str(t["x"])/f'{t["y"]}.bin').read_bytes()
+            bundles.append(decode_tile_editing_bundle(payload,t["x"],t["y"],manifest["pbf_sha256"],"way/123"))
+        assert bundles[0]==bundles[1]
+        assert {e["id"] for e in bundles[0]["tenants"]}=={5,6}
+        assert bundles[0]["tenant_metadata"]=={"node/5":{"outsideFootprint":False},"node/6":{"outsideFootprint":False}}
+        manifest["pbf_run_id"]="1"
+        (out/"manifest.json").write_text(json.dumps(manifest))
+        (out/"SOURCE.txt").write_text("Downloaded at (UTC): 2026-12-30T00:00:00+00:00\n")
+        subprocess.run([__import__("sys").executable,
+            str(Path(__file__).with_name("prepare-mvt-publication.py")),
+            "--source",str(out),"--output",str(root/"published"),"--run-id","2"],check=True)
     print("Synthetic XYZ / boundary / MVT round-trip checks passed")
 
 if __name__=="__main__":
