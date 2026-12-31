@@ -140,8 +140,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
    if(kind==='mvt'){
     if(!origin)throw Error('MVT origin required');
     const coordinates=createMapCoordinateFrame(origin);
-    const snapshot=await openMvtSnapshot({publicationSha,signal:controller.signal});check();
-    await prepareLogoVisibility();check();
+    const [snapshot]=await Promise.all([openMvtSnapshot({publicationSha,signal:controller.signal}),prepareLogoVisibility()]);check();
     const occluder=skyOccluderFor(coordinates);renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);
     const stream={coordinates,scene:null,tiles:null,state:null,firstDraw:false,started:performance.now()};mvt=stream;
     const ownedRenderer=renderer;
@@ -153,6 +152,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
     stream.tiles=createMvtTileSession({snapshot,initialCenterOnly:true,radius:1,prefetchRadius:2,retainRadius:2,maxConcurrent:2,onChange:state=>{
      if(disposed||mvt!==stream)return;
      const visible=state.tiles.filter(t=>t.visible);
+     if(!stream.firstDraw&&visible.length&&visible.every(t=>['empty','unlisted'].includes(t.status)))stream.tiles.expand();
      const failed=visible.filter(t=>t.status==='error');
      if(failed.length)status('MVT取得失敗: '+failed.map(t=>t.key+' '+t.error).join('; '));
      const complete=visible.every(t=>['ready','empty','unlisted'].includes(t.status));
@@ -225,7 +225,7 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
    const meshes=(mvt.state?.geometry??[]).filter(visible).map(g=>({id:g.id,geometry:g,position:[0,0,0]}));
    resize();const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...objects.map(item=>mapObjectRenderPose(coordinates,item))]});
    drawFrame(snapshot,facades.prepare(mvt.state?.faces??[]),sample);facades.releaseRetired();
-   if(!mvt.firstDraw&&mvt.state?.geometry.length&&meshes.length){mvt.firstDraw=true;status('MVT初期建物描画 '+Math.round(performance.now())+' ms（ページ開始） / '+Math.round(performance.now()-mvt.started)+' ms（取得開始後）');mvt.tiles.expand();}
+   if(!mvt.firstDraw&&mvt.state?.geometry.length&&meshes.length){mvt.firstDraw=true;status('MVT初期地図描画 '+Math.round(performance.now())+' ms（ページ開始） / '+Math.round(performance.now()-mvt.started)+' ms（取得開始後）');mvt.tiles.expand();}
    completed=true;return true;
   }
   try{logos.refresh();}catch(error){console.warn('Optional logo update failed',error);}

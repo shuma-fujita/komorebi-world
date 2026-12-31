@@ -66,7 +66,7 @@ export function createMvtTileSession({snapshot,radius=1,prefetchRadius=2,retainR
   }
   // Cancel a lower-priority in-flight fetch only when a clearly nearer queued tile needs its slot.
   const next=[...records.values()].filter(r=>wanted.has(r.key)&&r.status==='queued').sort((a,b)=>rank(a)-rank(b))[0];
-  if(expanded&&next&&running.size>=maxConcurrent){const worst=[...running].filter(t=>!t.controller.signal.aborted).sort((a,b)=>rank(b.r)-rank(a.r))[0];if(worst&&rank(worst.r)-rank(next)>1)worst.controller.abort();}
+  if(next&&running.size>=maxConcurrent){const worst=[...running].filter(t=>!t.controller.signal.aborted).sort((a,b)=>rank(b.r)-rank(a.r))[0];if(worst&&rank(worst.r)-rank(next)>1)worst.controller.abort();}
   pump();notify();
  }
  return Object.freeze({

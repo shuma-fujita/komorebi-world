@@ -7,7 +7,7 @@ import {createMapBuildSteps} from './map-builder.js';
 export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=()=>{},yieldFrame=()=>new Promise(r=>requestAnimationFrame(r)),buildSteps=createMapBuildSteps}){
  const chart=createMvtRenderFrame(origin);
  let active=new Map(),desired=[],revision=0,running=false,closed=false,serial=0;
- const signature=tiles=>tiles.map(t=>t.z+'/'+t.x+'/'+t.y).sort().join('|');
+ const signature=tiles=>tiles.map(t=>t.z+'/'+t.x+'/'+t.y).join('|');
  let requestedSignature=null,complete=true,partial=null,focus={lat:origin.latitude,lon:origin.longitude};
  function release(entry){for(const g of entry.geometry)releaseGeometry(g)}
  function state(){const entries=[...active.values(),...(partial?[partial]:[])];return {tiles:entries.map(e=>sceneTileKey(e.tile)),geometry:entries.flatMap(v=>v.geometry),faces:entries.flatMap(v=>v.faces),features:entries.flatMap(v=>v.features),buildingCount:entries.reduce((n,v)=>n+v.count,0),buildingKeys:entries.flatMap(v=>v.buildingKeys)}}
@@ -93,7 +93,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   update(tiles,{complete:allReady=true}={}){
    if(closed)return;
    const sig=signature(tiles);
-   if(sig===requestedSignature&&allReady===complete&&tiles.every(t=>desired.includes(t)))return;
+   if(sig===requestedSignature&&allReady===complete&&tiles.every((t,i)=>desired[i]===t))return;
    // Adding decoded tiles to an unchanged target must not restart a build.
    if(desired.some(t=>!tiles.includes(t)))revision++;
    requestedSignature=sig;desired=[...tiles];complete=allReady;void pump();

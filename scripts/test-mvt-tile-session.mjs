@@ -31,3 +31,14 @@ for(const p of pending)p.resolve({status:'available',x:p.x,y:p.y});
 await flush();assert.equal(s.getState().tiles.length,0);assert.equal(s.getState().inFlight,0);
 assert.throws(()=>s.updateTile(1,1));
 console.log('MVT tile session synthetic tests passed');
+
+const startupCalls=[];
+const fast={availability:()=> 'available',async loadTile(x,y){startupCalls.push([x,y]);return {status:'available',x,y}}};
+const startup=createMvtTileSession({snapshot:fast,initialCenterOnly:true,maxConcurrent:2});
+startup.updateTile(100,100);await flush();
+assert.deepEqual(startupCalls,[[100,100]],'only the current tile may load before first display');
+startup.updateTile(100,100,100.95,100.5);
+startup.expand();await flush();
+assert.deepEqual(startupCalls[1],[101,100],'east neighbor is first when focus approaches east edge');
+startup.dispose();
+console.log('MVT startup and intra-tile priority PASS');
