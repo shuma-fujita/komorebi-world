@@ -178,9 +178,9 @@ function resolveFacadeDecision(p,roadSegments,nearbyBuildings){
  const logoWallIndices=selectLogoWalls(p,roadSegments,nearbyBuildings,blockedWalls,facadeAssessment);
  return {blockedWalls,groundFacadeBlocked,facadeAssessment,frontEdge,logoWallIndices};
 }
-export function getEditorFacadeDecision(map,feature){
+export function getEditorFacadeDecision(map,feature,coordinates=null){
  if(!map?.elements||!feature?.points?.length)return null;
- const p=feature.points,{xy}=createMapCoordinates(map.tile);
+ const p=feature.points,{xy}=coordinates??createMapCoordinates(map.tile);
  const xs=p.map(q=>q[0]),zs=p.map(q=>q[1]),minX=Math.floor((Math.min(...xs)-35)/50),maxX=Math.floor((Math.max(...xs)+35)/50),minZ=Math.floor((Math.min(...zs)-35)/50),maxZ=Math.floor((Math.max(...zs)+35)/50);
  const roads=[],nearby=new Map();
  for(const way of map.elements){

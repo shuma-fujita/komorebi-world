@@ -332,5 +332,11 @@ const logos=createMapLogoController({
   const elements=[...selected.originals.values()];
   const original=selected.originals.get(selected.locator.type+'/'+selected.locator.id);
   return getBuildingOccupants({sourceMap:{elements},coordinates:mvt.coordinates,mapFeatures:[{...feature,osmId:original.id}],ready:true},{...feature,osmId:original.id});
- },getBuildingFacadeDecision:feature=>getBuildingFacadeDecision(world,feature),updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready||mvt?.state);},getMapFeatures:()=>mvt?.state?.features??world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;stopDraftObserver();controller?.abort();logos.dispose();if(!busy)release();}};
+ },getBuildingFacadeDecision:feature=>{
+  if(!mvt)return getBuildingFacadeDecision(world,feature);
+  const selected=currentEditingSelection();
+  if(!selected||selected.locator.type!==feature?.osmType||selected.locator.id!==String(feature?.osmId))return null;
+  const original=selected.originals.get(selected.locator.type+'/'+selected.locator.id);
+  return getBuildingFacadeDecision({sourceMap:{elements:[...selected.originals.values()]},coordinates:mvt.coordinates},{...feature,osmId:original.id});
+ },updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready||mvt?.state);},getMapFeatures:()=>mvt?.state?.features??world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;stopDraftObserver();controller?.abort();logos.dispose();if(!busy)release();}};
 }

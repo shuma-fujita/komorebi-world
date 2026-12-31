@@ -20,4 +20,4 @@ export function getBuildingOccupants(world,feature){
  catch(error){throw fail('店舗情報取得失敗',String(error?.message||error));}
 }
 
-export function getBuildingFacadeDecision(world,feature){return getEditorFacadeDecision(world?.sourceMap,feature);}
+export function getBuildingFacadeDecision(world,feature){return getEditorFacadeDecision(world?.sourceMap,feature,world?.coordinates);}
