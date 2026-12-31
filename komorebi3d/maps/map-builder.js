@@ -13,7 +13,7 @@ import {LOVE_HOTEL_COLOR} from '../objects/buildings/love-hotel/const.js?v=love-
 import {CONVENIENCE_DOOR_WIDTH_M,groundGlazingTop} from '../objects/buildings/facade-glazing.js';
 import {groundFacadeBlockedWalls,selectEntranceWall,blockedBuildingWalls,selectLogoWalls,assessFacadeWalls} from './entrance-wall-selection.js?v=entrance-road-priority-20261206';
 import {matchFoodBuildings,resolveFoodPaint} from '../objects/buildings/food/osm-adapter.js?v=storey-height-20261206';
-import {matchLogoBuildings,paintLogoBuilding,contiguousLogoGroups,hasOwnBuildingLogo} from '../objects/buildings/logos/osm-adapter.js?v=remove-hidakaya-20261206';
+import {matchLogoBuildings,paintLogoBuilding,contiguousLogoGroups,hasOwnBuildingLogo,isBuildingLogoOwner} from '../objects/buildings/logos/osm-adapter.js?v=remove-hidakaya-20261206';
 import {buildingLogoBackground} from '../objects/buildings/brand-facade.js';
 import {registryLogoChoice,registryLogoTargets,getLogoRegistryCatalog} from './logo-registry-source.js?v=emission-settings-20261208';
 import {resolveLogoLevels} from '../objects/buildings/logos/levels.js?v=storey-height-20261206';
@@ -95,7 +95,7 @@ export function describeRemoteLogoCandidate(stores,tags,height,inferredLevels,os
   const matches=stores.filter(s=>s.brand?.wikidataId===id);
   const first=matches.find(s=>s.name);
   if(first)names[id]=first.name;
-  const spans=stores.some(s=>s.key===osmKey&&s.brand)?[{bottom:0,top:height}]:resolveLogoLevels(stores,tags,height,inferredLevels,'wikidata:'+id);
+  const spans=matches.some(s=>isBuildingLogoOwner(s,osmKey,tags))?[{bottom:0,top:height}]:resolveLogoLevels(stores,tags,height,inferredLevels,'wikidata:'+id);
   const groups=plannedLogoGroups(stores,'wikidata:'+id,null,tenantPlan,spans);
    if(groups.legacy.length||groups.shared.length)ids.push(id);
   else skipped.push({id,name:names[id]||'',
@@ -104,12 +104,12 @@ export function describeRemoteLogoCandidate(stores,tags,height,inferredLevels,os
  for(const target of registryLogoTargets(stores)){
   const eligible=(stores||[]).map(store=>target.stores.includes(store)
    ?{...store,brand:{...store.brand,id:target.brandId}}:store);
-  const spans=stores.some(s=>s.key===osmKey&&s.brand)?[{bottom:0,top:height}]:target.placement?resolveTopLogoPlacement(eligible,tags,height,inferredLevels,target.brandId,target.placement):resolveLogoLevels(eligible,tags,height,inferredLevels,target.brandId);
+  const spans=target.stores.some(s=>isBuildingLogoOwner(s,osmKey,tags))?[{bottom:0,top:height}]:target.placement?resolveTopLogoPlacement(eligible,tags,height,inferredLevels,target.brandId,target.placement):resolveLogoLevels(eligible,tags,height,inferredLevels,target.brandId);
   const {legacy,shared}=plannedLogoGroups(eligible,target.brandId,target.placement,tenantPlan,spans);
    const ground=legacy.find(span=>Math.abs(span.bottom)<1e-8);
   // Building sign rectangles are painted without groundGlassTop (upper-only).
   // Request the same variant as paintLogoBuilding's sign-layout branch.
-  const variants=hasOwnBuildingLogo(stores,osmKey)
+  const variants=target.stores.some(s=>isBuildingLogoOwner(s,osmKey,tags))
    ?[registryLogoChoice(target.domain,true,target.display)?.id].filter(Boolean)
    :[...new Set([...contiguousLogoGroups(legacy),...shared].map(group=>{
    const groundOnly=!target.placement&&(group.tenantWallSpans?group.groundGlassTop!==null&&group.top<=group.groundGlassTop+1e-8:ground&&group.bottom<1e-8&&group.top<=ground.top+1e-8);
@@ -145,7 +145,7 @@ export function createLateLogoCandidateIndex(map,halfSize=1000){
     const missing=!Number.isFinite(Number(b.tags?.height))&&
      !Number.isFinite(Number(b.tags?.['building:levels']));
     const inferredLevels=missing?inferred.get(b.osmId)||null:null;
-     const tenantPlan=!hasOwnBuildingLogo(stores,b.osmType+'/'+b.osmId)
+     const tenantPlan=!hasOwnBuildingLogo(stores,b.osmType+'/'+b.osmId,b.tags)
      ?planTenantFacades(b.points,tenants.get(b.osmId)||[],b.tags,b.height,inferredLevels):null;
      const candidate=describeRemoteLogoCandidate(stores,b.tags,b.height,
      missing?inferred.get(b.osmId)||null:null,b.osmType+'/'+b.osmId,
@@ -522,7 +522,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
     const ownerKey=e.type+'/'+e.id;
     // Building-owned logos are composed from OSM floors and ordered signs.
     // Physical tenant regions are used only for buildings without their own logo.
-    const tenantPlan=!hasOwnBuildingLogo(logoStores,ownerKey)&&logoStores.length
+    const tenantPlan=!hasOwnBuildingLogo(logoStores,ownerKey,tags)&&logoStores.length
      ?planTenantFacades(p,buildingTenants.get(e.id)||[],tags,height,inferredLevels):null;
    // Plain walls and cap only: no image, tenant paint or hotel overlays.
    // Compare projected footprint, resolved height/color and raw OSM identity.

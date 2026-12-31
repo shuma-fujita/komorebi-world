@@ -67,9 +67,21 @@ export function contiguousLogoGroups(spans){
 
 // OSM identity, not a Komorebi-specific flag, determines the facade path.
  // Image download readiness affects when a logo appears, never which layout it uses.
-export function hasOwnBuildingLogo(stores,ownerKey){
- return (stores||[]).some(s=>s.key===ownerKey&&s.brand&&(
-  Boolean(s.brand.wikidataId)||Boolean(s.brand.registryDomain)||hasLocalFacadePng(s.brand.id)));
+// A brand POI mapped inside a named building can identify the building's own
+// business without duplicating brand:wikidata on the building way. Require an
+// exact normalized name match and footprint ownership; other tenants stay tenants.
+const buildingName=value=>String(value??'').normalize('NFKC').trim().toLowerCase();
+export function isBuildingLogoOwner(store,ownerKey,tags=null){
+ if(!store?.brand)return false;
+ if(store.key===ownerKey)return true;
+ if(store.sameBuilding!==false||!store.facility||!tags)return false;
+ const name=buildingName(store.name);
+ return Boolean(name)&&[tags['name:ja'],tags.name,tags['name:en']]
+  .some(value=>buildingName(value)===name);
+}
+export function hasOwnBuildingLogo(stores,ownerKey,tags=null){
+ return (stores||[]).some(store=>isBuildingLogoOwner(store,ownerKey,tags)&&(
+  Boolean(store.brand.wikidataId)||Boolean(store.brand.registryDomain)||hasLocalFacadePng(store.brand.id)));
 }
 
 // Upper building signs and tenant frontage signs use distinct criteria.
@@ -144,7 +156,7 @@ export function buildingLogoWallIndices(polygon,mainWall=null,blockedWalls=null,
 }
 
 export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices,blockedWalls=null,facadeAssessment=null,entranceEdgeIndex=null){
- const own=(stores||[]).filter(s=>s.key===ownerKey&&s.brand);
+ const own=(stores||[]).filter(s=>isBuildingLogoOwner(s,ownerKey,tags));
  if(!own.length||!Number.isFinite(height)||height<=0)return null;
  const explicit=Number(tags['building:levels']);
  const count=Number.isSafeInteger(explicit)&&explicit>0?explicit:
@@ -203,7 +215,7 @@ export function buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevel
 export function paintLogoBuilding(quad,mesh,polygon,stores,tags,height,inferredLevels,texturedFaces,ownerKey,occupied=[],entranceEdgeIndex=null,blockedWalls=null,logoWallIndices=null,paintedGroups=null,facadeAssessment=null,enabledGenericLogos=null,remoteOnlyId=null,coveredRegistryDomains=null,tenantPlan=null,groundFacadeBlocked=null){
  let count=0;
  // Keep the building's registered sign layout fixed before and after asynchronous image availability.
- const signLayout=hasOwnBuildingLogo(stores,ownerKey)
+ const signLayout=hasOwnBuildingLogo(stores,ownerKey,tags)
   ?buildingLogoSignLayout(stores,ownerKey,tags,height,inferredLevels,polygon,logoWallIndices,blockedWalls,facadeAssessment,entranceEdgeIndex):null;
  const genericIds=[...new Set((stores||[]).map(s=>s.brand?.wikidataId).filter(id=>id&&enabledGenericLogos?.has(id)))];
  const registryEntries=registryLogoTargets(stores).map(target=>({
