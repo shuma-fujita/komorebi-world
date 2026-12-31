@@ -12,7 +12,8 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  const jobs=new Map();
  let desired=[],complete=false,running=false,closed=false,serial=0,revision=0,failed=false;
  let focus={lat:origin.latitude,lon:origin.longitude};
- const refreshCycle=new Set();
+ const external=buildSteps===createMapBuildSteps;
+ let queue=[],cursor=0,queueDirty=true,queueFocus=null;
  const metrics={processed:0,steps:0,prioritySteps:0,priorityMs:0,prepareMs:0,featureMs:0,batchMs:0,maxStepMs:0,reconcileStarts:0,reconcileCancels:0,capSkips:0,lastProgress:performance.now(),error:null};
  let phase='idle';
  const key=sceneTileKey;
@@ -24,7 +25,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  function make(tile,owners){
   const input=prepareMvtBuildInput(tile,{ownsBuilding:(id,k)=>owners.get(id)===k});
   const transform=chart.tileTransform(input.map.tile),[priorityX,priorityZ]=transform.geodeticPoint(focus);
-  const steps=buildSteps(input.map,{halfSize:input.halfSize,priorityX,priorityZ,timeBatched:true,splitPreparation:true,cooperativePriority:true});
+  const steps=buildSteps(input.map,{halfSize:input.halfSize,priorityX,priorityZ,timeBatched:true,splitPreparation:true,cooperativePriority:true,externalPriority:external});
   return {tile,transform,steps,event:null,done:false,geometry:[],faces:[],features:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners),priorityX,priorityZ,processed:0,total:input.map.elements.length};
  }
  function convertFeature(j,f){return {...f,points:f.points.map(([x,z])=>{const p=j.transform.point([x,0,z]);return [p[0],p[2]]})}}
@@ -34,6 +35,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   if(diagnostics){const ms=performance.now()-started;metrics.steps++;metrics.maxStepMs=Math.max(metrics.maxStepMs,ms);const type=r.value?.type;if(type==='priority'||previous==='priority'||control?.reprioritize){metrics.prioritySteps++;metrics.priorityMs+=ms;}else if(type==='preparation'||!previous)metrics.prepareMs+=ms;else if(type==='feature')metrics.featureMs+=ms;}
   if(r.done){j.done=true;j.event=null;j.count=r.value.counts.buildings;j.features=(r.value.mapFeatures||[]).map(f=>convertFeature(j,f));return}
   const e=j.event=r.value;
+  if(e.type==='external'&&e.entries&&!j.entries){j.entries=e.entries.map(e=>{const p=j.transform.point([e.x,0,e.z]);return {job:j,index:e.index,x:p[0],z:p[2]}});j.consumed=new Set();queueDirty=true;}
   if(e.type==='feature'){j.count=e.counts?.buildings??j.count;j.processed=e.processed??j.processed+1;j.total=e.total??j.total;if(diagnostics){metrics.processed++;metrics.lastProgress=performance.now();}}
   if(e.type==='batch'){
    const batchStart=diagnostics?performance.now():0;
@@ -54,7 +56,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
    if(jobs.has(key(tile)))continue;
    if(jobs.size>=18){if(diagnostics)metrics.capSkips++;continue;}
    const owners=preferredBuildingOwners([...jobs.values()].map(j=>j.tile).concat(tile),jobs);
-   jobs.set(key(tile),make(tile,owners));
+   jobs.set(key(tile),make(tile,owners));queueDirty=true;
   }
  }
  function refresh(j){
@@ -78,14 +80,15 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
     while(!j.done){
      if(closed||token!==revision)return false;
      const [x,z]=local(j);
-     advance(j,j.event?.type==='feature'?{flush:performance.now()-clock>=6,playerX:x,playerZ:z}:undefined);
+     advance(j,j.event?.type==='external'?{index:j.entries.find(e=>!j.consumed.has(e.index)).index}:j.event?.type==='feature'?{flush:performance.now()-clock>=6,playerX:x,playerZ:z}:undefined);
+     if(j.event?.type==='feature'&&external){const next=j.entries.find(e=>!j.consumed.has(e.index));if(next)j.consumed.add(next.index);}
      if(j.event?.type==='batch'||j.event?.type==='preparation'||performance.now()-clock>=6){await yieldFrame();clock=performance.now()}
     }
     next.set(k,j);
    }
    if(closed||token!==revision)return false;
    const previous=[...jobs];jobs.clear();for(const [k,j] of next)jobs.set(k,j);
-   committed=true;publish(false);for(const [k,j] of previous)if(jobs.get(k)!==j)release(j);
+   queueDirty=true;committed=true;publish(false);for(const [k,j] of previous)if(jobs.get(k)!==j)release(j);
    return true;
   }finally{if(diagnostics&&!committed)metrics.reconcileCancels++;for(const j of created)if(jobs.get(key(j.tile))!==j)release(j)}
  }
@@ -96,45 +99,57 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
     addReady();
     const wanted=new Set(desired.map(key));
     const pending=[...jobs.values()].filter(j=>wanted.has(key(j.tile))&&!j.done);
-    // Use the same frame budget for cooperative preparation, sorting and
-    // generation. A generator yield is a checkpoint, not a frame boundary.
     if(pending.length){
-     const clock=performance.now(),deadline=clock+6,maintenanceDeadline=clock+2;
-     const point=chartPoint(focus),touched=new Set();
-     // Continue one maintenance stream at a time. Never block ready feature
-     // frontiers on all other sources finishing their preparation or sorting.
-     let maintenance=pending.find(j=>j.event?.type!=='candidate');
-     if(!maintenance){
-      maintenance=pending.find(j=>!refreshCycle.has(j)&&(()=>{const [x,z]=local(j);return shouldReprioritize(j.priorityX,j.priorityZ,x,z)})());
-      if(maintenance){phase='priority';refreshCycle.add(maintenance);refresh(maintenance);}
+     const clock=performance.now(),deadline=clock+6,point=chartPoint(focus);
+     const readyType=external?'external':'candidate';
+     // Finish source preparation before selecting across the ready set.
+     // A source already at a feature frontier is never drained first.
+     let preparing=pending.find(j=>j.event?.type!==readyType);
+     while(preparing&&!closed&&performance.now()<deadline){
+      phase='prepare:'+String(preparing.event?.type??'start');
+      advance(preparing,preparing.event?.type==='feature'?{flush:true}:undefined);
+      preparing=pending.find(j=>!j.done&&j.event?.type!==readyType);
      }
-     if(maintenance){
-      phase='prepare:'+String(maintenance.event?.type??'start');
-      do{
-       if(maintenance.done||maintenance.event?.type==='candidate')break;
-       advance(maintenance,maintenance.event?.type==='feature'?{flush:true}:undefined);
-      }while(!closed&&performance.now()<maintenanceDeadline);
+     if(preparing){publish();await yieldFrame();continue}
+     const touched=new Set();
+     if(external){
+      // One global work list, using a common physical chart. Membership and
+      // movement invalidate only the unfinished list, never generated meshes.
+      if(queueDirty||!queueFocus||shouldReprioritize(...queueFocus,...point)){
+       phase='priority';const started=performance.now();
+       queue=pending.flatMap(j=>(j.entries||[]).filter(e=>!j.consumed.has(e.index)));
+       for(const e of queue)e.distance=(e.x-point[0])**2+(e.z-point[1])**2;
+       queue.sort((a,b)=>(a.distance-b.distance)||a.index-b.index);
+       cursor=0;queueDirty=false;queueFocus=point;
+       if(diagnostics){metrics.prioritySteps++;metrics.priorityMs+=performance.now()-started;}
+      }
+      while(cursor<queue.length&&!closed&&(touched.size===0||performance.now()<deadline)){
+       const e=queue[cursor++],j=e.job;
+       if(j.done||j.consumed.has(e.index)||!wanted.has(key(j.tile)))continue;
+       if(j.event?.type!=='external'){queueDirty=true;break}
+       phase='generate';j.consumed.add(e.index);advance(j,{index:e.index});touched.add(j);
+       if(j.event?.type==='feature')advance(j,{flush:false});
+       if(j.event?.type!=='external'&&!j.done)break;
+      }
+     }else{
+      // Compatibility path for injected cooperative generators. Production
+      // never uses independent source priority sorts.
+      for(const j of pending){
+       if(j.done||j.event?.type!=='candidate')continue;
+       if(refresh(j)){
+        while(j.event?.type==='priority'&&performance.now()<deadline)advance(j);
+        if(j.event?.type==='priority')break;
+       }
+      }
+      let candidates=pending.filter(j=>!j.done&&j.event?.type==='candidate');
+      while(candidates.length&&!closed&&(touched.size===0||performance.now()<deadline)){
+       candidates.sort((a,b)=>candidateDistance(a,point)-candidateDistance(b,point));
+       const j=candidates[0];advance(j);touched.add(j);
+       if(j.event?.type==='feature')advance(j,{flush:false});
+       candidates=candidates.filter(j=>!j.done&&j.event?.type==='candidate');
+      }
      }
-     let generated=false;
-     // Even if maintenance exhausted the budget, allow one complete feature
-     // when a frontier is ready. Single synchronous operations can overrun.
-     for(;;){
-      if(closed)break;
-      const candidates=pending.filter(j=>!j.done&&j.event?.type==='candidate');
-      if(!candidates.length)break;
-      if(generated&&performance.now()>=deadline)break;
-      candidates.sort((a,b)=>candidateDistance(a,point)-candidateDistance(b,point));
-      const j=candidates[0];phase='generate';advance(j);touched.add(j);
-      if(j.event?.type==='feature'){generated=true;advance(j,{flush:false});}
-      // Allow non-feature events from custom generators without spinning.
-      else if(j.event?.type==='candidate')break;
-     }
-     if(generated){
-      // A completed sorting cycle may be repeated only after real work.
-      // Preserve the lock for any source still in the middle of a sort.
-      for(const j of refreshCycle)if(j.event?.type==='candidate'||j.done)refreshCycle.delete(j);
-     }
-     for(const j of touched)if(!j.done&&j.event?.type==='candidate')advance(j,{flushOnly:true});
+     for(const j of touched)if(!j.done&&j.event?.type===readyType)advance(j,{flushOnly:true});
      publish();await yieldFrame();continue;
     }
     if(complete){phase='reconcile';const token=revision;if(await reconcile(token))break;continue}
@@ -150,7 +165,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
    // A change of priority order is not a change of source membership.
    // Never invalidate an ownership transfer merely because the player moved.
    const membershipChanged=tiles.length!==desired.length||tiles.some(t=>!desired.includes(t));
-   if(membershipChanged||ready!==complete)revision++;
+   if(membershipChanged||ready!==complete){revision++;queueDirty=true;}
    desired=[...tiles];complete=ready;failed=false;void pump();
   },
   setFocus(p){focus={...p}},

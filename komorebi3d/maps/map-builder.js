@@ -27,7 +27,7 @@ import {paintParkingArea} from '../objects/parking/common.js?v=parking-orange-u-
 // Step 4-B: keep the Step 3 initial ordering, then reprioritize only unfinished
 // features when the helicopter moves >= 50m. Sorting yields every 512 operations
 // so the browser can enforce the existing per-frame time budget.
-function createFeatureWorkQueue(elements,xy,priorityX,priorityZ){
+function createFeatureWorkQueue(elements,xy,priorityX,priorityZ,external=false){
  const entries=elements.map((element,index)=>{
   const points=element.geometry?.length?element.geometry:(Number.isFinite(element.lat)&&Number.isFinite(element.lon)?[element]:
    terrainKind(element.tags)&&Array.isArray(element.polygons)?element.polygons.flatMap(p=>p.outer||[]):[]);
@@ -40,13 +40,17 @@ function createFeatureWorkQueue(elements,xy,priorityX,priorityZ){
   }
   const centerX=(minX+maxX)/2,centerZ=(minZ+maxZ)/2;
   return {element,index,centerX,centerZ,distanceSq:priorityDistanceSq(centerX,centerZ,priorityX,priorityZ)};
- }).sort(comparePriority);
+ });
+ if(!external)entries.sort(comparePriority);
  const compare=comparePriority;
  const total=entries.length;
  let pending=entries,cursor=0,focusX=priorityX,focusZ=priorityZ;
+ const consumed=new Set();
  return {
   total,
   peek(){return pending[cursor]??null;},
+  entries:()=>entries.map(({index,centerX,centerZ})=>({index,x:centerX,z:centerZ})),
+  takeIndex(index){const e=entries[index];if(!e||consumed.has(index))throw Error('Invalid external feature index '+index);consumed.add(index);return e;},
   takeNext(){return cursor<pending.length?pending[cursor++]:null;},
   *reprioritize(x,z){
    if(!shouldReprioritize(focusX,focusZ,x,z))return false;
@@ -196,7 +200,7 @@ export function getEditorFacadeDecision(map,feature){
 // Defaults preserve the original Matsudo 500m test snapshot.
 // One geometry implementation feeds both the legacy synchronous builder and
 // the time-budgeted Step 3 renderer. Each yield occurs AFTER a whole OSM item.
-export function* createMapBuildSteps(map,{latitude=35.78444,longitude=139.90061,halfSize=250,priorityX=0,priorityZ=0,timeBatched=false,splitPreparation=false,profile=null,enabledGenericLogos=null,remoteLogoOnly=null,coveredRegistryDomains=null,wallShellReadyLogos=null,swapPreparation=null,remoteTargetKey=null,plainBuildingReuse=null,independentPlainBuildings=false,independentTransport=false,independentSurfaces=false,cooperativePriority=false,onWikiSkip=null}={}){
+export function* createMapBuildSteps(map,{latitude=35.78444,longitude=139.90061,halfSize=250,priorityX=0,priorityZ=0,timeBatched=false,splitPreparation=false,profile=null,enabledGenericLogos=null,remoteLogoOnly=null,coveredRegistryDomains=null,wallShellReadyLogos=null,swapPreparation=null,remoteTargetKey=null,plainBuildingReuse=null,independentPlainBuildings=false,independentTransport=false,independentSurfaces=false,cooperativePriority=false,externalPriority=false,onWikiSkip=null}={}){
  // Legacy snapshots keep their exact origin; indexed 2km tiles derive it
  // from the immutable EPSG:6677 grid rather than caller-supplied coordinates.
  const coordinates=createMapCoordinates(map.tile,{latitude,longitude});
@@ -335,7 +339,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
  // ownership, height and wall/road assessment, but only the target is painted.
  const targetOnly=remoteTargetKey!==null&&Boolean(remoteLogoOnly||wallShellReadyLogos);
  const featureQueue=measurePreparation('描画順序',()=>createFeatureWorkQueue(
-  targetOnly?map.elements.filter(e=>e.type+'/'+e.id===remoteTargetKey):map.elements,xy,priorityX,priorityZ));
+  targetOnly?map.elements.filter(e=>e.type+'/'+e.id===remoteTargetKey):map.elements,xy,priorityX,priorityZ,externalPriority));
  if(splitPreparation)yield {type:'preparation',phase:'order'};
  // Every batch contains only fully generated features. Keep the ground
  // in its own first batch so the helicopter always has visible terrain.
@@ -440,7 +444,14 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
  // Make terrain visible before entering the CPU-intensive feature loop.
  yield {type:'batch',batch:displayBatches[0],processed:0,total:featureQueue.total};
  for(let remaining=featureQueue.total;remaining>0;remaining--){
-  if(cooperativePriority){
+  let selectedIndex;
+  if(externalPriority){
+   for(;;){
+    const command=yield {type:'external',entries:processed===0?featureQueue.entries():undefined};
+    if(command?.flushOnly){if(batchStart<processed)yield {type:'batch',batch:flushBatch(processed-1),processed,total:featureQueue.total};continue}
+    if(!Number.isInteger(command?.index))throw Error('External feature index required');selectedIndex=command.index;break;
+   }
+  }else if(cooperativePriority){
    // A streaming caller merges these sorted frontiers across decoded regions.
    // Yield before consuming the feature, so a paused stream retains its work.
    for(;;){
@@ -451,7 +462,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
     break;
    }
   }
-  const {element:e,index}=featureQueue.takeNext();
+  const {element:e,index}=externalPriority?featureQueue.takeIndex(selectedIndex):featureQueue.takeNext();
   function processElement(){
   const tags=e.tags||{},p=(e.geometry||[]).map(xy);
   if(!remoteLogoOnly&&!wallShellReadyLogos){
@@ -658,7 +669,7 @@ function rectangle(m,x0,z0,x1,z1,t){gridQuad(m,[x0,LAND_Y,z0],[x0,LAND_Y,z1],[x1
    const batch=flushBatch(processed-1);
    yield {type:'batch',batch,processed,total:featureQueue.total};
   }
-  if(control&&typeof control==='object'&&timeBatched)
+  if(!externalPriority&&control&&typeof control==='object'&&timeBatched)
    yield* featureQueue.reprioritize(control.playerX,control.playerZ);
  }
  if(batchStart<processed){
