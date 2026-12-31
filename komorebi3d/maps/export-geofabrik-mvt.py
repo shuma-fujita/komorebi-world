@@ -248,13 +248,12 @@ def read_building_editing_records(pbf, identities):
             raise ValueError(f"Missing exact OSM originals: {sorted(wanted.difference(records))[:10]}")
     return records
 
-def assemble_tile_editing_bundles(pbf, db, buildings, facilities):
-    """Join ownership, exact PBF records and XYZ membership.
+def assemble_tile_editing_bundles(pbf, db, groups):
+    """Package precomputed ownership without making ownership decisions.
 
-    Geometry inputs must include neighboring candidates and complete
-    footprints in a common local metre coordinate system.
+    The production caller must supply the shared World tenant directory
+    result as building identity -> tenant identities.
     """
-    groups = building_editing_groups(buildings, facilities)
     identities = set()
     for _, tile_groups in tile_building_editing_groups(db, groups):
         for key, children in tile_groups.items():
@@ -572,7 +571,7 @@ def self_test():
             store.add(transform(inv,box(right-10,mid-10,right+10,mid+10)),
                       {"building":"yes"},"polygon","way",123,7)
             result=dict(assemble_tile_editing_bundles(pbf,db,
-                [("way/123",box(0,0,20,20))],[("node/5",Point(15,10))]))
+                {"way/123":["node/5"]}))
             assert set(result)=={(x,y),(x+1,y)}
             assert result[(x,y)]==result[(x+1,y)]
             exact=result[(x,y)]["way/123"]
