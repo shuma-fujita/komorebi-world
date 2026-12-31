@@ -310,18 +310,30 @@ def decode_tile_editing_bundle(payload, x, y, digest, key):
 def collect_editing_geometry(pbf, db):
     """Collect complete candidate geometries, independent of export clipping.
 
-    Prototype path retains all candidates in memory; not yet suitable for
-    large extracts without spatial filtering.
+    Partial exports retain spatial candidates rather than the entire PBF.
+    Full-region memory and runtime still require measurement.
     """
     factory = osmium.geom.WKBFactory()
     buildings, facilities = [], []
+    # Retain complete footprints, not clipped tile fragments. A two-pass
+    # envelope filter includes facilities near any exported building, then
+    # competing buildings near the full facility envelopes.
+    from shapely.strtree import STRtree
+    exported = [wkb.loads(row[0]) for row in db.execute(
+        "SELECT DISTINCT geom FROM features WHERE layer='buildings'")]
+    if not exported:
+        return [], []
+    inverse = Transformer.from_crs(3857,4326,always_xy=True).transform
+    targets = [transform(inverse,g.buffer(5)).envelope for g in exported]
+    target_tree = STRtree(targets)
+    candidate_tree = None
     def facility(tags):
         return any(tags.get(k) for k in FACILITIES) or bool(
             (tags.get("brand") or tags.get("brand:wikidata")) and
             (tags.get("name") or tags.get("name:ja")))
     class GeometryReader(osmium.SimpleHandler):
         def node(self,n):
-            if n.location.valid() and facility(dict(n.tags)):
+            if candidate_tree is None and n.location.valid() and facility(dict(n.tags)) and len(target_tree.query(Point(n.location.lon,n.location.lat))):
                 facilities.append((f"node/{n.id}",Point(n.location.lon,n.location.lat)))
         def area(self,a):
             tags = dict(a.tags)
@@ -338,10 +350,16 @@ def collect_editing_geometry(pbf, db):
             if geom.is_empty or geom.geom_type not in ("Polygon","MultiPolygon"):
                 return
             key = f"{'way' if a.from_way() else 'relation'}/{a.orig_id()}"
-            if building:
+            if candidate_tree is not None and building and len(candidate_tree.query(geom)):
                 buildings.append((key,geom))
-            if tenant:
+            if candidate_tree is None and tenant and len(target_tree.query(geom)):
                 facilities.append((key,geom))
+    GeometryReader().apply_file(str(pbf),locations=True)
+    # Include all exported buildings even when they have no tenants.
+    # Expand candidate facility envelopes conservatively in Mercator metres.
+    candidates = targets + [transform(inverse,transform(PROJECT,g).buffer(5)).envelope
+                            for _,g in facilities]
+    candidate_tree = STRtree(candidates)
     GeometryReader().apply_file(str(pbf),locations=True)
     # Use a local metric projection centered on the exported region.
     row = db.execute("SELECT x,y FROM features LIMIT 1").fetchone()
