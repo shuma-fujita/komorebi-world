@@ -95,15 +95,20 @@ def validate_binary_editing(payload, x, y, digest, meta):
     require(isinstance(index,dict) and len(index)==meta["buildings"],"Binary editing count mismatch")
     cursor=0
     bundles={}
-    for key,span in sorted(index.items(),key=lambda item:item[1][0]):
+    for key,span in index.items():
         require(re.fullmatch(r"(way|relation)/[1-9][0-9]*",key),"Invalid building key")
         require(isinstance(span,list) and len(span)==2 and all(type(v) is int for v in span),
                 "Invalid binary editing span")
+    for key,span in sorted(index.items(),key=lambda item:item[1][0]):
         offset,count=span
         require(offset==cursor and count>0 and start+offset+count<=len(payload),"Invalid binary editing bounds")
         decoder=zlib.decompressobj()
-        bundle=json.loads(decoder.decompress(payload[start+offset:start+offset+count]),object_pairs_hook=unique)
-        require(decoder.eof and not decoder.unused_data,"Invalid binary editing compression")
+        # Match the browser decoder's existing 64 MiB per-building limit.
+        limit=64*1024*1024
+        raw=decoder.decompress(payload[start+offset:start+offset+count],limit+1)
+        require(len(raw)<=limit and decoder.eof and not decoder.unused_data
+                and not decoder.unconsumed_tail,"Invalid or oversized binary editing compression")
+        bundle=json.loads(raw,object_pairs_hook=unique)
         building=bundle["building"]
         require(f"{building['type']}/{building['id']}"==key,"Binary building identity mismatch")
         validate_bundle_records(bundle)
