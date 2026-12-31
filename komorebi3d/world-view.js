@@ -94,17 +94,20 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
    throw Error('Selected MVT building changed during editing source load');
   const original=result.elements?.find(e=>e.type===type&&String(e.id)===String(id));
   if(!original||original.version!==locator.version)throw Error('OSM editing identity or version mismatch');
-  stream.editingSelection={locator,original:structuredClone(original)};
+  stream.editingSelection={locator,originals:new Map(result.elements.map(element=>[element.type+'/'+element.id,structuredClone(element)]))};
   return {publicationSha:stream.snapshot.publicationSha,tileId:'15/'+locator.x+'/'+locator.y,osmSource:structuredClone(original)};
  }
  // Synchronous read for editor consumers, only after explicit verified hydration.
  function getEditingElementState(type,id){
   const selected=mvt?.editingSelection;
-  if(disposed||!selected||selected.locator.type!==type||selected.locator.id!==String(id))return null;
-  const current=mvt.scene.getEditingLocator(type,id);
-  if(!current||current.version!==selected.locator.version)return null;
-  const original=structuredClone(selected.original);
-  return {source:'mvt',tileId:mvt.snapshot.publicationSha,ready:true,tags:{...original.tags},baseTags:{...original.tags},version:original.version,osmSource:original};
+  if(disposed||!selected)return null;
+  const locator=selected.locator;
+  const current=mvt.scene.getEditingLocator(locator.type,locator.id);
+  if(!current||current.x!==locator.x||current.y!==locator.y||current.version!==locator.version)return null;
+  const record=selected.originals.get(type+'/'+id);
+  if(!record)return null;
+  const original=structuredClone(record);
+  return {source:'mvt',tileId:mvt.snapshot.publicationSha,ready:true,tags:{...original.tags},baseTags:{...original.tags},version:original.version,...(type==='node'?{position:{lat:original.lat,lon:original.lon}}:{}),osmSource:original};
  }
  function updateBuilding(request){
   if(request?.type!=='way')return {applied:false,reason:'invalid-building'};
