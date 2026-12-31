@@ -98,12 +98,16 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
   return {publicationSha:stream.snapshot.publicationSha,tileId:'15/'+locator.x+'/'+locator.y,osmSource:structuredClone(original)};
  }
  // Synchronous read for editor consumers, only after explicit verified hydration.
- function getEditingElementState(type,id){
+ function currentEditingSelection(){
   const selected=mvt?.editingSelection;
   if(disposed||!selected)return null;
   const locator=selected.locator;
   const current=mvt.scene.getEditingLocator(locator.type,locator.id);
-  if(!current||current.x!==locator.x||current.y!==locator.y||current.version!==locator.version)return null;
+  return current&&current.x===locator.x&&current.y===locator.y&&current.version===locator.version?selected:null;
+ }
+ function getEditingElementState(type,id){
+  const selected=currentEditingSelection();
+  if(!selected)return null;
   const record=selected.originals.get(type+'/'+id);
   if(!record)return null;
   const original=structuredClone(record);
@@ -321,5 +325,12 @@ const logos=createMapLogoController({
  }
  function refreshSavedDrafts(){if(disposed||mvt)return;if(world?.ready&&!busy)syncSavedDrafts(world,world.mapSource,createMeshGeometry,logos);else draftDirty=true;}
  function preloadLogo(id){return !disposed&&ready&&logos.preload(id);}
- return {load,render,environment,refreshSavedDrafts,getMvtDiagnostics(){return mvtDiagnostics&&mvt?{elapsedMs:Math.round(performance.now()-mvt.started),firstDraw:mvt.firstDraw,error:mvt.error,draw:{...mvt.draw},fetch:mvt.tiles?.getDiagnostics(),scene:mvt.scene?.getDiagnostics()}:null},preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState:(type,id)=>mvt?getEditingElementState(type,id):getElementState(type,id),loadEditingTile,loadBuildingEditingSource,getBuildingOccupants:feature=>getBuildingOccupants(world,feature),getBuildingFacadeDecision:feature=>getBuildingFacadeDecision(world,feature),updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready||mvt?.state);},getMapFeatures:()=>mvt?.state?.features??world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;stopDraftObserver();controller?.abort();logos.dispose();if(!busy)release();}};
+ return {load,render,environment,refreshSavedDrafts,getMvtDiagnostics(){return mvtDiagnostics&&mvt?{elapsedMs:Math.round(performance.now()-mvt.started),firstDraw:mvt.firstDraw,error:mvt.error,draw:{...mvt.draw},fetch:mvt.tiles?.getDiagnostics(),scene:mvt.scene?.getDiagnostics()}:null},preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState:(type,id)=>mvt?getEditingElementState(type,id):getElementState(type,id),loadEditingTile,loadBuildingEditingSource,getBuildingOccupants:feature=>{
+  if(!mvt)return getBuildingOccupants(world,feature);
+  const selected=currentEditingSelection();
+  if(!selected||selected.locator.type!==feature?.osmType||selected.locator.id!==String(feature?.osmId))throw Error('編集原本を確認できません');
+  const elements=[...selected.originals.values()];
+  const original=selected.originals.get(selected.locator.type+'/'+selected.locator.id);
+  return getBuildingOccupants({sourceMap:{elements},coordinates:mvt.coordinates,mapFeatures:[{...feature,osmId:original.id}],ready:true},{...feature,osmId:original.id});
+ },getBuildingFacadeDecision:feature=>getBuildingFacadeDecision(world,feature),updateBuilding,updateElement,pickBuildingAt,renderIsolatedScene,clearIsolatedScene,get ready(){return Boolean(forest||world?.ready||mvt?.state);},getMapFeatures:()=>mvt?.state?.features??world?.mapFeatures.slice()??[],getLabels:()=>world?.labels.slice()??[],dispose(){if(disposed)return;disposed=true;stopDraftObserver();controller?.abort();logos.dispose();if(!busy)release();}};
 }
