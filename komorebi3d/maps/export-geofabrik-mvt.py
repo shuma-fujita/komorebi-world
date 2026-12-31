@@ -280,15 +280,18 @@ def shared_editing_groups(pbf, db):
     """Use the existing World directory matcher, with exact PBF coordinates."""
     import subprocess
     elements = []
+    def facility(tags):
+        return any(tags.get(k) for k in FACILITIES) or bool((tags.get('brand') or tags.get('brand:wikidata')) and (tags.get('name') or tags.get('name:ja')))
+
     class Reader(osmium.SimpleHandler):
         def node(self,n):
             tags = dict(n.tags)
-            if tags and n.location.valid():
+            if facility(tags) and n.location.valid():
                 elements.append(dict(type="node",id=n.id,version=n.version,
                     tags=tags,lat=n.location.lat,lon=n.location.lon))
         def way(self,w):
             tags = dict(w.tags)
-            if not tags or not w.is_closed() or not all(n.location.valid() for n in w.nodes):
+            if not (facility(tags) or (tags.get('building') and tags['building'] != 'no')) or not w.is_closed() or not all(n.location.valid() for n in w.nodes):
                 return
             elements.append(dict(type="way",id=w.id,version=w.version,tags=tags,
                 geometry=[dict(lat=n.location.lat,lon=n.location.lon) for n in w.nodes]))
