@@ -316,7 +316,15 @@ def shared_editing_groups(pbf, db):
         str(Path(__file__).with_name("building-editing-ownership.mjs"))],
         input=json.dumps(dict(elements=elements,positions=positions,halfSize=half_size)),
         text=True,capture_output=True,check=True)
-    return json.loads(result.stdout)
+    groups = json.loads(result.stdout)
+    # The shared directory currently assigns tenants only to building ways.
+    # Every rendered building identity still needs its exact original,
+    # including relations and building parts with no directory entry.
+    for kind, osm_id in db.execute(
+        "SELECT DISTINCT json_extract(props,'$.osm_type'),json_extract(props,'$.osm_id') "
+        "FROM features WHERE layer='buildings'"):
+        groups.setdefault(f"{kind}/{osm_id}", [])
+    return groups
 
 def write_binary_editing_tiles(out, tiles, digest, tile_bundles):
     """Stage the new format separately; do not replace published JSON yet."""
@@ -501,6 +509,12 @@ def self_test():
             store.add(box(139.9006123,35.7844123,139.9007123,35.7845123),
                       {"building":"yes"},"polygon","way",123,7)
             assert shared_editing_groups(pbf,db)=={"way/123":["node/5"]}
+            store.add(box(139.9006123,35.7844123,139.9007123,35.7845123),
+                      {"building:part":"yes"},"polygon","way",124,1)
+            store.add(box(139.9006123,35.7844123,139.9007123,35.7845123),
+                      {"building":"yes"},"polygon","relation",125,1)
+            assert shared_editing_groups(pbf,db)=={
+                "way/123":["node/5"],"way/124":[],"relation/125":[]}
 
         # Exercise the complete ownership -> PBF -> tile bundle join,
         # including a tenant and the same building in two adjacent tiles.
