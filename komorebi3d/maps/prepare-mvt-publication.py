@@ -32,6 +32,44 @@ def source_time(path):
     require(stamp.tzinfo is not None, "Source timestamp needs timezone")
     return stamp
 
+def validate_binary_editing(payload, x, y, digest, meta):
+    """Validate the complete index before any binary artifact can be published."""
+    import struct
+    import zlib
+    require(len(payload)==meta["bytes"] and hashlib.sha256(payload).hexdigest()==meta["sha256"],
+            "Binary editing checksum mismatch")
+    require(len(payload)>=49,"Truncated binary editing header")
+    magic,z,tx,ty,sha,length=struct.unpack_from(">4sBII32sI",payload)
+    require((magic,z,tx,ty,sha)==(b"KED1",ZOOM,x,y,bytes.fromhex(digest)),
+            "Binary editing provenance mismatch")
+    start=49+length
+    require(start<=len(payload),"Truncated binary editing index")
+    def unique(pairs):
+        result={}
+        for k,v in pairs:
+            require(k not in result,"Duplicate editing key")
+            result[k]=v
+        return result
+    index=json.loads(payload[49:start],object_pairs_hook=unique)
+    require(isinstance(index,dict) and len(index)==meta["buildings"],"Binary editing count mismatch")
+    cursor=0
+    bundles={}
+    for key,span in sorted(index.items(),key=lambda item:item[1][0]):
+        require(re.fullmatch(r"(way|relation)/[1-9][0-9]*",key),"Invalid building key")
+        require(isinstance(span,list) and len(span)==2 and all(type(v) is int for v in span),
+                "Invalid binary editing span")
+        offset,count=span
+        require(offset==cursor and count>0 and start+offset+count<=len(payload),"Invalid binary editing bounds")
+        decoder=zlib.decompressobj()
+        bundle=json.loads(decoder.decompress(payload[start+offset:start+offset+count]),object_pairs_hook=unique)
+        require(decoder.eof and not decoder.unused_data,"Invalid binary editing compression")
+        building=bundle["building"]
+        require(f"{building['type']}/{building['id']}"==key,"Binary building identity mismatch")
+        bundles[key]=bundle
+        cursor+=count
+    require(start+cursor==len(payload),"Unexpected binary editing bytes")
+    return bundles
+
 def prepare(source, output, run_id):
     require(re.fullmatch(r"[0-9]+",run_id), "Invalid generation run ID")
     require(not output.exists(), "Output must not exist")
@@ -161,6 +199,21 @@ def self_test():
         prepare(src,out,"2")
         require(brotli.decompress((out/"15/1/2.mvt.br").read_bytes())==raw,"Round trip failed")
         check_replacement(out,out)
+        import struct,zlib
+        bundle={"building":{"type":"way","id":123},"tenants":[],"dependencies":{}}
+        block=zlib.compress(json.dumps(bundle).encode())
+        index=json.dumps({"way/123":[0,len(block)]}).encode()
+        binary=struct.pack(">4sBII32sI",b"KED1",15,1,2,bytes.fromhex("a"*64),len(index))+index+block
+        meta={"bytes":len(binary),"sha256":hashlib.sha256(binary).hexdigest(),"buildings":1}
+        require(validate_binary_editing(binary,1,2,"a"*64,meta)=={"way/123":bundle},"Binary round trip failed")
+        for bad in (binary[:-1],binary+b"x"):
+            badmeta={**meta,"bytes":len(bad),"sha256":hashlib.sha256(bad).hexdigest()}
+            try:
+                validate_binary_editing(bad,1,2,"a"*64,badmeta)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Invalid binary editing bounds accepted")
         edit=src/"editing/15/1/2.json"
         edit.parent.mkdir(parents=True)
         record={"type":"way","id":123,"version":7,"visible":True,"tags":{"highway":"residential"},"nodes":[11,12],"geometry":[{"lat":35.1234567,"lon":139.1234567},{"lat":35.1234568,"lon":139.1234568}]}
