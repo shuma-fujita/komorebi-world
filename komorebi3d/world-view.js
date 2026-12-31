@@ -26,6 +26,8 @@ import {syncSavedDrafts,observeSavedDrafts} from './maps/saved-draft-overlay.js'
 import {updateMapElement} from './maps/map-building-update.js';
 import {getBuildingOccupants,getBuildingFacadeDecision} from './maps/editor-world-access.js';
 import {selectMapBuilding} from './maps/map-building-selection.js';
+import {placeObjectPoint,unplaceObjectPoint} from './maps/object-placement.js';
+import {xyzAt} from './maps/xyz-mvt-grid.js';
 const sessions=new WeakMap();
 let geometrySerial=0;
 function sessionFor(environment){
@@ -63,7 +65,16 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
   if(disposed||!lastRenderPose)return null;
   if(mvt){
    if(!mvt.state)return null;
-   return selectMapBuilding({mapFeatures:mvt.state.features,labels:[],ready:!mvt.state.pending},lastRenderPose,x,y,width,height);
+   const hit=selectMapBuilding({mapFeatures:mvt.state.features,labels:[],ready:!mvt.state.pending},lastRenderPose,x,y,width,height);
+   if(!hit)return null;
+   // Project the selected prism surface down in its own placement frame,
+   // not along the camera ray to an unrelated ground location.
+   const local=unplaceObjectPoint(hit.building.pose,hit.hitPoint);
+   const ground=placeObjectPoint(hit.building.pose,[local[0],0,local[2]]);
+   const p=mvt.coordinates.osmAt(ground[0],ground[2]);
+   const {x:tileX,y:tileY}=xyzAt(p.lat,p.lon);
+   return {...hit,editingTile:{x:tileX,y:tileY,publicationSha:mvt.snapshot.publicationSha}};
+
   }
   return world?selectMapBuilding(world,lastRenderPose,x,y,width,height):null;
  }
@@ -85,13 +96,16 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
   if(disposed||mvt!==stream)throw Error('MVT snapshot changed during editing source load');
   return result;
  }
- async function loadBuildingEditingSource(type,id,{signal}={}){
+ async function loadBuildingEditingSource(type,id,{signal,editingTile}={}){
   const stream=mvt;
   const locator=stream?.scene?.getEditingLocator(type,id);
   if(!locator)throw Error('Selected MVT building has no verified editing locator');
   const binary=stream.snapshot.manifest.editing_binary_template!==undefined;
+  if(binary&&(!editingTile||editingTile.publicationSha!==stream.snapshot.publicationSha))
+   throw Error('Selected building tap tile unavailable or stale');
+  const address=binary?editingTile:locator;
   const result=binary
-   ?await stream.snapshot.loadEditingBuilding(locator.x,locator.y,{key:type+'/'+id,version:locator.version,signal})
+   ?await stream.snapshot.loadEditingBuilding(address.x,address.y,{key:type+'/'+id,version:locator.version,signal})
    :await loadEditingTile(locator.x,locator.y,{signal});
   signal?.throwIfAborted();
   if(disposed||mvt!==stream)throw Error('MVT snapshot changed during editing source load');
@@ -101,7 +115,7 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
   const original=result.elements?.find(e=>e.type===type&&String(e.id)===String(id));
   if(!original||original.version!==locator.version)throw Error('OSM editing identity or version mismatch');
   stream.editingSelection={locator,originals:new Map(result.elements.map(element=>[element.type+'/'+element.id,structuredClone(element)]))};
-  return {publicationSha:stream.snapshot.publicationSha,tileId:'15/'+locator.x+'/'+locator.y,osmSource:structuredClone(original)};
+  return {publicationSha:stream.snapshot.publicationSha,tileId:'15/'+address.x+'/'+address.y,osmSource:structuredClone(original)};
  }
  // Synchronous read for editor consumers, only after explicit verified hydration.
  function currentEditingSelection(){
