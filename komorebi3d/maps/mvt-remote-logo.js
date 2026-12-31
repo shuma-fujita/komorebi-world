@@ -19,6 +19,44 @@ export function batchLogoFaces(batch){
  }
  return list;
 }
+// Stage the shared mesh cut before mutating any published batch state.
+export function stageMvtBuildingCut(batch,slice,createGeometry,nextId,staged){
+   let cut=null,original=null;
+   if(slice&&!slice.logoCut){
+    original=batch.geometry[slice.meshIndex];
+    if(original){
+     if(![slice.start,slice.end].every(Number.isInteger)||slice.start<0||slice.end<=slice.start||
+      slice.end>original.positions.length||slice.start%9||slice.end%9)throw new Error('Invalid MVT building slice');
+     const without=name=>original[name].slice(0,slice.start).concat(original[name].slice(slice.end));
+     const positions=without('positions');
+     if(positions.length){
+      cut=createGeometry({id:nextId('cut'),positions,normals:without('normals'),colors:without('colors'),
+       side:original.side??'double',backOpacity:original.backOpacity??0});
+      staged.push(cut);
+     }
+    }
+   }
+ return ()=>{
+  const retired=[];
+   // All allocations succeeded. Apply atomically to the active spatial batch.
+
+   if(slice&&!slice.logoCut){
+    if(original){
+     batch.geometry[slice.meshIndex]=cut;
+     retired.push(original);
+     const length=slice.end-slice.start;
+     for(const other of batch.buildingSlices){
+      if(other!==slice&&other.meshIndex===slice.meshIndex&&other.start>=slice.end){
+       other.start-=length;other.end-=length;
+      }
+     }
+    }
+    slice.logoCut=true;slice.start=0;slice.end=0;
+   }
+  return retired;
+ };
+}
+
 export function applyMvtRemoteLogoPatch({target,key,ids,createGeometry,releaseGeometry,nextId}){
  const {renderInput,transform,batch,slice}=target;
  const existing=batch.logoState?.get(key)??null;
@@ -59,36 +97,8 @@ export function applyMvtRemoteLogoPatch({target,key,ids,createGeometry,releaseGe
      Array.isArray(face.roofCandidatePositions)&&face.roofCandidatePositions.length>0;
     return Boolean(face.roofPositions?.length)===owned?face:{...face,roofPositions:owned?face.roofCandidatePositions:[]};
    }));
-   let cut=null,original=null;
-   if(slice&&!slice.logoCut){
-    original=batch.geometry[slice.meshIndex];
-    if(original){
-     if(![slice.start,slice.end].every(Number.isInteger)||slice.start<0||slice.end<=slice.start||
-      slice.end>original.positions.length||slice.start%9||slice.end%9)throw new Error('Invalid MVT building slice');
-     const without=name=>original[name].slice(0,slice.start).concat(original[name].slice(slice.end));
-     const positions=without('positions');
-     if(positions.length){
-      cut=createGeometry({id:nextId('cut'),positions,normals:without('normals'),colors:without('colors'),
-       side:original.side??'double',backOpacity:original.backOpacity??0});
-      staged.push(cut);
-     }
-    }
-   }
-   // All allocations succeeded. Apply atomically to the active spatial batch.
-   const retired=[];
-   if(slice&&!slice.logoCut){
-    if(original){
-     batch.geometry[slice.meshIndex]=cut;
-     retired.push(original);
-     const length=slice.end-slice.start;
-     for(const other of batch.buildingSlices){
-      if(other!==slice&&other.meshIndex===slice.meshIndex&&other.start>=slice.end){
-       other.start-=length;other.end-=length;
-      }
-     }
-    }
-    slice.logoCut=true;slice.start=0;slice.end=0;
-   }
+   const commitCut=stageMvtBuildingCut(batch,slice,createGeometry,nextId,staged);
+   const retired=commitCut();
    batch.faces=batch.faces.filter(face=>face.ownerKey!==key);
    if(!batch.logoState)batch.logoState=new Map();
    batch.logoState.set(key,newRecord);
