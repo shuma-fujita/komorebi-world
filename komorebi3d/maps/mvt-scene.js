@@ -273,6 +273,21 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
  }
  return {
   getLogoTarget,
+  getEditingLocator(type,id){
+   const key=type+'/'+id;
+   for(const j of jobs.values()){
+    if(!activeBatches(j).some(b=>b.features.some(f=>f.type==='building'&&f.osmType+'/'+f.osmId===key)))continue;
+    for(const features of Object.values(j.tile.layers)){
+     const feature=features.find(f=>f.osmType===type&&String(f.osmId)===String(id));
+     if(feature){
+      const version=feature.properties.osm_version;
+      if(!Number.isSafeInteger(version)||version<=0)return null;
+      return {x:j.tile.x,y:j.tile.y,type,id:String(id),version};
+     }
+    }
+   }
+   return null;
+  },
   getLogoReady(osmKey){return getLogoTarget(osmKey)?.batch.logoState?.get(osmKey)?.ready??null;},
   // A loaded image triggers one targeted rebuild via the common facade
   // composer. The old JSON loader is not involved.
