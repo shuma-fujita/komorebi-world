@@ -184,6 +184,34 @@ def tile_building_editing_groups(db, groups):
         yield (x,y), {key: groups[key] for kind, osm_id in keys
                       if (key := f"{kind}/{osm_id}") in groups}
 
+def materialize_building_editing_group(key, children, records):
+    """Build an exact parent/tenant bundle; reject missing dependencies.
+
+    records maps type/id to original PBF records, not MVT features.
+    """
+    required = {}
+    def include(identity):
+        if identity in required:
+            return
+        record = records[identity]
+        if f"{record['type']}/{record['id']}" != identity:
+            raise ValueError(f"Original identity mismatch: {identity}")
+        required[identity] = record
+        if record["type"] == "way":
+            for ref in record["nodes"]:
+                include(f"node/{ref}")
+        elif record["type"] == "relation":
+            for member in record["members"]:
+                include(f"{member['type']}/{member['ref']}")
+    include(key)
+    for child in children:
+        include(child)
+    roots = {key, *children}
+    return {"building": required[key],
+            "tenants": [required[child] for child in sorted(set(children)) if child != key],
+            "dependencies": {identity: required[identity] for identity in sorted(required)
+                             if identity not in roots}}
+
 def write_editing_sources(pbf, out, db, tiles, digest):
     """Exact OSM records selected by MVT identity, never decoded geometry."""
     db.execute("CREATE TABLE editing_keys(x INTEGER,y INTEGER,kind TEXT,id INTEGER,PRIMARY KEY(x,y,kind,id))")
@@ -282,6 +310,22 @@ def self_test():
          ("way/4", box(12,12,14,14)), ("way/1", box(0,0,20,20))])
     assert groups == {"way/1": ["node/1","node/4","way/4"],
                       "way/2": ["node/2"], "way/3": []}
+    records = {"way/1": dict(type="way",id=1,version=7,nodes=[1,2,1]),
+               "node/1": dict(type="node",id=1,version=2,lat=35.1,lon=139.1),
+               "node/2": dict(type="node",id=2,version=3,lat=35.2,lon=139.2),
+               "node/3": dict(type="node",id=3,version=4,tags={"shop":"yes"}),
+               "relation/1": dict(type="relation",id=1,version=1,members=[
+                   dict(type="way",ref=1,role="outer")])}
+    bundle = materialize_building_editing_group("relation/1", ["node/3"], records)
+    assert bundle["building"] == records["relation/1"]
+    assert bundle["tenants"] == [records["node/3"]]
+    assert bundle["dependencies"] == {k: records[k] for k in ("way/1","node/1","node/2")}
+    try:
+        materialize_building_editing_group("way/1", [], {"way/1": records["way/1"]})
+    except KeyError:
+        pass
+    else:
+        raise AssertionError("Missing original dependency accepted")
     assert xyz(0,0)==(N//2,N//2)
     region=selection("partial",35.78444,139.90061,5)
     assert region[2]-region[0]==region[3]-region[1]==4
