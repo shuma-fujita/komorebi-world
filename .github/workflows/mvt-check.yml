@@ -16,3 +16,10 @@ jobs:
       - run: node --experimental-default-type=module scripts/test-mvt-tile-session.mjs
 
       - run: node --experimental-default-type=module scripts/test-mvt-build-input.mjs
+      - uses: actions/checkout@v4
+        with:
+          repository: shuma-fujita/komorebi-engine
+          ref: 396cc0a8b9ed0c19948e972df481989b8d17b975
+          path: .engine-mvt-ci
+          persist-credentials: false
+      - run: node --experimental-default-type=module scripts/test-mvt-physical-coordinates.mjs
