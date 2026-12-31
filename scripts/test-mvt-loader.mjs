@@ -25,3 +25,35 @@ await assert.rejects(s.loadTile(x,y,{compression:'brotli'}));
 const bad=await openMvtSnapshot({publicationSha:'b'.repeat(40),fetchImpl,decoder,digestImpl:async()=> 'bad'});
 await assert.rejects(bad.loadTile(x,y),/checksum/);
 console.log('MVT loader synthetic tests passed');
+
+await assert.rejects(s.loadEditingTile(x,y),/unavailable/);
+const original={type:'way',id:123,version:7,visible:true,tags:{building:'yes'},nodes:[11,12],geometry:[{lat:35.7844412,lon:139.9006123},{lat:35.7844499,lon:139.9006199}]};
+const doc={schemaVersion:1,source:manifest.source,pbf_sha256:manifest.pbf_sha256,z:15,x,y,elements:[original]};
+const hashBytes=b=>createHash('sha256').update(b).digest('hex');
+async function editingSnapshot(data,{corrupt=false}={}){
+ const bytes=new TextEncoder().encode(JSON.stringify(data));
+ const m={...manifest,editing_template:'editing/15/{x}/{y}.json',tiles:[{...manifest.tiles[0],editing:{bytes:bytes.length,sha256:corrupt?'0'.repeat(64):hashBytes(bytes),elements:1}}]};
+ const requests=[];
+ const snapshot=await openMvtSnapshot({publicationSha:'b'.repeat(40),decoder,digestImpl:async b=>hashBytes(b),fetchImpl:async url=>{
+  requests.push(url);
+  return url.endsWith('manifest.json')?{ok:true,json:async()=>m}:{ok:true,arrayBuffer:async()=>url.includes('/editing/')?bytes.buffer:payload.buffer};
+ }});
+ return {snapshot,requests};
+}
+const {snapshot,requests}=await editingSnapshot(doc);
+await snapshot.loadTile(x,y);
+assert.equal(requests.filter(u=>u.includes('/editing/')).length,0);
+assert.deepEqual((await snapshot.loadEditingTile(x,y)).elements,[original]);
+assert.ok(requests.at(-1).endsWith('/editing/15/'+x+'/'+y+'.json'));
+assert.equal((await snapshot.loadEditingTile(x+1,y)).status,'empty');
+assert.equal((await snapshot.loadEditingTile(x+2,y)).status,'unlisted');
+for(const [data,options,pattern] of [
+ [doc,{corrupt:true},/checksum/],
+ [{...doc,pbf_sha256:'c'.repeat(64)},{},/provenance/],
+ [{...doc,elements:[{...original,version:0}]},{},/Invalid OSM/],
+ [{...doc,elements:[{...original,nodes:[]}]},{},/Incomplete OSM/]
+]){
+ const {snapshot}=await editingSnapshot(data,options);
+ await assert.rejects(snapshot.loadEditingTile(x,y),pattern);
+}
+console.log('Exact editing source integrity and lazy loading checks passed');
