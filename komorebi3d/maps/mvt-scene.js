@@ -337,8 +337,17 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
     const next=prepareMvtBuildInput(j.tile,{ownsBuilding:id=>owned.has(id),changes});
     const dirty=JSON.stringify(next.map.elements)!==JSON.stringify(j.renderInput.elements);
     if(dirty||j.savedChangesDirty)changed=true;
-    if(dirty&&tryLocalEdit(j,next)){j.savedChangesDirty=false;localChanged=true;}
-    else j.savedChangesDirty=dirty;
+    let applied=false;
+    if(dirty){
+     try{applied=tryLocalEdit(j,next);}
+     catch(error){
+      // Keep the source dirty so the ordinary reconciliation can recover
+      // even if the optional fast path could not compose or allocate a shell.
+      console.warn('MVT local building replacement failed; rebuilding tile',error);
+     }
+    }
+    j.savedChangesDirty=dirty&&!applied;
+    if(applied)localChanged=true;
    }
    if(localChanged)publish();
    // Cancel an in-flight replacement even when the latest edit restores
