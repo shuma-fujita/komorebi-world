@@ -53,9 +53,9 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
  let mvt=null;
  let lastRenderPose=null,lastChartCamera=null,lastFocus=null;
  function getMapViewState(){
-  if(disposed||!world||!lastRenderPose)return null;
+  if(disposed||(!world&&!mvt?.state)||!lastRenderPose)return null;
   const copyCamera=p=>({...p,eye:[...p.eye],target:[...p.target],...(p.up?{up:[...p.up]}:{})});
-  return {source:world.mapSource,tileId:world.tileId,ready:world.ready,frameId:frame,
+  return {source:mvt?'mvt':world.mapSource,tileId:mvt?mvt.snapshot.publicationSha:world.tileId,ready:mvt?Boolean(mvt.state):world.ready,frameId:frame,
    camera:copyCamera(lastRenderPose),chartCamera:copyCamera(lastChartCamera),focus:{...lastFocus}};
  }
  function pickBuildingAt(x,y,width,height){
