@@ -89,7 +89,12 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
   const stream=mvt;
   const locator=stream?.scene?.getEditingLocator(type,id);
   if(!locator)throw Error('Selected MVT building has no verified editing locator');
-  const result=await loadEditingTile(locator.x,locator.y,{signal});
+  const binary=stream.snapshot.manifest.editing_binary_template!==undefined;
+  const result=binary
+   ?await stream.snapshot.loadEditingBuilding(locator.x,locator.y,{key:type+'/'+id,version:locator.version,signal})
+   :await loadEditingTile(locator.x,locator.y,{signal});
+  signal?.throwIfAborted();
+  if(disposed||mvt!==stream)throw Error('MVT snapshot changed during editing source load');
   const current=stream.scene.getEditingLocator(type,id);
   if(mvt!==stream||!current||current.x!==locator.x||current.y!==locator.y||current.version!==locator.version)
    throw Error('Selected MVT building changed during editing source load');
