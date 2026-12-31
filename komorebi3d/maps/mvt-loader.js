@@ -25,7 +25,10 @@ export function validateManifest(m){
   if(m.editing_template!==undefined){
    require(m.editing_template==='editing/15/{x}/{y}.json'&&Number.isSafeInteger(t.editing?.bytes)&&t.editing.bytes>0&&Number.isSafeInteger(t.editing.elements)&&t.editing.elements>0&&hash(t.editing.sha256),'Invalid editing inventory '+k);
   }
-  index.set(k,Object.freeze({...t,editing:t.editing?Object.freeze({...t.editing}):undefined}));
+  if(m.editing_binary_template!==undefined){
+   require(m.editing_binary_format==='KED1'&&m.editing_binary_template==='editing-binary/15/{x}/{y}.bin'&&m.editing_template===undefined&&Number.isSafeInteger(t.editing_binary?.bytes)&&t.editing_binary.bytes>=49&&Number.isSafeInteger(t.editing_binary.buildings)&&t.editing_binary.buildings>=0&&hash(t.editing_binary.sha256),'Invalid binary editing inventory '+k);
+  }
+  index.set(k,Object.freeze({...t,editing:t.editing?Object.freeze({...t.editing}):undefined,editing_binary:t.editing_binary?Object.freeze({...t.editing_binary}):undefined}));
  }
  for(const [x,y] of m.empty_tiles){const k=tileKey(x,y);require(!index.has(k),'Duplicate tile '+k);index.set(k,null)}
  if(m.region!==null){
@@ -69,6 +72,22 @@ export async function openMvtSnapshot({publicationSha,fetchImpl=globalThis.fetch
  return Object.freeze({
   publicationSha,manifest,
   availability(x,y){const k=tileKey(x,y);return !index.has(k)?'unlisted':index.get(k)===null?'empty':'available'},
+  async loadEditingBuilding(x,y,{key,version,signal}={}){
+   const k=tileKey(x,y);
+   if(!index.has(k))return {status:'unlisted',x,y,z:ZOOM};
+   const entry=index.get(k);
+   if(entry===null)return {status:'empty',x,y,z:ZOOM};
+   require(manifest.editing_binary_template==='editing-binary/15/{x}/{y}.bin'&&entry.editing_binary,'Binary editing source unavailable '+k);
+   require(typeof key==='string'&&/^(way|relation)\/[1-9][0-9]*$/.test(key)&&Number.isSafeInteger(version)&&version>0,'Invalid editing building locator');
+   signal?.throwIfAborted();
+   const response=await fetchImpl(root+'editing-binary/'+k+'.bin',{signal});
+   require(response.ok,'Binary editing HTTP '+response.status+' '+k);
+   const bytes=new Uint8Array(await response.arrayBuffer());
+   require(bytes.byteLength===entry.editing_binary.bytes&&await digestImpl(bytes)===entry.editing_binary.sha256,'Binary editing checksum mismatch '+k);
+   signal?.throwIfAborted();
+   const {decodeEditingBuilding}=await import('./mvt-editing-binary.js');
+   return decodeEditingBuilding(bytes,{x,y,key,version,pbfSha:manifest.pbf_sha256,buildings:entry.editing_binary.buildings,signal});
+  },
   async loadEditingTile(x,y,{signal}={}){
    const k=tileKey(x,y);
    if(!index.has(k))return {status:'unlisted',x,y,z:ZOOM};
