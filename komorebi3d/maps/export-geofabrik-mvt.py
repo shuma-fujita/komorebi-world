@@ -534,6 +534,13 @@ def self_test():
                       {"building":"yes"},"polygon","relation",125,1)
             assert shared_editing_groups(pbf,db)=={
                 "way/123":["node/5"],"way/124":[],"relation/125":[]}
+            # Ownership must not depend on feature insertion order.
+            expected = shared_editing_groups(pbf,db)
+            rows = db.execute("SELECT x,y,layer,props,geom FROM features ORDER BY rowid DESC").fetchall()
+            db.execute("DELETE FROM features")
+            db.executemany("INSERT INTO features(x,y,layer,props,geom) VALUES(?,?,?,?,?)",rows)
+            assert shared_editing_groups(pbf,db)==expected
+
 
         # Exercise the complete ownership -> PBF -> tile bundle join,
         # including a tenant and the same building in two adjacent tiles.
