@@ -65,6 +65,10 @@ def prepare(source, output, run_id):
     else:
         require(not empty, "Unexpected empty tiles in full export")
     allowed={"manifest.json","SOURCE.txt"}|{f"15/{x}/{y}.mvt" for x,y in expected}
+    editing=any('editing' in t for t in expected.values())
+    if editing:
+        require(all('editing' in t for t in expected.values()), 'Incomplete editing coverage')
+        allowed |= {f'editing/15/{x}/{y}.json' for x,y in expected}
     actual={p.relative_to(source).as_posix() for p in source.rglob("*") if p.is_file()}
     require(actual==allowed, "Missing or unexpected artifact files")
     output.mkdir(parents=True)
@@ -82,6 +86,25 @@ def prepare(source, output, run_id):
                     and isinstance(f["properties"].get("osm_id"),str)
                     and f["properties"]["osm_id"].isdigit()
                     for l in decoded.values() for f in l["features"]), f"Missing OSM identity {rel}")
+        if editing:
+            edit_rel=Path("editing")/str(ZOOM)/str(x)/f"{y}.json"
+            payload=(source/edit_rel).read_bytes()
+            meta=t["editing"]
+            require(len(payload)==meta["bytes"] and hashlib.sha256(payload).hexdigest()==meta["sha256"],f"Editing checksum mismatch {edit_rel}")
+            doc=json.loads(payload)
+            require(doc["schemaVersion"]==1 and doc["source"]==m["source"] and doc["pbf_sha256"]==m["pbf_sha256"] and (doc["z"],doc["x"],doc["y"])==(ZOOM,x,y),f"Editing provenance mismatch {edit_rel}")
+            records=doc["elements"]
+            identities={(e["type"],str(e["id"])):e for e in records}
+            require(len(records)==len(identities)==meta["elements"],f"Duplicate editing identities {edit_rel}")
+            for layer in decoded.values():
+                for f in layer["features"]:
+                    props=f["properties"]
+                    e=identities.get((props["osm_type"],props["osm_id"]))
+                    require(e is not None and type(e["version"]) is int and e["version"]>0 and e["version"]==props.get("osm_version") and e["visible"] is True and isinstance(e["tags"],dict),f"Editing identity/version mismatch {edit_rel}")
+                    require((e["type"]=="node" and isinstance(e.get("lat"),(int,float)) and isinstance(e.get("lon"),(int,float))) or (e["type"]=="way" and isinstance(e.get("nodes"),list) and len(e["nodes"])==len(e.get("geometry",[])) and len(e["nodes"])>=2) or (e["type"]=="relation" and isinstance(e.get("members"),list)),f"Incomplete editing record {edit_rel}")
+            dest=output/edit_rel
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            dest.write_bytes(payload)
         compressed=brotli.compress(raw,quality=9)
         require(brotli.decompress(compressed)==raw, f"Brotli mismatch {rel}")
         target=output/rel
@@ -98,6 +121,8 @@ def prepare(source, output, run_id):
              brotli_transport="explicit-decompression",
              raw_bytes=sum(t["bytes"] for t in entries),
              brotli_bytes=sum(t["brotli_bytes"] for t in entries))
+    if editing:
+        m["editing_template"]="editing/15/{x}/{y}.json"
     (output/"manifest.json").write_text(json.dumps(m,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
     (output/"SOURCE.txt").write_bytes((source/"SOURCE.txt").read_bytes())
     print(f"Validated {len(entries)} tiles: raw {m['raw_bytes']:,} bytes, Brotli {m['brotli_bytes']:,} bytes")
@@ -111,6 +136,7 @@ def check_replacement(target, output):
     require(a.get("publication_schema")==1,"Unrecognized existing distribution schema")
     require(datetime.fromisoformat(b["pbf_downloaded_at"])>=datetime.fromisoformat(a["pbf_downloaded_at"]),
             "Refusing older PBF snapshot")
+    require(not a.get("editing_template") or b.get("editing_template"),"Refusing removal of editing originals")
     require(a["pbf"]==b["pbf"],"Refusing different PBF source in same publication directory")
     if a["region"] is None:
         require(b["region"] is None,"Refusing replacement of full snapshot by partial snapshot")
