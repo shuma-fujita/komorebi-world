@@ -5,6 +5,28 @@ import {createMapBuildSteps} from './map-builder.js';
 import {releasePublishedMeshData} from './map-geometry-share.js';
 import {batchLogoGeometry,batchLogoFaces,applyMvtRemoteLogoPatch} from './mvt-remote-logo.js';
 import {createRegistryCandidateCache} from './map-builder.js';
+// Only ordinary building metadata changes are candidates for a local swap.
+// Geometry, membership and facility changes retain the full reconciliation path.
+export function localMvtBuildingChanges(previous,next){
+ if(previous.length!==next.length)return null;
+ const keys=[];
+ for(let i=0;i<previous.length;i++){
+  const a=previous[i],b=next[i];
+  if(JSON.stringify(a)===JSON.stringify(b))continue;
+  if(a.type!==b.type||a.id!==b.id||!a.tags?.building||!b.tags?.building)return null;
+  const {tags:at,version:av,...ag}=a,{tags:bt,version:bv,...bg}=b;
+  if(JSON.stringify(ag)!==JSON.stringify(bg))return null;
+  // Restrict the fast path to height/appearance metadata, not ownership,
+  // facility matching, footprint classification or transport semantics.
+  const allowed=new Set(['height','building:levels','building:colour','roof:colour','roof:height','roof:levels','roof:shape','min_height','building:min_level']);
+  for(const tag of new Set([...Object.keys(at),...Object.keys(bt)]))
+   if(at[tag]!==bt[tag]&&!allowed.has(tag))return null;
+  const key=a.type+'/'+a.id;
+  if(keys.includes(key))return null;
+  keys.push(key);
+ }
+ return keys;
+}
 function lateIndex(job){return job.logoIndex??=createRegistryCandidateCache(job.renderInput,job.halfSize);}
 import {shouldReprioritize,priorityDistanceSq,comparePriority,transformHorizontalBounds,boundsDistanceSq,residencyGroup} from './map-priority.js';
 
