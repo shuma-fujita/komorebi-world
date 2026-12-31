@@ -1,17 +1,15 @@
 // OSM surface shapes and simplified water excavation. Keep source geometry intact; clipping is
 // rendering-only. No engine dependencies, water-width inference or tree meshes.
-// Physical ground coincides with the object placement datum. Overlay heights
-// below are rendering offsets, not terrain elevation or collision heights.
-export const LAND_Y=0;
+export const LAND_Y=-.22;
 export const WATER_DEPTH_M=1;
 export const WATER_Y=LAND_Y-WATER_DEPTH_M;
 export const BANK_COLOR=0x9b886e;
 export const TERRAIN_STYLES=Object.freeze({
- grass:Object.freeze({color:0xa4bd80,y:LAND_Y+.04}),
- farmland:Object.freeze({color:0xb5b27c,y:LAND_Y+.08}),
- forest:Object.freeze({color:0x63865c,y:LAND_Y+.12}),
- sand:Object.freeze({color:0xd9c7a0,y:LAND_Y+.16}),
- water:Object.freeze({color:0x9af0f8,y:WATER_Y})
+ grass:Object.freeze({color:0xa4bd80,y:-.18}),
+ farmland:Object.freeze({color:0xb5b27c,y:-.14}),
+ forest:Object.freeze({color:0x63865c,y:-.10}),
+ sand:Object.freeze({color:0xd9c7a0,y:-.06}),
+ water:Object.freeze({color:0x6caccb,y:WATER_Y})
 });
 export function terrainKind(tags={}){
  if(tags.area==='no')return null;
@@ -196,15 +194,15 @@ function paintTriangles(mesh,triangles,y,color,tri){
   tri(mesh,a,b,c,color);
  }
 }
-export function paintExcavation(mesh,water,half,tri,quad,groundColor,waterMesh=mesh){
+export function paintExcavation(mesh,water,half,tri,quad,groundColor){
  for(const part of excavationParts(water,half)){
   if(part.bank){
    const [[ax,az],[bx,bz]]=part.bank;
    if(Math.hypot(bx-ax,bz-az)<=EPS)continue;
-   quad(waterMesh,[ax,WATER_Y,az],[ax,LAND_Y,az],[bx,LAND_Y,bz],[bx,WATER_Y,bz],BANK_COLOR);
+   quad(mesh,[ax,WATER_Y,az],[ax,LAND_Y,az],[bx,LAND_Y,bz],[bx,WATER_Y,bz],BANK_COLOR);
   }else{
    paintTriangles(mesh,part.land,LAND_Y,groundColor,tri);
-   paintTriangles(waterMesh,part.water,WATER_Y,TERRAIN_STYLES.water.color,tri);
+   paintTriangles(mesh,part.water,WATER_Y,TERRAIN_STYLES.water.color,tri);
   }
  }
 }

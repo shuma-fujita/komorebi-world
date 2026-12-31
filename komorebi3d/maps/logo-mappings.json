@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 2,
   "logos": {
     "鳥貴族": {
       "domain": "torikizoku.co.jp",
@@ -17,6 +17,12 @@
     },
     "ミライザカ": {
       "domain": "miraizaka.com",
+      "match": [
+        "name"
+      ]
+    },
+    "保険の窓口": {
+      "domain": "hokennomadoguchi.com",
       "match": [
         "name"
       ]
@@ -122,7 +128,7 @@
         "name"
       ],
       "horizontal": {
-        "background": "auto",
+        "background": "#FFFFFF",
         "reversed": true
       },
       "symbol": {
@@ -208,7 +214,7 @@
         "name"
       ],
       "horizontal": {
-        "background": "auto",
+        "background": "#FFFFFF",
         "reversed": true
       },
       "symbol": {
@@ -334,224 +340,6 @@
         "lineHeight": 0.3,
         "color": "#0055CC"
       }
-    },
-    "chocoZAP": {
-      "domain": "lp.chocozap.jp",
-      "match": [
-        "brand",
-        "name"
-      ],
-      "horizontal": {
-        "background": "auto",
-        "reversed": false
-      },
-      "symbol": {
-        "background": "auto",
-        "reversed": false
-      },
-      "emission": {
-        "enabled": true,
-        "mode": "logo",
-        "color": "original",
-        "intensity": 0.75
-      }
-    },
-    "プロミス": {
-      "domain": "cyber.promise.co.jp",
-      "match": [
-        "brand",
-        "name"
-      ],
-      "horizontal": {
-        "background": "auto",
-        "reversed": false
-      },
-      "symbol": {
-        "background": "auto",
-        "reversed": false
-      }
-    },
-    "イトーヨーカドー": {
-      "domain": "itoyokado.co.jp",
-      "match": [
-        "name"
-      ],
-      "horizontal": {
-        "background": "auto",
-        "reversed": false
-      },
-      "symbol": {
-        "background": "auto",
-        "reversed": false
-      }
-    },
-    "プラーレ松戸": {
-      "domain": "plare-shopping.com",
-      "match": [
-        "name"
-      ],
-      "horizontal": {
-        "background": "auto",
-        "reversed": false
-      },
-      "symbol": {
-        "background": "auto",
-        "reversed": false
-      }
-    },
-    "サイゼリヤ": {
-      "domain": "saizeriya.co.jp",
-      "match": [
-        "brand",
-        "name"
-      ],
-      "horizontal": {
-        "background": "#11A73B",
-        "reversed": false
-      },
-      "symbol": {
-        "background": "auto",
-        "reversed": false
-      }
-    },
-    "貢茶": {
-      "domain": "gongcha.co.jp",
-      "match": [
-        "name"
-      ],
-      "horizontal": {
-        "background": "auto",
-        "reversed": false
-      },
-      "symbol": {
-        "background": "auto",
-        "reversed": false
-      }
-    },
-    "保険の窓口": {
-      "domain": "hokennomadoguchi.com",
-      "match": [
-        "name"
-      ],
-      "horizontal": {
-        "background": "auto",
-        "reversed": true
-      },
-      "symbol": {
-        "background": "auto",
-        "reversed": false
-      }
-    },
-    "ほけんの窓口": {
-      "domain": "hokennomadoguchi.com",
-      "match": [
-        "brand",
-        "name"
-      ],
-      "horizontal": {
-        "background": "auto",
-        "reversed": true
-      },
-      "symbol": {
-        "background": "auto",
-        "reversed": false
-      }
-    },
-    "マツモトキヨシ": {
-      "domain": "matsukiyococokara.com",
-      "match": [
-        "brand",
-        "name"
-      ]
-    },
-    "カラオケバンバン": {
-      "domain": "karaoke-shin.jp",
-      "match": [
-        "brand",
-        "name"
-      ],
-      "horizontal": {
-        "background": "#003894",
-        "reversed": false
-      },
-      "symbol": {
-        "background": "auto",
-        "reversed": false
-      }
-    },
-    "Link": {
-      "domain": "orangeline.top",
-      "match": [
-        "name"
-      ],
-      "horizontal": {
-        "background": "auto",
-        "reversed": false
-      },
-      "symbol": {
-        "background": "auto",
-        "reversed": false
-      }
-    },
-    "無印良品": {
-      "domain": "muji.com",
-      "match": [
-        "brand",
-        "name"
-      ],
-      "horizontal": {
-        "background": "#7F0019",
-        "reversed": true
-      },
-      "symbol": {
-        "background": "auto",
-        "reversed": false
-      }
-    },
-    "STARBUCKS": {
-      "domain": "starbucks.co.jp",
-      "match": [
-        "brand",
-        "name"
-      ],
-      "horizontal": {
-        "background": "auto",
-        "reversed": false
-      },
-      "symbol": {
-        "background": "auto",
-        "reversed": false
-      }
-    },
-    "ユザワヤ": {
-      "domain": "yuzawaya.shop",
-      "match": [
-        "brand",
-        "name"
-      ],
-      "horizontal": {
-        "background": "auto",
-        "reversed": false
-      },
-      "symbol": {
-        "background": "auto",
-        "reversed": false
-      }
-    },
-    "ダイソー": {
-      "domain": "daiso-sangyo.co.jp",
-      "match": [
-        "brand",
-        "name"
-      ],
-      "horizontal": {
-        "background": "auto",
-        "reversed": true
-      },
-      "symbol": {
-        "background": "auto",
-        "reversed": false
-      }
     }
   },
   "stores": {
@@ -559,33 +347,6 @@
       "domain": "jp.toridoll.com",
       "horizontal": {
         "background": "auto",
-        "reversed": false
-      },
-      "symbol": {
-        "background": "auto",
-        "reversed": false
-      }
-    },
-    "way/72570793": {
-      "hidden": true
-    },
-    "way/41895809": {
-      "domain": "kitemite.co.jp",
-      "horizontal": {
-        "background": "auto",
-        "reversed": false
-      },
-      "symbol": {
-        "background": "auto",
-        "reversed": false
-      }
-    }
-  },
-  "tags": {
-    "amenity=post_office": {
-      "domain": "post.japanpost.jp",
-      "horizontal": {
-        "background": "#CC0000",
         "reversed": false
       },
       "symbol": {

@@ -2,7 +2,7 @@
 // Exclude obstructed/non-road faces first, then choose the middle of the
 // longest contiguous (cyclic) run of eligible footprint edges.
 const ROAD_REACH_M=35;
-const NEAR_BUILDING_M=4;
+const NEAR_BUILDING_M=3;
 
 function intersect(a,b,c,d){
  const ux=b[0]-a[0],uz=b[1]-a[1],vx=d[0]-c[0],vz=d[1]-c[1];
@@ -106,63 +106,20 @@ function centralEdge(run){
  return a.len>=b.len?a:b;
 }
 // Shared adjacent-building occlusion for any storefront surface, even short edges.
-// Merge the projections of neighboring footprint edges inside the outward
-// 3m wall strip. The union measures covered wall length, not building count.
-// Clip in wall-local coordinates to avoid missing a neighbor beside the midpoint.
-const BLOCKED_WALL_FRACTION=.5;
-function wallCoverage(a,b,otherBuildings,outward){
- const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
- if(len<1e-7)return 0;
- const tx=dx/len,tz=dz/len,nx=outward*tz,nz=-outward*tx;
- const intervals=[];
- const project=p=>{const x=p[0]-a[0],z=p[1]-a[1];return [x*tx+z*tz,x*nx+z*nz];};
- for(const footprint of otherBuildings){
-  if(!Array.isArray(footprint)||footprint.length<3)continue;
-  const q=footprint.map(project);
-  for(let i=0;i<q.length;i++){
-   const [u,v]=q[i],[w,y]=q[(i+1)%q.length];
-   // Clip each boundary segment to the open outward strip. Its projected
-   // interval is exactly the set of wall rays crossing that boundary.
-   const dv=y-v;
-   let lo=0,hi=1;
-   if(Math.abs(dv)<1e-9){if(v<=1e-7||v>=NEAR_BUILDING_M-1e-7)continue;}
-   else{
-    const t0=(1e-7-v)/dv,t1=(NEAR_BUILDING_M-1e-7-v)/dv;
-    lo=Math.max(lo,Math.min(t0,t1));hi=Math.min(hi,Math.max(t0,t1));
-    if(hi<=lo)continue;
-   }
-   const x0=u+(w-u)*lo,x1=u+(w-u)*hi;
-   const left=Math.max(0,Math.min(x0,x1)),right=Math.min(len,Math.max(x0,x1));
-   if(right>left)intervals.push([left,right]);
-  }
- }
- intervals.sort((a,b)=>a[0]-b[0]);
- let total=0,right=0;
- for(const [a,b] of intervals){if(b<=right)continue;total+=b-Math.max(a,right);right=b;}
- return total/len;
-}
 export function blockedBuildingWalls(polygon,otherBuildings=[]){
  const blocked=new Set();
  if(!Array.isArray(polygon)||polygon.length<3)return blocked;
  const area=polygon.reduce((sum,a,i)=>{const b=polygon[(i+1)%polygon.length];return sum+a[0]*b[1]-b[0]*a[1];},0);
  const outward=area>=0?1:-1;
  polygon.forEach((a,i)=>{
-  if(wallCoverage(a,polygon[(i+1)%polygon.length],otherBuildings,outward)>=BLOCKED_WALL_FRACTION-1e-9)blocked.add(i);
+  const b=polygon[(i+1)%polygon.length],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+  if(len<1e-7)return;
+  const mid=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+  const near=[mid[0]+outward*dz/len*NEAR_BUILDING_M,
+   mid[1]-outward*dx/len*NEAR_BUILDING_M];
+  if(crossesFootprint(mid,near,otherBuildings))blocked.add(i);
  });
  return blocked;
-}
-// Ground facade continuity only: suppress a short isolated face between
-// two physically blocked faces. Read the original set, never cascade.
-export function groundFacadeBlockedWalls(polygon,blockedWalls,doorWidth=4){
- const result=new Set(blockedWalls??[]);
- if(!blockedWalls?.size||!Array.isArray(polygon))return result;
- const n=polygon.length;
- for(let i=0;i<n;i++){
-  if(blockedWalls.has(i)||!blockedWalls.has((i+n-1)%n)||!blockedWalls.has((i+1)%n))continue;
-  const a=polygon[i],b=polygon[(i+1)%n];
-  if(Math.hypot(b[0]-a[0],b[1]-a[1])<doorWidth-1e-7)result.add(i);
- }
- return result;
 }
 // Shared facade-side candidate assessment for doors and upper-floor logos.
 // The width threshold is a consumer choice: 4m for doors, 1.2m for logos.
@@ -334,7 +291,7 @@ export function selectLogoWalls(polygon,roads=[],otherBuildings=[],blockedWalls=
 // Four building-relative directions, independent of street frontage and
 // ground-level obstruction. Upper signs must not inherit door-level blocking.
 // Length-weighted fourth angular harmonic identifies orthogonal facade axes.
-export function selectFourDirectionLogoWalls(polygon,assessment=null,widths=null){
+export function selectFourDirectionLogoWalls(polygon,assessment=null){
  if(!Array.isArray(polygon)||polygon.length<3||!polygon.every(p=>p?.length===2&&p.every(Number.isFinite)))return [];
  const area=polygon.reduce((s,a,i)=>{const b=polygon[(i+1)%polygon.length];return s+a[0]*b[1]-b[0]*a[1];},0);
  if(Math.abs(area)<1e-8)return [];
@@ -352,43 +309,12 @@ export function selectFourDirectionLogoWalls(polygon,assessment=null,widths=null
  const axis=Math.hypot(c,s)>total*.15?Math.atan2(s,c)/4:longest.angle;
  const ranks=new Map((assessment??[]).map(e=>[e.i,facadeRoadRank(e)]));
  const groups=[[],[],[],[]];
- const available=widths?edges.filter(edge=>widths.has(edge.i)).map(edge=>({...edge,len:widths.get(edge.i)})):edges;
- const maxWidth=Math.max(0,...available.map(edge=>edge.len));
- for(const edge of available){
-  if(edge.len<Math.max(1.2,maxWidth*.12))continue;
+ for(const edge of edges){
+  if(edge.len<Math.max(1.2,longest.len*.12))continue;
   const delta=edge.angle-axis,step=Math.round(delta/(Math.PI/2));
   if(Math.abs(delta-step*Math.PI/2)>Math.PI/6+1e-8)continue;
   groups[(step%4+4)%4].push(edge);
  }
  return groups.filter(g=>g.length).map(g=>g.sort((a,b)=>
   Math.abs(b.len-a.len)>1e-7?b.len-a.len:(ranks.get(b.i)??0)-(ranks.get(a.i)??0)||a.i-b.i)[0].i).sort((a,b)=>a-b);
-}
-
-// Reuse the building's road/obstruction assessment and entrance ranking, but
-// substitute the actual available tenant width. Internal edges never enter.
-export function selectTenantEntranceWall(polygon,walls,blockedWalls=null,assessment=null,doorWidth=4){
- const structure=assessment??assessFacadeWalls(polygon,[],[],blockedWalls);
- const byIndex=new Map();
- for(const wall of walls){
-  if(blockedWalls?.has(wall.i))continue;
-  const old=byIndex.get(wall.i);
-  if(!old||wall.length>old.length)byIndex.set(wall.i,wall);
- }
- const scoped=structure.filter(edge=>byIndex.has(edge.i)).map(edge=>({...edge,len:byIndex.get(edge.i).length}));
- return byIndex.get(selectEntranceWall(polygon,[],[],doorWidth,blockedWalls,scoped))??null;
-}
-
-// The same frontage selector, with the actual owned interval widths and
-// original normals/road assessment. Keep one segment per original edge.
-export function selectTenantLogoWalls(polygon,walls,blockedWalls=null,assessment=null,mode='upper'){
- const byIndex=new Map();
- for(const wall of walls){
-  const previous=byIndex.get(wall.i);
-  if(!previous||wall.length>previous.length||wall.length===previous.length&&wall.start<previous.start)byIndex.set(wall.i,wall);
- }
- const widths=new Map([...byIndex].map(([i,w])=>[i,w.length]));
- const structure=assessment??assessFacadeWalls(polygon,[],[],blockedWalls);
- const scoped=structure.filter(edge=>byIndex.has(edge.i)&&!blockedWalls?.has(edge.i)).map(edge=>({...edge,len:widths.get(edge.i)}));
- const indices=mode==='fourDirections'?selectFourDirectionLogoWalls(polygon,assessment,widths):selectLogoWalls(polygon,[],[],blockedWalls,scoped);
- return indices.map(i=>byIndex.get(i)).filter(Boolean);
 }
