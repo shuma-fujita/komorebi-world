@@ -307,6 +307,24 @@ def decode_tile_editing_bundle(payload, x, y, digest, key):
         raise ValueError("Editing building identity mismatch")
     return bundle
 
+def write_binary_editing_tiles(out, tiles, digest, tile_bundles):
+    """Stage the new format separately; do not replace published JSON yet."""
+    inventory = {(tile["x"],tile["y"]): tile for tile in tiles}
+    seen = set()
+    for (x,y), bundles in tile_bundles:
+        if (x,y) not in inventory or (x,y) in seen:
+            raise ValueError(f"Unexpected editing tile {x}/{y}")
+        seen.add((x,y))
+        payload = encode_tile_editing_bundles(x,y,digest,bundles)
+        path = out/"editing-binary"/str(Z)/str(x)/f"{y}.bin"
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_bytes(payload)
+        inventory[(x,y)]["editing_binary"] = {
+            "bytes":len(payload),"sha256":hashlib.sha256(payload).hexdigest(),
+            "buildings":len(bundles)}
+    if seen != set(inventory):
+        raise ValueError("Missing binary editing tiles")
+
 def write_editing_sources(pbf, out, db, tiles, digest):
     """Exact OSM records selected by MVT identity, never decoded geometry."""
     db.execute("CREATE TABLE editing_keys(x INTEGER,y INTEGER,kind TEXT,id INTEGER,PRIMARY KEY(x,y,kind,id))")
@@ -488,6 +506,16 @@ def self_test():
             assert exact["tenants"][0]["id"]==5
             assert exact["tenants"][0]["tags"]=={"shop":"yes"}
             digest = manifest["pbf_sha256"]
+            binary_tiles = [{"x":tx,"y":ty} for tx,ty in result]
+            binary_out = root/"binary-test"
+            write_binary_editing_tiles(binary_out,binary_tiles,digest,result.items())
+            for tile in binary_tiles:
+                tx,ty = tile["x"],tile["y"]
+                payload = (binary_out/"editing-binary"/str(Z)/str(tx)/f"{ty}.bin").read_bytes()
+                assert tile["editing_binary"] == {"bytes":len(payload),
+                    "sha256":hashlib.sha256(payload).hexdigest(),"buildings":1}
+                assert decode_tile_editing_bundle(payload,tx,ty,digest,"way/123")==exact
+
             for (tx,ty), bundles in result.items():
                 payload = encode_tile_editing_bundles(tx,ty,digest,bundles)
                 assert decode_tile_editing_bundle(payload,tx,ty,digest,"way/123")==exact
