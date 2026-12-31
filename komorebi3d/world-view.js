@@ -148,14 +148,16 @@ const logos=createMapLogoController({getWorld:()=>world,getFacades:()=>facades,g
     stream.scene=createMvtScene({origin,createGeometry:createMeshGeometry,releaseGeometry:g=>{if(renderer===ownedRenderer)ownedRenderer.releaseGeometry(g)},yieldFrame,onChange:state=>{
      if(disposed||mvt!==stream)return;
      if(state.status==='error'){status('MVT生成失敗: '+state.error);return}
-     stream.state=state;status('MVT表示 '+state.tiles.length+' tiles / '+state.buildingCount+' 建物');
+     stream.state=state;status('MVT表示 '+state.tiles.length+' tiles / '+state.buildingCount+' 建物'+(state.pending?' / 追加生成中':''));
     }});
     stream.tiles=createMvtTileSession({snapshot,radius:1,prefetchRadius:2,retainRadius:2,maxConcurrent:2,onChange:state=>{
      if(disposed||mvt!==stream)return;
      const visible=state.tiles.filter(t=>t.visible);
-     if(visible.some(t=>t.status==='error')){status('MVT取得失敗: '+visible.filter(t=>t.status==='error').map(t=>t.key+' '+t.error).join('; '));return}
-     if(visible.some(t=>['queued','loading'].includes(t.status)))return;
-     stream.scene.update(visible.filter(t=>t.status==='ready').map(t=>t.tile));
+     const failed=visible.filter(t=>t.status==='error');
+     if(failed.length)status('MVT取得失敗: '+failed.map(t=>t.key+' '+t.error).join('; '));
+     const complete=visible.every(t=>['ready','empty','unlisted'].includes(t.status));
+     const tiles=visible.filter(t=>t.status==='ready').sort((a,b)=>Math.hypot(a.x-state.center.x,a.y-state.center.y)-Math.hypot(b.x-state.center.x,b.y-state.center.y)).map(t=>t.tile);
+     stream.scene.update(tiles,{complete});
     }});
     stream.tiles.updatePosition(origin.latitude,origin.longitude);
     status('MVT配信 '+publicationSha+' / 読み込み開始');return {streaming:true};

@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {preferredBuildingOwners,ownedBuildingIds,sceneTileKey} from '../komorebi3d/maps/mvt-scene-ownership.js';
+const tile=(x,ids)=>({x,y:12891,z:15,layers:{buildings:ids.map(osmId=>({osmType:'way',osmId}))}});
+const a=tile(29118,['1','2']),b=tile(29117,['1','3']),c=tile(29119,['2','4']);
+const active=new Map([[sceneTileKey(a),{tile:a,ownedIds:['way/1','way/2']}]]);
+const owners=preferredBuildingOwners([b,a,c],active);
+assert.deepEqual(ownedBuildingIds(a,owners),['way/1','way/2']);
+assert.deepEqual(ownedBuildingIds(b,owners),['way/3']);
+assert.deepEqual(ownedBuildingIds(c,owners),['way/4']);
+const next=preferredBuildingOwners([b,c],active);
+assert.deepEqual(ownedBuildingIds(b,next),['way/1','way/3']);
+assert.deepEqual(ownedBuildingIds(c,next),['way/2','way/4']);
+assert.equal(new Set([...ownedBuildingIds(b,next),...ownedBuildingIds(c,next)]).size,4);
+console.log('MVT stable ownership and transfer PASS');
