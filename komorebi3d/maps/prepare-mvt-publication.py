@@ -128,7 +128,7 @@ def prepare(source, output, run_id):
     require(not output.exists(), "Output must not exist")
     require(not any(p.is_symlink() for p in source.rglob("*")), "Artifact contains symlinks")
     m = read_json(source/"manifest.json")
-    require(m["format"]=="MVT 2.1" and m["zoom"]==ZOOM and
+    require(m["format"] in ("MVT 2.1","KED1") and m["zoom"]==ZOOM and
             m["extent"]==EXTENT and m["scheme"]=="xyz", "Unexpected tile format")
     require(m["source"]=="OpenStreetMap contributors" and m["license"]=="ODbL-1.0",
             "Missing source attribution")
@@ -155,6 +155,30 @@ def prepare(source, output, run_id):
                 and len(expected)+len(empty)==(c-a+1)*(d-b+1), "Incomplete partial grid")
     else:
         require(not empty, "Unexpected empty tiles in full export")
+    if m["format"]=="KED1":
+        require(m.get("editing_binary_format")=="KED1","Missing editing format")
+        allowed={"manifest.json","SOURCE.txt"}|{f"editing-binary/15/{x}/{y}.bin" for x,y in expected}
+        require({p.relative_to(source).as_posix() for p in source.rglob("*") if p.is_file()}==allowed,
+                "Missing or unexpected editing artifact files")
+        output.mkdir(parents=True)
+        hashes={}
+        for (x,y),t in sorted(expected.items()):
+            require(set(t)=={"x","y","editing_binary"},"Unexpected editing inventory fields")
+            rel=Path("editing-binary")/str(ZOOM)/str(x)/f"{y}.bin"
+            payload=(source/rel).read_bytes()
+            bundles=validate_binary_editing(payload,x,y,m["pbf_sha256"],t["editing_binary"])
+            for key,bundle in bundles.items():
+                digest=hashlib.sha256(json.dumps(bundle,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+                require(hashes.setdefault(key,digest)==digest,"Cross-tile editing bundle mismatch")
+            dest=output/rel
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            dest.write_bytes(payload)
+        m.update(publication_schema=1,editing_run_id=run_id,pbf_downloaded_at=stamp.isoformat(),
+                 editing_binary_template="editing-binary/15/{x}/{y}.bin")
+        (output/"manifest.json").write_text(json.dumps(m,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf-8")
+        (output/"SOURCE.txt").write_bytes((source/"SOURCE.txt").read_bytes())
+        print(f"Validated {len(expected)} editing tiles")
+        return
     allowed={"manifest.json","SOURCE.txt"}|{f"15/{x}/{y}.mvt" for x,y in expected}
     editing=any('editing' in t for t in expected.values())
     if editing:
@@ -246,6 +270,7 @@ def check_replacement(target, output):
         require(not target.exists() or not any(target.iterdir()),"Unrecognized existing distribution")
         return
     a,b=read_json(old),read_json(output/"manifest.json")
+    require(a["format"]==b["format"],"Refusing different publication format")
     require(a.get("publication_schema")==1,"Unrecognized existing distribution schema")
     require(datetime.fromisoformat(b["pbf_downloaded_at"])>=datetime.fromisoformat(a["pbf_downloaded_at"]),
             "Refusing older PBF snapshot")
@@ -290,6 +315,18 @@ def self_test():
         binary=struct.pack(">4sBII32sI",b"KED1",15,1,2,bytes.fromhex("a"*64),len(index))+index+block
         meta={"bytes":len(binary),"sha256":hashlib.sha256(binary).hexdigest(),"buildings":1}
         require(validate_binary_editing(binary,1,2,"a"*64,meta)=={"way/123":bundle},"Binary round trip failed")
+        editing_src=root/"editing-src"
+        editing_file=editing_src/"editing-binary/15/1/2.bin"
+        editing_file.parent.mkdir(parents=True)
+        editing_file.write_bytes(binary)
+        (editing_src/"manifest.json").write_text(json.dumps({**m,"format":"KED1",
+            "editing_binary_format":"KED1","tiles":[{"x":1,"y":2,"editing_binary":meta}]}))
+        (editing_src/"SOURCE.txt").write_bytes((src/"SOURCE.txt").read_bytes())
+        editing_out=root/"editing-out"
+        prepare(editing_src,editing_out,"3")
+        require((editing_out/"editing-binary/15/1/2.bin").read_bytes()==binary,"Editing publication changed bytes")
+        require(not (editing_out/"15").exists(),"Editing publication contains MVT")
+        check_replacement(editing_out,editing_out)
         for bad in (binary[:-1],binary+b"x"):
             badmeta={**meta,"bytes":len(bad),"sha256":hashlib.sha256(bad).hexdigest()}
             try:
