@@ -91,12 +91,29 @@ class Store:
     def __init__(self, db, region):
         self.db, self.region = db, region
         self.counts = Counter()
+        self.geographic_bounds = None
+        if region is not None:
+            a,b,c,d = region
+            left,_,_,top = bounds(a,b)
+            _,bottom,right,_ = bounds(c,d)
+            inv = Transformer.from_crs(3857,4326,always_xy=True).transform
+            west,south = inv(left,bottom)
+            east,north = inv(right,top)
+            # Conservative numerical margin; retain boundary-touching geometry.
+            self.geographic_bounds = (west-1e-8,south-1e-8,east+1e-8,north+1e-8)
         db.execute("CREATE TABLE features(x INTEGER,y INTEGER,layer TEXT,props TEXT,geom BLOB)")
         db.execute("CREATE INDEX tile_idx ON features(x,y)")
     def add(self, geom, tags, kind, osm_type, osm_id, version):
         names = layers(tags,kind)
         if not names:
             return
+        if self.geographic_bounds is not None and not geom.is_empty:
+            west,south,east,north = self.geographic_bounds
+            x0,y0,x1,y1 = geom.bounds
+            if all(math.isfinite(v) for v in (x0,y0,x1,y1)) and (
+                    x1<west or x0>east or y1<south or y0>north):
+                self.counts["outside_region"] += 1
+                return
         geom = transform(PROJECT,geom)
         if not geom.is_valid:
             geom = make_valid(geom)
@@ -509,6 +526,9 @@ def self_test():
         store.add(transform(inv,Polygon([(right-10,mid-10),(right+10,mid-10),
                   (right+10,mid+10),(right-10,mid+10)])),
                   {"building":"yes"},"polygon","way",456,1)
+        store.add(Point(140.5,36.5),{"shop":"yes"},"point","node",999,1)
+        assert store.counts["outside_region"]==1
+        assert not db.execute("SELECT 1 FROM features WHERE json_extract(props,'$.osm_id')='999'").fetchone()
         tiles=store.write(Path(tmp))
         assert len(tiles)==2
         # A boundary building carries the same complete tenant group in both
