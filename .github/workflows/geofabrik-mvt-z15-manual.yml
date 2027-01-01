@@ -84,26 +84,7 @@ jobs:
           test -s "$PBF_FILE"
           awk -v f="$PBF_FILE" '$2==f {found=1} END {exit !found}' SHA256SUMS
           echo "PBF_RUN_ID=$selected" >> "$GITHUB_ENV"
-      - name: Check published snapshot
-        id: freshness
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          needed=true
-          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
-            sha="$(awk '$2=="kanto-latest.osm.pbf" {print $1}' "$RUNNER_TEMP/geofabrik/SHA256SUMS")"
-            [[ "$sha" =~ ^[0-9a-f]{64}$ ]]
-            git fetch origin main
-            if git show origin/main:komorebi3d/maps/data/mvt-z15/manifest.json > "$RUNNER_TEMP/current.json" 2>/dev/null &&
-               jq -e --arg sha "$sha" '.pbf_sha256 == $sha and .format == "MVT 2.1" and .zoom == 15 and .region == [29116,12889,29120,12893] and .publication_schema == 1' "$RUNNER_TEMP/current.json" >/dev/null; then
-              needed=false
-            fi
-          fi
-          echo "needed=$needed" >> "$GITHUB_OUTPUT"
-          echo "Generation needed: $needed"
       - name: Generate display MVT tiles
-        if: steps.freshness.outputs.needed == 'true'
         env:
           MODE: ${{ inputs.mode || 'partial' }}
           PBF_FILE: ${{ inputs.pbf_file || 'kanto-latest.osm.pbf' }}
@@ -117,7 +98,6 @@ jobs:
           mv "$RUNNER_TEMP/manifest.json" "$RUNNER_TEMP/mvt/manifest.json"
           cp "$RUNNER_TEMP/geofabrik/SOURCE.txt" "$RUNNER_TEMP/mvt/SOURCE.txt"
       - uses: actions/upload-artifact@v4
-        if: steps.freshness.outputs.needed == 'true'
         with:
           name: geofabrik-mvt-z15
           path: ${{ runner.temp }}/mvt/
