@@ -451,6 +451,15 @@ console.log('MVT local building edit classification PASS');
   assert.equal(returned.renderInput.elements.find(e=>e.id===1501).tags.height,'30');
   assert(Math.abs(meshHeight(returned)-editedHeight)<0.01,'re-entry must preserve edited mesh height');
   assert.equal(live.getEditingLocator('way',1501).version,1);
+  // Deleting a saved draft must restore the original mesh, including after
+  // the edited building was evicted and regenerated on re-entry.
+  changes=[];
+  assert.equal(live.refreshSavedChanges(),true);await settle();
+  const restored=live.getLogoTarget('way/1501');
+  assert(restored);
+  assert.equal(restored.renderInput.elements.find(e=>e.id===1501).tags.height,'10');
+  assert(Math.abs(meshHeight(restored)-originalHeight)<0.01,'draft removal must restore original mesh height');
+  assert.equal(live.refreshSavedChanges(),false,'unchanged storage must not rebuild geometry');
   assert.equal(building.properties.height,'10');
  }finally{live.dispose();}
 }
