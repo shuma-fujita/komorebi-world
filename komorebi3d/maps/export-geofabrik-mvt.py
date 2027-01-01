@@ -372,7 +372,7 @@ def shared_editing_groups(pbf, db, *, include_metadata=False):
         print("Running shared World ownership matcher",flush=True)
         result = subprocess.run(["node","--experimental-default-type=module",
             str(Path(__file__).with_name("building-editing-ownership.mjs"))],
-            stdin=ownership_input,text=True,capture_output=True,check=True)
+            stdin=ownership_input,text=True,stdout=subprocess.PIPE,check=True)
     groups = json.loads(result.stdout)
     print(f"Ownership matcher completed: {len(groups):,} groups",flush=True)
     # The shared directory currently assigns tenants only to building ways.
