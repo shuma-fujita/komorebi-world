@@ -195,7 +195,7 @@ const logos=createMapLogoController({
   physical?.dispose();physical=null;
   detachMap?.();detachMap=null;detach?.();detach=null;facades?.dispose();facades=null;renderer?.dispose();renderer=null;uploadedCandidates.clear();world=null;forest=null;ready=false;lastRenderPose=null;lastChartCamera=null;lastFocus=null;
  }
- async function load({source='new',tileId='0_0',backend='A',kind='map',publicationSha,origin}={}){
+ async function load({source='new',tileId='0_0',backend='A',kind='mvt',publicationSha='9e9257e6c33373be7025744e89092dd5ebe77b21',origin={latitude:35.78444,longitude:139.90061}}={}){
   if(disposed||busy||renderer)throw Error('Create a new World view for another map or backend');
   busy=true;controller=new AbortController();
   const check=()=>{if(disposed||controller.signal.aborted)throw new Error('World load cancelled');};
