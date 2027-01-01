@@ -719,6 +719,30 @@ def self_test():
         assert record["nodes"]==[1,2,3,4,1]
         assert record["tags"]=={"building":"yes","name":"Exact original"}
         assert record["geometry"]==[dict(lat=lat,lon=lon) for lon,lat in coords+[coords[0]]]
+    # A long facility way touches a target building and a smaller competing
+    # building outside the requested tile. Pruning must retain the competitor.
+    with tempfile.TemporaryDirectory() as tmp, sqlite3.connect(":memory:") as db:
+        x,y=xyz(*PROJECT(139.90061,35.78444))
+        _,bottom,right,top=bounds(x,y)
+        mid=(bottom+top)/2
+        inv=Transformer.from_crs(3857,4326,always_xy=True).transform
+        pbf=Path(tmp)/"competition.osm.pbf"
+        writer=osmium.SimpleWriter(str(pbf))
+        polygons=[
+            [(right-40,mid-20),(right-10,mid-20),(right-10,mid+20),(right-40,mid+20)],
+            [(right+6000,mid-5),(right+6010,mid-5),(right+6010,mid+5),(right+6000,mid+5)],
+            [(right-25,mid),(right+6005,mid),(right+6005,mid+2),(right-25,mid+2)],
+        ]
+        for i,(px,py) in enumerate([p for poly in polygons for p in poly],1):
+            writer.add_node(osmium.osm.mutable.Node(id=i,version=1,visible=True,location=inv(px,py)))
+        for i,tags in enumerate([{"building":"yes"},{"building":"yes"},{"shop":"yes","name":"Long facility"}]):
+            ids=list(range(i*4+1,i*4+5))
+            writer.add_way(osmium.osm.mutable.Way(id=100+i,version=1,visible=True,nodes=ids+[ids[0]],tags=tags))
+        writer.close()
+        store=Store(db,(x,y,x,y))
+        store.add(transform(inv,Polygon(polygons[0])),{"building":"yes"},"polygon","way",100,1)
+        assert shared_editing_groups(pbf,db,prune=False)=={"way/100":[]}
+        assert shared_editing_groups(pbf,db)=={"way/100":[]}
     # Real PBF geometry crossing an XYZ boundary, through export and publication.
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp)
