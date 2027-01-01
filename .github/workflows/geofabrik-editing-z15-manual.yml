@@ -1,5 +1,9 @@
 name: Generate editing tiles (binary)
 on:
+  workflow_run:
+    workflows: ['Download Geofabrik Kanto OSM PBF']
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       mode:
@@ -35,6 +39,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   generate:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
@@ -57,8 +62,8 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          REQUESTED_A_RUN_ID: ${{ inputs.a_run_id }}
-          PBF_FILE: ${{ inputs.pbf_file }}
+          REQUESTED_A_RUN_ID: ${{ github.event.workflow_run.id || inputs.a_run_id }}
+          PBF_FILE: ${{ inputs.pbf_file || 'kanto-latest.osm.pbf' }}
         run: |
           set -euo pipefail
           [[ "$PBF_FILE" =~ ^[A-Za-z0-9._-]+\.osm\.pbf$ ]]
@@ -79,13 +84,32 @@ jobs:
           test -s "$PBF_FILE"
           awk -v f="$PBF_FILE" '$2==f {found=1} END {exit !found}' SHA256SUMS
           echo "PBF_RUN_ID=$selected" >> "$GITHUB_ENV"
-      - name: Generate binary editing tiles
+      - name: Check published snapshot
+        id: freshness
         env:
-          MODE: ${{ inputs.mode }}
-          PBF_FILE: ${{ inputs.pbf_file }}
-          LAT: ${{ inputs.latitude }}
-          LON: ${{ inputs.longitude }}
-          GRID: ${{ inputs.grid_size }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          needed=true
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            sha="$(awk '$2=="kanto-latest.osm.pbf" {print $1}' "$RUNNER_TEMP/geofabrik/SHA256SUMS")"
+            [[ "$sha" =~ ^[0-9a-f]{64}$ ]]
+            git fetch origin main
+            if git show origin/main:komorebi3d/maps/data/editing-z15/manifest.json > "$RUNNER_TEMP/current.json" 2>/dev/null &&
+               jq -e --arg sha "$sha" '.pbf_sha256 == $sha and .format == "KED1" and .zoom == 15 and .region == [29116,12889,29120,12893] and .publication_schema == 1' "$RUNNER_TEMP/current.json" >/dev/null; then
+              needed=false
+            fi
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          echo "Generation needed: $needed"
+      - name: Generate binary editing tiles
+        if: steps.freshness.outputs.needed == 'true'
+        env:
+          MODE: ${{ inputs.mode || 'partial' }}
+          PBF_FILE: ${{ inputs.pbf_file || 'kanto-latest.osm.pbf' }}
+          LAT: ${{ inputs.latitude || '35.78444' }}
+          LON: ${{ inputs.longitude || '139.90061' }}
+          GRID: ${{ inputs.grid_size || '5' }}
         run: |
           set -euo pipefail
           /usr/bin/time -v python komorebi3d/maps/export-geofabrik-mvt.py --pbf "$RUNNER_TEMP/geofabrik/$PBF_FILE" --output-dir "$RUNNER_TEMP/editing" --mode "$MODE" --latitude "$LAT" --longitude "$LON" --grid-size "$GRID" --editing-only
@@ -93,6 +117,7 @@ jobs:
           mv "$RUNNER_TEMP/manifest.json" "$RUNNER_TEMP/editing/manifest.json"
           cp "$RUNNER_TEMP/geofabrik/SOURCE.txt" "$RUNNER_TEMP/editing/SOURCE.txt"
       - uses: actions/upload-artifact@v4
+        if: steps.freshness.outputs.needed == 'true'
         with:
           name: geofabrik-editing-z15
           path: ${{ runner.temp }}/editing/

@@ -1,5 +1,9 @@
 name: Publish editing tiles (binary)
 on:
+  workflow_run:
+    workflows: ['Generate editing tiles (binary)']
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       editing_run_id:
@@ -14,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -26,10 +30,28 @@ jobs:
           python-version: '3.12'
       - name: Install publication dependencies
         run: python -m pip install --disable-pip-version-check brotli==1.1.0 mapbox-vector-tile==2.2.0
-      - name: Restore successful generation artifact
+      - name: Check generation artifact
+        id: artifact
         env:
           GH_TOKEN: ${{ github.token }}
-          EDITING_RUN_ID: ${{ inputs.editing_run_id }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.editing_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          count="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" --jq '[.artifacts[] | select(.name == "geofabrik-editing-z15" and .expired == false)] | length')"
+          if [[ "$count" == 1 ]]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$count" == 0 && "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "No generation artifact; unchanged snapshot."
+          else
+            exit 1
+          fi
+      - name: Restore successful generation artifact
+        if: steps.artifact.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EDITING_RUN_ID: ${{ github.event.workflow_run.id || inputs.editing_run_id }}
         run: |
           set -euo pipefail
           [[ "$EDITING_RUN_ID" =~ ^[0-9]+$ ]]
@@ -37,14 +59,16 @@ jobs:
           jq -e '.conclusion == "success" and .head_branch == "main" and .path == ".github/workflows/geofabrik-editing-z15-manual.yml"' "$RUNNER_TEMP/mvt-run.json" >/dev/null
           gh run download "$EDITING_RUN_ID" --repo "$GITHUB_REPOSITORY" --name geofabrik-editing-z15 --dir "$RUNNER_TEMP/editing-source"
       - name: Validate and prepare distribution snapshot
+        if: steps.artifact.outputs.present == 'true'
         env:
-          EDITING_RUN_ID: ${{ inputs.editing_run_id }}
+          EDITING_RUN_ID: ${{ github.event.workflow_run.id || inputs.editing_run_id }}
         run: |
           set -euo pipefail
           python komorebi3d/maps/prepare-mvt-publication.py --self-test
           jq -e '.format == "KED1"' "$RUNNER_TEMP/editing-source/manifest.json" >/dev/null
           python komorebi3d/maps/prepare-mvt-publication.py --source "$RUNNER_TEMP/editing-source" --output "$RUNNER_TEMP/editing-publish" --run-id "$EDITING_RUN_ID"
       - name: Commit only editing snapshot
+        if: steps.artifact.outputs.present == 'true'
         id: publish
         run: |
           set -euo pipefail
