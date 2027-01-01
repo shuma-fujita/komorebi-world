@@ -300,8 +300,8 @@ def decode_tile_editing_bundle(payload, x, y, digest, key):
 def shared_editing_groups(pbf, db, *, include_metadata=False):
     """Use the existing World directory matcher, with exact PBF coordinates."""
     import subprocess
-    # Keep complete candidates from the input PBF. A fixed geographic halo
-    # cannot guarantee that competing owners of long facility ways are retained.
+    # Retain competing owners by exact projected bounding-box overlap,
+    # not by a fixed geographic halo around the requested tiles.
     extent = db.execute("SELECT MIN(x),MIN(y),MAX(x),MAX(y) FROM features").fetchone()
     if extent[0] is None:
         return {}
@@ -331,21 +331,32 @@ def shared_editing_groups(pbf, db, *, include_metadata=False):
         rendered_keys.append(key)
     if not rendered_keys:
         return {}
-    # Spool elements and projected positions separately in original PBF order.
+    # Stage candidates on disk, then send only relevant roots, facilities and
+    # competing footprints to the shared matcher in original PBF order.
+    db.execute('CREATE TEMP TABLE ownership_candidates (id INTEGER PRIMARY KEY, root INTEGER, building INTEGER, facility INTEGER, element TEXT, positions TEXT)')
+    db.execute('CREATE VIRTUAL TABLE temp.ownership_bounds USING rtree(id,minx,maxx,minz,maxz)')
+    roots=set(rendered_keys)
+    scanned=0
     with tempfile.TemporaryFile(mode="w+",encoding="utf-8") as ownership_input, tempfile.TemporaryFile(mode="w+",encoding="utf-8") as positions:
         count,half_size=0,1
         ownership_input.write('{"elements":[')
         def save(e):
-            nonlocal count,half_size
+            nonlocal scanned,half_size
             p=xy(e) if e["type"]=="node" else [xy(v) for v in e["geometry"]]
             for point in ([p] if e["type"]=="node" else p):
                 half_size=max(half_size,*(abs(v) for v in point))
-            if count:
-                ownership_input.write(",")
-                positions.write(",")
-            json.dump(e,ownership_input,separators=(",",":"))
-            json.dump(p,positions,separators=(",",":"))
-            count+=1
+            points=[p] if e["type"]=="node" else p
+            if not points:
+                return
+            minx,maxx=min(v[0] for v in points),max(v[0] for v in points)
+            minz,maxz=min(v[1] for v in points),max(v[1] for v in points)
+            tags=e["tags"]
+            building=e["type"]=="way" and bool(tags.get("building")) and tags["building"]!="no"
+            root=f'{e["type"]}/{e["id"]}' in roots
+            scanned+=1
+            db.execute("INSERT INTO ownership_candidates VALUES (?,?,?,?,?,?)",
+                (scanned,root,building,facility(tags),json.dumps(e,separators=(",",":")),json.dumps(p,separators=(",",":"))))
+            db.execute("INSERT INTO ownership_bounds VALUES (?,?,?,?,?)",(scanned,minx,maxx,minz,maxz))
         class Reader(osmium.SimpleHandler):
             def node(self,n):
                 tags = dict(n.tags)
@@ -360,7 +371,35 @@ def shared_editing_groups(pbf, db, *, include_metadata=False):
                     geometry=[dict(lat=n.location.lat,lon=n.location.lon) for n in w.nodes]))
         print("Collecting ownership candidates from PBF",flush=True)
         Reader().apply_file(str(pbf),locations=True)
-        print(f"Ownership candidates collected: {count:,}",flush=True)
+        print(f"Ownership candidates indexed: {scanned:,}",flush=True)
+        db.execute("CREATE TEMP TABLE ownership_selected (id INTEGER PRIMARY KEY)")
+        db.execute("INSERT INTO ownership_selected SELECT id FROM ownership_candidates WHERE root=1")
+        # A facility can belong to a target only if its bounds overlap the
+        # target bounds expanded by the shared 1m outside tolerance.
+        db.execute("""INSERT OR IGNORE INTO ownership_selected
+            SELECT f.id FROM ownership_candidates c JOIN ownership_bounds b ON b.id=c.id
+            JOIN ownership_bounds f ON f.minx<=b.maxx+1.000001 AND f.maxx>=b.minx-1.000001
+                AND f.minz<=b.maxz+1.000001 AND f.maxz>=b.minz-1.000001
+            JOIN ownership_candidates fc ON fc.id=f.id
+            WHERE c.root=1 AND fc.facility=1""")
+        # Competing buildings may be far from the requested tile, e.g. at
+        # another vertex of a long facility way. Keep all such candidates.
+        db.execute("CREATE TEMP TABLE ownership_facilities AS SELECT s.id FROM ownership_selected s JOIN ownership_candidates c ON c.id=s.id WHERE c.facility=1")
+        db.execute("""INSERT OR IGNORE INTO ownership_selected
+            SELECT b.id FROM ownership_facilities s JOIN ownership_bounds f ON f.id=s.id
+            JOIN ownership_bounds b ON b.minx<=f.maxx+1.000001 AND b.maxx>=f.minx-1.000001
+                AND b.minz<=f.maxz+1.000001 AND b.maxz>=f.minz-1.000001
+            JOIN ownership_candidates c ON c.id=b.id WHERE c.building=1""")
+        for element,projected in db.execute("SELECT c.element,c.positions FROM ownership_selected s JOIN ownership_candidates c ON c.id=s.id ORDER BY c.id"):
+            if count:
+                ownership_input.write(",")
+                positions.write(",")
+            ownership_input.write(element)
+            positions.write(projected)
+            count+=1
+        print(f"Ownership candidates selected: {count:,} / {scanned:,}",flush=True)
+        for table in ("ownership_facilities","ownership_selected","ownership_bounds","ownership_candidates"):
+            db.execute("DROP TABLE "+table)
         ownership_input.write('],"positions":[')
         positions.seek(0)
         import shutil
