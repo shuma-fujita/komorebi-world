@@ -337,6 +337,9 @@ def shared_editing_groups(pbf, db, *, include_metadata=False, prune=True):
     db.execute('CREATE VIRTUAL TABLE temp.ownership_bounds USING rtree(id,minx,maxx,minz,maxz)')
     roots=set(rendered_keys)
     scanned=0
+    # Force the small selected/root set to drive spatial lookups, rather than
+    # allowing SQLite to start with every candidate in the regional index.
+    db.execute("CREATE INDEX temp.ownership_root_idx ON ownership_candidates(root)")
     with tempfile.TemporaryFile(mode="w+",encoding="utf-8") as ownership_input, tempfile.TemporaryFile(mode="w+",encoding="utf-8") as positions:
         count,half_size=0,1
         ownership_input.write('{"elements":[')
@@ -377,19 +380,19 @@ def shared_editing_groups(pbf, db, *, include_metadata=False, prune=True):
         # A facility can belong to a target only if its bounds overlap the
         # target bounds expanded by the shared 1m outside tolerance.
         db.execute("""INSERT OR IGNORE INTO ownership_selected
-            SELECT f.id FROM ownership_candidates c JOIN ownership_bounds b ON b.id=c.id
-            JOIN ownership_bounds f ON f.minx<=b.maxx+1.000001 AND f.maxx>=b.minx-1.000001
+            SELECT f.id FROM ownership_candidates c CROSS JOIN ownership_bounds b ON b.id=c.id
+            CROSS JOIN ownership_bounds f ON f.minx<=b.maxx+1.000001 AND f.maxx>=b.minx-1.000001
                 AND f.minz<=b.maxz+1.000001 AND f.maxz>=b.minz-1.000001
-            JOIN ownership_candidates fc ON fc.id=f.id
+            CROSS JOIN ownership_candidates fc ON fc.id=f.id
             WHERE c.root=1 AND fc.facility=1""")
         # Competing buildings may be far from the requested tile, e.g. at
         # another vertex of a long facility way. Keep all such candidates.
         db.execute("CREATE TEMP TABLE ownership_facilities AS SELECT s.id FROM ownership_selected s JOIN ownership_candidates c ON c.id=s.id WHERE c.facility=1")
         db.execute("""INSERT OR IGNORE INTO ownership_selected
-            SELECT b.id FROM ownership_facilities s JOIN ownership_bounds f ON f.id=s.id
-            JOIN ownership_bounds b ON b.minx<=f.maxx+1.000001 AND b.maxx>=f.minx-1.000001
+            SELECT b.id FROM ownership_facilities s CROSS JOIN ownership_bounds f ON f.id=s.id
+            CROSS JOIN ownership_bounds b ON b.minx<=f.maxx+1.000001 AND b.maxx>=f.minx-1.000001
                 AND b.minz<=f.maxz+1.000001 AND b.maxz>=f.minz-1.000001
-            JOIN ownership_candidates c ON c.id=b.id WHERE c.building=1""")
+            CROSS JOIN ownership_candidates c ON c.id=b.id WHERE c.building=1""")
         query = ("SELECT c.element,c.positions FROM ownership_selected s JOIN ownership_candidates c ON c.id=s.id ORDER BY c.id" if prune else "SELECT element,positions FROM ownership_candidates ORDER BY id")
         for element,projected in db.execute(query):
             if count:
