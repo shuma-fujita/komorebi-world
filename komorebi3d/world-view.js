@@ -121,7 +121,7 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
   const original=result.elements?.find(e=>e.type===type&&String(e.id)===String(id));
   if(!original||original.version!==locator.version)throw Error('OSM editing identity or version mismatch');
   stream.editingSelection={locator,editingPublicationSha:editingSnapshot.publicationSha,tenantKeys:binary?result.tenants.map(e=>e.type+'/'+e.id):null,tenantMetadata:binary?structuredClone(result.tenantMetadata??{}):null,originals:new Map(result.elements.map(element=>[element.type+'/'+element.id,structuredClone(element)]))};
-  return {publicationSha:stream.snapshot.publicationSha,editingPublicationSha:editingSnapshot.publicationSha,tileId:'15/'+address.x+'/'+address.y,osmSource:structuredClone(original),previewTile:{scheme:'xyz',z:15,x:address.x,y:address.y,extent:16384},previewTenants:binary?structuredClone(result.tenants):null};
+  return {publicationSha:stream.snapshot.publicationSha,editingPublicationSha:editingSnapshot.publicationSha,tileId:'15/'+address.x+'/'+address.y,osmSource:structuredClone(original),previewTile:{scheme:'xyz',z:15,x:address.x,y:address.y,extent:16384},previewTenants:binary?structuredClone(result.tenants):null,previewFloorTenants:binary?result.tenants.map(e=>assignedBuildingTenant(e,createMapCoordinates({scheme:'xyz',z:15,x:address.x,y:address.y,extent:16384}).xy,result.tenantMetadata?.[e.type+'/'+e.id])):null};
  }
  // Synchronous read for editor consumers, only after explicit verified hydration.
  function currentEditingSelection(){
