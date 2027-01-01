@@ -1,4 +1,4 @@
-name: Generate XYZ Z15 MVT from saved Geofabrik PBF
+name: Generate display tiles (MVT)
 on:
   workflow_dispatch:
     inputs:
@@ -7,10 +7,6 @@ on:
         type: choice
         options: [partial, all]
         default: partial
-      binary_editing:
-        description: 'Generate experimental indexed editing originals (unpublished)'
-        type: boolean
-        default: false
       pbf_file:
         description: 'PBF filename inside the saved artifact'
         type: string
@@ -83,19 +79,16 @@ jobs:
           test -s "$PBF_FILE"
           awk -v f="$PBF_FILE" '$2==f {found=1} END {exit !found}' SHA256SUMS
           echo "PBF_RUN_ID=$selected" >> "$GITHUB_ENV"
-      - name: Generate experimental MVT tiles
+      - name: Generate display MVT tiles
         env:
           MODE: ${{ inputs.mode }}
           PBF_FILE: ${{ inputs.pbf_file }}
           LAT: ${{ inputs.latitude }}
           LON: ${{ inputs.longitude }}
           GRID: ${{ inputs.grid_size }}
-          BINARY_EDITING: ${{ inputs.binary_editing }}
         run: |
           set -euo pipefail
-          extra=()
-          if [ "$BINARY_EDITING" = true ]; then extra+=(--binary-editing); fi
-          /usr/bin/time -v python komorebi3d/maps/export-geofabrik-mvt.py --pbf "$RUNNER_TEMP/geofabrik/$PBF_FILE" --output-dir "$RUNNER_TEMP/mvt" --mode "$MODE" --latitude "$LAT" --longitude "$LON" --grid-size "$GRID" "${extra[@]}"
+          /usr/bin/time -v python komorebi3d/maps/export-geofabrik-mvt.py --pbf "$RUNNER_TEMP/geofabrik/$PBF_FILE" --output-dir "$RUNNER_TEMP/mvt" --mode "$MODE" --latitude "$LAT" --longitude "$LON" --grid-size "$GRID" --display-only
           jq --arg run "$PBF_RUN_ID" '. + {pbf_run_id:$run}' "$RUNNER_TEMP/mvt/manifest.json" > "$RUNNER_TEMP/manifest.json"
           mv "$RUNNER_TEMP/manifest.json" "$RUNNER_TEMP/mvt/manifest.json"
           cp "$RUNNER_TEMP/geofabrik/SOURCE.txt" "$RUNNER_TEMP/mvt/SOURCE.txt"
