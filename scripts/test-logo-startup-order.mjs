@@ -174,7 +174,7 @@ assert.equal(elementState(false,sampleMap,true,()=>null)('way',1).ready,false);a
  const independent=make(separate,false,()=>{throw Error('Unexpected legacy fetch');},async()=>{
   lookups++;
   return {...stream.snapshot,publicationSha:'c'.repeat(40)};
- });
+ },(element,project,metadata)=>({key:element.type+'/'+element.id,metadata}),()=>({xy:()=>[0,0]}));
  await assert.rejects(independent('way',123,{editingTile:{...editingTile,publicationSha:'b'.repeat(40)}}),/stale/);
  assert.equal(lookups,0);
  const independentResult=await independent('way',123,{editingTile});
