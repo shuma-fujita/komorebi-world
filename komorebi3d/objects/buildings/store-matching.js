@@ -64,8 +64,11 @@ function footprintContext(elements,project,halfSize){
   points.pop();if(points.length<3)continue;
   let twice=0;for(let i=0,j=points.length-1;i<points.length;j=i++)twice+=points[j][0]*points[i][1]-points[i][0]*points[j][1];
   const area=Math.abs(twice)/2;if(area<3||area>35000)continue;
-  const xs=points.map(p=>p[0]),zs=points.map(p=>p[1]);
-  const minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs);
+  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+  for(const [x,z] of points){
+   minX=Math.min(minX,x);maxX=Math.max(maxX,x);
+   minZ=Math.min(minZ,z);maxZ=Math.max(maxZ,z);
+  }
   if(minX>halfSize||maxX< -halfSize||minZ>halfSize||maxZ< -halfSize)continue;
   const building={id:element.id,points,area,minX,maxX,minZ,maxZ,order:buildings.length};
   buildings.push(building);
@@ -80,7 +83,8 @@ function footprintContext(elements,project,halfSize){
     if(list)list.push(building);else cells.set(key,[building]);
    }
  }
- const buildingById=new Map(buildings.map(b=>[b.id,b])),owners=new WeakMap();
+ const buildingById=new Map(),owners=new WeakMap();
+ for(const b of buildings)buildingById.set(b.id,b);
  function locate(element){
   if(owners.has(element))return owners.get(element);
   const result=locateUncached(element);owners.set(element,result);return result;
