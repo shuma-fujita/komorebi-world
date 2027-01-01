@@ -306,6 +306,7 @@ def decode_tile_editing_bundle(payload, x, y, digest, key):
 def shared_editing_groups(pbf, db, *, include_metadata=False, prune=True):
     """Use the existing World directory matcher, with exact PBF coordinates."""
     import subprocess
+    import pickle
     # Retain competing owners by exact projected bounding-box overlap,
     # not by a fixed geographic halo around the requested tiles.
     extent = db.execute("SELECT MIN(x),MIN(y),MAX(x),MAX(y) FROM features").fetchone()
@@ -339,7 +340,7 @@ def shared_editing_groups(pbf, db, *, include_metadata=False, prune=True):
         return {}
     # Stage candidates on disk, then send only relevant roots, facilities and
     # competing footprints to the shared matcher in original PBF order.
-    db.execute('CREATE TEMP TABLE ownership_candidates (id INTEGER PRIMARY KEY, root INTEGER, building INTEGER, facility INTEGER, element TEXT, positions TEXT)')
+    db.execute('CREATE TEMP TABLE ownership_candidates (id INTEGER PRIMARY KEY, root INTEGER, building INTEGER, facility INTEGER, payload BLOB)')
     db.execute('CREATE VIRTUAL TABLE temp.ownership_bounds USING rtree(id,minx,maxx,minz,maxz)')
     roots=set(rendered_keys)
     scanned=0
@@ -372,8 +373,8 @@ def shared_editing_groups(pbf, db, *, include_metadata=False, prune=True):
             building=e["type"]=="way" and bool(tags.get("building")) and tags["building"]!="no"
             root=f'{e["type"]}/{e["id"]}' in roots
             scanned+=1
-            db.execute("INSERT INTO ownership_candidates VALUES (?,?,?,?,?,?)",
-                (scanned,root,building,facility(tags),json.dumps(e,separators=(",",":")),json.dumps(p,separators=(",",":"))))
+            db.execute("INSERT INTO ownership_candidates VALUES (?,?,?,?,?)",
+                (scanned,root,building,facility(tags),pickle.dumps((e,p),protocol=pickle.HIGHEST_PROTOCOL)))
             db.execute("INSERT INTO ownership_bounds VALUES (?,?,?,?,?)",(scanned,minx,maxx,minz,maxz))
         class Reader(osmium.SimpleHandler):
             def node(self,n):
@@ -408,13 +409,16 @@ def shared_editing_groups(pbf, db, *, include_metadata=False, prune=True):
             CROSS JOIN ownership_bounds b ON b.minx<=f.maxx+1.000001 AND b.maxx>=f.minx-1.000001
                 AND b.minz<=f.maxz+1.000001 AND b.maxz>=f.minz-1.000001
             CROSS JOIN ownership_candidates c ON c.id=b.id WHERE c.building=1""")
-        query = ("SELECT c.element,c.positions FROM ownership_selected s JOIN ownership_candidates c ON c.id=s.id ORDER BY c.id" if prune else "SELECT element,positions FROM ownership_candidates ORDER BY id")
-        for element,projected in db.execute(query):
+        query = ("SELECT c.payload FROM ownership_selected s JOIN ownership_candidates c ON c.id=s.id ORDER BY c.id" if prune else "SELECT payload FROM ownership_candidates ORDER BY id")
+        # Only selected records need JSON. Pickle is private scratch data
+        # created by this process, never read from an external artifact.
+        for (payload,) in db.execute(query):
+            element,projected=pickle.loads(payload)
             if count:
                 ownership_input.write(",")
                 positions.write(",")
-            ownership_input.write(element)
-            positions.write(projected)
+            json.dump(element,ownership_input,separators=(",",":"))
+            json.dump(projected,positions,separators=(",",":"))
             count+=1
         print(f"Ownership candidates selected: {count:,} / {scanned:,}",flush=True)
         for table in ("ownership_facilities","ownership_selected","ownership_bounds","ownership_candidates"):
