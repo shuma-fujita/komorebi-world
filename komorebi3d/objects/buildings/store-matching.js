@@ -166,7 +166,7 @@ export function assignedBuildingTenant(element,project,{sameBuilding=false,outsi
   tags:{...element.tags},sameBuilding,version:element.version??null,outsideFootprint:Boolean(outsideFootprint),point,polygon};
 }
 
-export function collectBuildingTenants(elements,project,halfSize){
+export function collectBuildingTenants(elements,project,halfSize,{rootKeys}={}){
  const {locate}=footprintContext(elements,project,halfSize);
  const result=new Map(),seen=new Set();
  for(const element of elements){
@@ -176,6 +176,7 @@ export function collectBuildingTenants(elements,project,halfSize){
   const owner=locate(element);
   if(!owner)continue;
   seen.add(key);
+  if(rootKeys&&!rootKeys.has('way/'+owner.id))continue;
   if(!result.has(owner.id))result.set(owner.id,[]);
   result.get(owner.id).push(assignedBuildingTenant(element,project,owner));
  }
@@ -217,7 +218,7 @@ export function buildingTenantDirectory(elements,project,halfSize,buildingId){
 // geometric ownership algorithm. The caller supplies the normal map chart.
 export function buildingEditingOwnership(elements,project,halfSize,{includeMetadata=false,rootKeys}={}){
  const registered=elements.filter(e=>!e.komorebiDraft||isRegisteredFacility(e));
- const tenants=collectBuildingTenants(registered,project,halfSize);
+ const tenants=collectBuildingTenants(registered,project,halfSize,{rootKeys});
  const result=new Map();
  for(const e of registered){
   if(e.type!=='way'||!e.tags?.building||e.tags.building==='no')continue;
