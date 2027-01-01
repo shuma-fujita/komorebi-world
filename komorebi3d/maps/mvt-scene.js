@@ -87,7 +87,14 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
   const steps=buildSteps(input.map,{halfSize:input.halfSize,priorityX,priorityZ,timeBatched:true,splitPreparation:true,cooperativePriority:true,externalPriority:external,streamingResidency:radiusM!==null});
   return {tile,transform,steps,halfSize:input.halfSize,renderInput:input.map,source:trace?input.map.elements:null,event:null,done:false,forget:new Set(),batchGroup:null,batches:[],geometry:[],faces:[],features:[],logoCandidates:[],count:0,buildingKeys:[],ownedIds:ownedBuildingIds(tile,owners),priorityX,priorityZ,processed:0,total:input.map.elements.length};
  }
- function convertFeature(j,f){return {...f,points:f.points.map(([x,z])=>{const p=j.transform.point([x,0,z]);return [p[0],p[2]]})}}
+ function convertFeature(j,f){
+  // Picking consumes scene-chart footprints. Never retain the tile-local pose or
+  // bounds after moving those footprints into the fixed scene chart.
+  const points=f.points.map(([x,z])=>{const p=j.transform.point([x,0,z]);return [p[0],p[2]];});
+  const xs=points.map(p=>p[0]),zs=points.map(p=>p[1]);
+  const {pose:tilePose,bounds:tileBounds,...rest}=f;
+  return {...rest,points,bounds:[Math.min(...xs),Math.max(...xs),Math.min(...zs),Math.max(...zs)]};
+ }
  function advance(j,control){
   const started=diagnostics?performance.now():0,previous=j.event?.type;
   const r=j.steps.next(control);

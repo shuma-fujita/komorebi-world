@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const source=readFileSync('komorebi3d/maps/mvt-scene.js','utf8');
+const start=source.indexOf('function convertFeature(j,f){');
+const end=source.indexOf('\n function advance(j,control)',start);
+assert(start>=0&&end>start);
+const convert=new Function('return ('+source.slice(start,end).replace(/^function convertFeature/,'function')+')')();
+const f={type:'building',osmType:'way',osmId:'123',points:[[0,0],[10,0],[10,10],[0,10]],bounds:[0,10,0,10],pose:{x:1,y:0,z:2},height:12};
+const transform={point:([x,y,z])=>[x+100,y,z+200]};
+const result=convert({transform},f);
+assert.deepEqual(result.points,[[100,200],[110,200],[110,210],[100,210]]);
+assert.deepEqual(result.bounds,[100,110,200,210]);
+assert(!('pose' in result));
+assert.equal(result.osmId,'123');
+assert.deepEqual(f.bounds,[0,10,0,10]);
+console.log('MVT scene picking coordinate contract PASS');
