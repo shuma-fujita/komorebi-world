@@ -345,14 +345,23 @@ def shared_editing_groups(pbf, db, *, include_metadata=False, prune=True):
         ownership_input.write('{"elements":[')
         def save(e):
             nonlocal scanned,half_size
-            p=xy(e) if e["type"]=="node" else [xy(v) for v in e["geometry"]]
-            for point in ([p] if e["type"]=="node" else p):
-                half_size=max(half_size,*(abs(v) for v in point))
+            if e["type"]=="node":
+                p=xy(e)
+            else:
+                # Transform all vertices in one native PROJ call rather than
+                # crossing the Python/native boundary for each vertex.
+                geometry=e["geometry"]
+                if not geometry:
+                    return
+                xs,ys,zs=ecef([v["lon"] for v in geometry],[v["lat"] for v in geometry],[0.0]*len(geometry))
+                p=[[sum(v*a for v,a in zip(delta,axis)) for axis in (east,south)]
+                   for delta in ((x-origin[0],y-origin[1],z-origin[2]) for x,y,z in zip(xs,ys,zs))]
             points=[p] if e["type"]=="node" else p
             if not points:
                 return
             minx,maxx=min(v[0] for v in points),max(v[0] for v in points)
             minz,maxz=min(v[1] for v in points),max(v[1] for v in points)
+            half_size=max(half_size,abs(minx),abs(maxx),abs(minz),abs(maxz))
             tags=e["tags"]
             building=e["type"]=="way" and bool(tags.get("building")) and tags["building"]!="no"
             root=f'{e["type"]}/{e["id"]}' in roots
