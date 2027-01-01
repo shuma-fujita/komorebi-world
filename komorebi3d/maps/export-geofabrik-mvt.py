@@ -323,7 +323,9 @@ def shared_editing_groups(pbf, db, *, include_metadata=False):
                 return
             elements.append(dict(type="way",id=w.id,version=w.version,tags=tags,
                 geometry=[dict(lat=n.location.lat,lon=n.location.lon) for n in w.nodes]))
+    print("Collecting ownership candidates from PBF",flush=True)
     Reader().apply_file(str(pbf),locations=True)
+    print(f"Ownership candidates collected: {len(elements):,}",flush=True)
     # Use the center of the exported extent, independent of insertion order.
     lon,lat = Transformer.from_crs(3857,4326,always_xy=True).transform(
         (left+right)/2,(bottom+top)/2)
@@ -337,6 +339,7 @@ def shared_editing_groups(pbf, db, *, include_metadata=False):
     def xy(p):
         delta = [v-o for v,o in zip(ecef(p["lon"],p["lat"],0),origin)]
         return [sum(v*a for v,a in zip(delta,axis)) for axis in (east,south)]
+    print("Projecting ownership candidates",flush=True)
     positions = [xy(e) if e["type"]=="node" else [xy(p) for p in e["geometry"]]
                  for e in elements]
     # Reduce over coordinates without allocating another region-wide list.
@@ -345,14 +348,17 @@ def shared_editing_groups(pbf, db, *, include_metadata=False):
     # Stream JSON to a temporary file rather than retaining a full serialized
     # string and a second encoded copy while the Node matcher runs.
     with tempfile.TemporaryFile(mode="w+",encoding="utf-8") as ownership_input:
+        print("Writing ownership matcher input",flush=True)
         json.dump(dict(elements=elements,positions=positions,halfSize=half_size,
                        includeMetadata=include_metadata),ownership_input,separators=(",",":"))
         ownership_input.seek(0)
         del elements, positions
+        print("Running shared World ownership matcher",flush=True)
         result = subprocess.run(["node","--experimental-default-type=module",
             str(Path(__file__).with_name("building-editing-ownership.mjs"))],
             stdin=ownership_input,text=True,capture_output=True,check=True)
     groups = json.loads(result.stdout)
+    print(f"Ownership matcher completed: {len(groups):,} groups",flush=True)
     # The shared directory currently assigns tenants only to building ways.
     # Every rendered building identity still needs its exact original,
     # including relations and building parts with no directory entry.
