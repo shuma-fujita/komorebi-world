@@ -15,7 +15,7 @@ import {createWorldEnvironment} from './world-environment.js';
 import {matsudoCameraNear,MATSUDO_FAR_M} from './maps/matsudo-camera-depth.js';
 import {createForestScene} from './forest-scene.js';
 import {createMapGeometrySession,reusableBuilding,publishSharedBatch,shareLiveBuilding} from './maps/map-geometry-session.js';
-import {openMvtSnapshot} from './maps/mvt-loader.js';
+import {openMvtSnapshot,openLatestEditingSnapshot} from './maps/mvt-loader.js';
 import {createMvtCoverage,createLegacyCoverage} from './maps/map-coverage.js';
 import {createMvtTileSession} from './maps/mvt-tile-session.js';
 import {createMvtScene} from './maps/mvt-scene.js';
@@ -102,12 +102,16 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
   const stream=mvt;
   const locator=stream?.scene?.getEditingLocator(type,id);
   if(!locator)throw Error('Selected MVT building has no verified editing locator');
-  const binary=stream.snapshot.manifest.editing_binary_template!==undefined;
+  const independent=stream.snapshot.manifest.editing_template===undefined&&stream.snapshot.manifest.editing_binary_template===undefined;
+  const binary=independent||stream.snapshot.manifest.editing_binary_template!==undefined;
   if(binary&&(!editingTile||editingTile.publicationSha!==stream.snapshot.publicationSha))
    throw Error('Selected building tap tile unavailable or stale');
   const address=binary?editingTile:locator;
+  const editingSnapshot=independent?await openLatestEditingSnapshot({signal}):stream.snapshot;
+  signal?.throwIfAborted();
+  if(disposed||mvt!==stream)throw Error('MVT snapshot changed during editing publication lookup');
   const result=binary
-   ?await stream.snapshot.loadEditingBuilding(address.x,address.y,{key:type+'/'+id,version:locator.version,signal})
+   ?await editingSnapshot.loadEditingBuilding(address.x,address.y,{key:type+'/'+id,version:locator.version,signal})
    :await loadEditingTile(locator.x,locator.y,{signal});
   signal?.throwIfAborted();
   if(disposed||mvt!==stream)throw Error('MVT snapshot changed during editing source load');
@@ -116,8 +120,8 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
    throw Error('Selected MVT building changed during editing source load');
   const original=result.elements?.find(e=>e.type===type&&String(e.id)===String(id));
   if(!original||original.version!==locator.version)throw Error('OSM editing identity or version mismatch');
-  stream.editingSelection={locator,tenantKeys:binary?result.tenants.map(e=>e.type+'/'+e.id):null,tenantMetadata:binary?structuredClone(result.tenantMetadata??{}):null,originals:new Map(result.elements.map(element=>[element.type+'/'+element.id,structuredClone(element)]))};
-  return {publicationSha:stream.snapshot.publicationSha,tileId:'15/'+address.x+'/'+address.y,osmSource:structuredClone(original)};
+  stream.editingSelection={locator,editingPublicationSha:editingSnapshot.publicationSha,tenantKeys:binary?result.tenants.map(e=>e.type+'/'+e.id):null,tenantMetadata:binary?structuredClone(result.tenantMetadata??{}):null,originals:new Map(result.elements.map(element=>[element.type+'/'+element.id,structuredClone(element)]))};
+  return {publicationSha:stream.snapshot.publicationSha,editingPublicationSha:editingSnapshot.publicationSha,tileId:'15/'+address.x+'/'+address.y,osmSource:structuredClone(original)};
  }
  // Synchronous read for editor consumers, only after explicit verified hydration.
  function currentEditingSelection(){

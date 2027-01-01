@@ -148,7 +148,7 @@ assert.equal(elementState(false,sampleMap,true,()=>null)('way',1).ready,false);a
 {
  const start=view.indexOf(' async function loadBuildingEditingSource(');
  const end=view.indexOf(' // Synchronous read for editor consumers',start);
- const make=new Function('mvt','disposed','loadEditingTile',view.slice(start,end)+'\nreturn loadBuildingEditingSource;');
+ const make=new Function('mvt','disposed','loadEditingTile','openLatestEditingSnapshot',view.slice(start,end)+'\nreturn loadBuildingEditingSource;');
  const locator={type:'way',id:123,x:29118,y:12891,version:7};
  const building={type:'way',id:123,version:7,tags:{building:'yes'}};
  const tenant={type:'node',id:99,version:2,tags:{shop:'yes'}};
@@ -169,5 +169,22 @@ assert.equal(elementState(false,sampleMap,true,()=>null)('way',1).ready,false);a
  assert.notEqual(stream.editingSelection.originals.get('node/99'),tenant);
  assert.deepEqual(stream.editingSelection.tenantKeys,['node/99']);
  assert.deepEqual(stream.editingSelection.tenantMetadata,{'node/99':{outsideFootprint:true}});
+ const separate={scene:stream.scene,snapshot:{publicationSha:stream.snapshot.publicationSha,manifest:{}}};
+ let lookups=0;
+ const independent=make(separate,false,()=>{throw Error('Unexpected legacy fetch');},async()=>{
+  lookups++;
+  return {...stream.snapshot,publicationSha:'c'.repeat(40)};
+ });
+ await assert.rejects(independent('way',123,{editingTile:{...editingTile,publicationSha:'b'.repeat(40)}}),/stale/);
+ assert.equal(lookups,0);
+ const independentResult=await independent('way',123,{editingTile});
+ assert.equal(lookups,1);
+ assert.equal(independentResult.editingPublicationSha,'c'.repeat(40));
+ assert.equal(independentResult.publicationSha,'a'.repeat(40));
+ assert.equal(separate.editingSelection.editingPublicationSha,'c'.repeat(40));
+ const failed=make(separate,false,()=>{throw Error('Unexpected legacy fetch');},async()=>{throw Error('Editing unavailable');});
+ const before=separate.editingSelection;
+ await assert.rejects(failed('way',123,{editingTile}),/Editing unavailable/);
+ assert.equal(separate.editingSelection,before);
  console.log('Explicit tap tile hydration and tenant originals PASS');
 }
