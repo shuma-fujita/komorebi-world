@@ -306,7 +306,6 @@ def decode_tile_editing_bundle(payload, x, y, digest, key):
 def shared_editing_groups(pbf, db, *, include_metadata=False, prune=True):
     """Use the existing World directory matcher, with exact PBF coordinates."""
     import subprocess
-    import pickle
     # Retain competing owners by exact projected bounding-box overlap,
     # not by a fixed geographic halo around the requested tiles.
     extent = db.execute("SELECT MIN(x),MIN(y),MAX(x),MAX(y) FROM features").fetchone()
@@ -340,7 +339,7 @@ def shared_editing_groups(pbf, db, *, include_metadata=False, prune=True):
         return {}
     # Stage candidates on disk, then send only relevant roots, facilities and
     # competing footprints to the shared matcher in original PBF order.
-    db.execute('CREATE TEMP TABLE ownership_candidates (id INTEGER PRIMARY KEY, root INTEGER, building INTEGER, facility INTEGER, payload BLOB)')
+    db.execute('CREATE TEMP TABLE ownership_candidates (id INTEGER PRIMARY KEY, root INTEGER, building INTEGER, facility INTEGER)')
     db.execute('CREATE VIRTUAL TABLE temp.ownership_bounds USING rtree(id,minx,maxx,minz,maxz)')
     roots=set(rendered_keys)
     scanned=0
@@ -350,8 +349,7 @@ def shared_editing_groups(pbf, db, *, include_metadata=False, prune=True):
     with tempfile.TemporaryFile(mode="w+",encoding="utf-8") as ownership_input, tempfile.TemporaryFile(mode="w+",encoding="utf-8") as positions:
         count,half_size=0,1
         ownership_input.write('{"elements":[')
-        def save(e):
-            nonlocal scanned,half_size
+        def project(e):
             if e["type"]=="node":
                 p=xy(e)
             else:
@@ -363,6 +361,24 @@ def shared_editing_groups(pbf, db, *, include_metadata=False, prune=True):
                 xs,ys,zs=ecef([v["lon"] for v in geometry],[v["lat"] for v in geometry],[0.0]*len(geometry))
                 p=[[sum(v*a for v,a in zip(delta,axis)) for axis in (east,south)]
                    for delta in ((x-origin[0],y-origin[1],z-origin[2]) for x,y,z in zip(xs,ys,zs))]
+            return p
+        def save(e):
+            nonlocal scanned,half_size,count,replay
+            if not (e["type"]=="node" or e["geometry"]):
+                return
+            if replay:
+                scanned+=1
+                if selected is not None and scanned not in selected:
+                    return
+                p=project(e)
+                if count:
+                    ownership_input.write(",")
+                    positions.write(",")
+                json.dump(e,ownership_input,separators=(",",":"))
+                json.dump(p,positions,separators=(",",":"))
+                count+=1
+                return
+            p=project(e)
             points=[p] if e["type"]=="node" else p
             if not points:
                 return
@@ -373,8 +389,8 @@ def shared_editing_groups(pbf, db, *, include_metadata=False, prune=True):
             building=e["type"]=="way" and bool(tags.get("building")) and tags["building"]!="no"
             root=f'{e["type"]}/{e["id"]}' in roots
             scanned+=1
-            db.execute("INSERT INTO ownership_candidates VALUES (?,?,?,?,?)",
-                (scanned,root,building,facility(tags),pickle.dumps((e,p),protocol=pickle.HIGHEST_PROTOCOL)))
+            db.execute("INSERT INTO ownership_candidates VALUES (?,?,?,?)",
+                (scanned,root,building,facility(tags)))
             db.execute("INSERT INTO ownership_bounds VALUES (?,?,?,?,?)",(scanned,minx,maxx,minz,maxz))
         class Reader(osmium.SimpleHandler):
             def node(self,n):
@@ -388,6 +404,8 @@ def shared_editing_groups(pbf, db, *, include_metadata=False, prune=True):
                     return
                 save(dict(type="way",id=w.id,version=w.version,tags=tags,
                     geometry=[dict(lat=n.location.lat,lon=n.location.lon) for n in w.nodes]))
+        replay=False
+        selected=None
         print("Collecting ownership candidates from PBF",flush=True)
         Reader().apply_file(str(pbf),locations=True)
         print(f"Ownership candidates indexed: {scanned:,}",flush=True)
@@ -409,18 +427,18 @@ def shared_editing_groups(pbf, db, *, include_metadata=False, prune=True):
             CROSS JOIN ownership_bounds b ON b.minx<=f.maxx+1.000001 AND b.maxx>=f.minx-1.000001
                 AND b.minz<=f.maxz+1.000001 AND b.maxz>=f.minz-1.000001
             CROSS JOIN ownership_candidates c ON c.id=b.id WHERE c.building=1""")
-        query = ("SELECT c.payload FROM ownership_selected s JOIN ownership_candidates c ON c.id=s.id ORDER BY c.id" if prune else "SELECT payload FROM ownership_candidates ORDER BY id")
-        # Only selected records need JSON. Pickle is private scratch data
-        # created by this process, never read from an external artifact.
-        for (payload,) in db.execute(query):
-            element,projected=pickle.loads(payload)
-            if count:
-                ownership_input.write(",")
-                positions.write(",")
-            json.dump(element,ownership_input,separators=(",",":"))
-            json.dump(projected,positions,separators=(",",":"))
-            count+=1
-        print(f"Ownership candidates selected: {count:,} / {scanned:,}",flush=True)
+        total=scanned
+        selected={row[0] for row in db.execute("SELECT id FROM ownership_selected")} if prune else None
+        print(f"Ownership candidates selected: {len(selected) if prune else total:,} / {total:,}",flush=True)
+        # Replay the same local PBF in source order. Only selected candidates
+        # are projected again and serialized; no regional geometry payload
+        # needs to be stored on disk.
+        replay=True
+        scanned=0
+        print("Reading selected ownership candidates from local PBF",flush=True)
+        Reader().apply_file(str(pbf),locations=True)
+        if scanned!=total or count!=(len(selected) if prune else total):
+            raise ValueError("Ownership candidate replay mismatch")
         for table in ("ownership_facilities","ownership_selected","ownership_bounds","ownership_candidates"):
             db.execute("DROP TABLE "+table)
         ownership_input.write('],"positions":[')
