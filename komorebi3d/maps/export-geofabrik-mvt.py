@@ -340,19 +340,25 @@ def shared_editing_groups(pbf, db, *, include_metadata=False):
         delta = [v-o for v,o in zip(ecef(p["lon"],p["lat"],0),origin)]
         return [sum(v*a for v,a in zip(delta,axis)) for axis in (east,south)]
     print("Projecting ownership candidates",flush=True)
-    positions = [xy(e) if e["type"]=="node" else [xy(p) for p in e["geometry"]]
-                 for e in elements]
-    # Reduce over coordinates without allocating another region-wide list.
-    half_size = max(1, max((abs(v) for e,p in zip(elements,positions)
-        for point in ([p] if e["type"]=="node" else p) for v in point), default=0))+1
-    # Stream JSON to a temporary file rather than retaining a full serialized
-    # string and a second encoded copy while the Node matcher runs.
+    # Serialize projected positions one candidate at a time. Keep the exact
+    # same chart and candidate order without a second region-wide Python list.
     with tempfile.TemporaryFile(mode="w+",encoding="utf-8") as ownership_input:
         print("Writing ownership matcher input",flush=True)
-        json.dump(dict(elements=elements,positions=positions,halfSize=half_size,
-                       includeMetadata=include_metadata),ownership_input,separators=(",",":"))
+        ownership_input.write('{"elements":')
+        json.dump(elements,ownership_input,separators=(",",":"))
+        ownership_input.write(',"positions":[')
+        half_size = 1
+        for i,e in enumerate(elements):
+            p = xy(e) if e["type"]=="node" else [xy(v) for v in e["geometry"]]
+            for point in ([p] if e["type"]=="node" else p):
+                half_size = max(half_size,*(abs(v) for v in point))
+            if i:
+                ownership_input.write(",")
+            json.dump(p,ownership_input,separators=(",",":"))
+        ownership_input.write('],"halfSize":'+json.dumps(half_size+1)
+                              +',"includeMetadata":'+json.dumps(include_metadata)+'}')
         ownership_input.seek(0)
-        del elements, positions
+        del elements
         print("Running shared World ownership matcher",flush=True)
         result = subprocess.run(["node","--experimental-default-type=module",
             str(Path(__file__).with_name("building-editing-ownership.mjs"))],
