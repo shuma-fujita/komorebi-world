@@ -148,7 +148,7 @@ assert.equal(elementState(false,sampleMap,true,()=>null)('way',1).ready,false);a
 {
  const start=view.indexOf(' async function loadBuildingEditingSource(');
  const end=view.indexOf(' // Synchronous read for editor consumers',start);
- const make=new Function('mvt','disposed','loadEditingTile','openLatestEditingSnapshot',view.slice(start,end)+'\nreturn loadBuildingEditingSource;');
+ const make=new Function('mvt','disposed','loadEditingTile','openLatestEditingSnapshot','assignedBuildingTenant','createMapCoordinates',view.slice(start,end)+'\nreturn loadBuildingEditingSource;');
  const locator={type:'way',id:123,x:29118,y:12891,version:7};
  const building={type:'way',id:123,version:7,tags:{building:'yes'}};
  const tenant={type:'node',id:99,version:2,tags:{shop:'yes'}};
@@ -157,7 +157,7 @@ assert.equal(elementState(false,sampleMap,true,()=>null)('way',1).ready,false);a
   publicationSha:'a'.repeat(40),manifest:{editing_binary_template:'editing-binary/15/{x}/{y}.bin'},
   async loadEditingBuilding(x,y,options){requests.push({x,y,key:options.key,version:options.version});return {elements:[building,tenant],tenants:[tenant],tenantMetadata:{'node/99':{outsideFootprint:true}}};}
  }};
- const load=make(stream,false,()=>{throw Error('Unexpected legacy fetch');});
+ const load=make(stream,false,()=>{throw Error('Unexpected legacy fetch');},null,(element,project,metadata)=>({key:element.type+'/'+element.id,metadata}),()=>({xy:()=>[0,0]}));
  const editingTile={x:29119,y:12891,publicationSha:stream.snapshot.publicationSha};
  assert.equal(requests.length,0);
  await assert.rejects(load('way',123,{editingTile:{...editingTile,publicationSha:'b'.repeat(40)}}),/stale/);
