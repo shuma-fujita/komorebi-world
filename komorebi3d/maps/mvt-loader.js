@@ -63,6 +63,39 @@ export function decodeMvt(bytes,decoder,entry){
  require(count===entry.features,'MVT feature count mismatch');
  return {x:entry.x,y:entry.y,z:ZOOM,extent:EXTENT,layers,featureCount:count};
 }
+export function validateEditingManifest(m){
+ require(m?.publication_schema===1&&m.format==='KED1'&&m.zoom===ZOOM&&m.extent===EXTENT&&m.scheme==='xyz','Invalid editing manifest format');
+ require(m.editing_binary_format==='KED1'&&m.editing_binary_template==='editing-binary/15/{x}/{y}.bin'&&m.editing_template===undefined,'Invalid editing template');
+ require(Array.isArray(m.tiles)&&m.tiles.every(t=>t.editing_binary&&t.bytes===undefined&&t.editing===undefined),'Invalid independent editing inventory');
+ // Reuse the shared XYZ, provenance and binary inventory validation.
+ return validateManifest({...m,format:'MVT 2.1',tiles:m.tiles.map(t=>({...t,bytes:1,features:0,sha256:t.editing_binary.sha256,brotli_bytes:1,brotli_sha256:t.editing_binary.sha256}))});
+}
+export async function openEditingSnapshot({publicationSha,fetchImpl=globalThis.fetch,signal,digestImpl=digest}={}){
+ require(typeof publicationSha==='string'&&/^[0-9a-f]{40}$/.test(publicationSha),'Explicit immutable editing publication SHA required');
+ const root=ROOT+publicationSha+'/komorebi3d/maps/data/editing-z15/';
+ const res=await fetchImpl(root+'manifest.json',{signal});
+ require(res.ok,'Editing manifest HTTP '+res.status);
+ const manifest=await res.json(),index=validateEditingManifest(manifest);
+ return Object.freeze({
+  publicationSha,manifest,
+  async loadEditingBuilding(x,y,{key,version,signal}={}){
+   const k=tileKey(x,y);
+   if(!index.has(k))return {status:'unlisted',x,y,z:ZOOM};
+   const entry=index.get(k);
+   if(entry===null)return {status:'empty',x,y,z:ZOOM};
+   require(manifest.editing_binary_template==='editing-binary/15/{x}/{y}.bin'&&entry.editing_binary,'Binary editing source unavailable '+k);
+   require(typeof key==='string'&&/^(way|relation)\/[1-9][0-9]*$/.test(key)&&Number.isSafeInteger(version)&&version>0,'Invalid editing building locator');
+   signal?.throwIfAborted();
+   const response=await fetchImpl(root+'editing-binary/'+k+'.bin',{signal});
+   require(response.ok,'Binary editing HTTP '+response.status+' '+k);
+   const bytes=new Uint8Array(await response.arrayBuffer());
+   require(bytes.byteLength===entry.editing_binary.bytes&&await digestImpl(bytes)===entry.editing_binary.sha256,'Binary editing checksum mismatch '+k);
+   signal?.throwIfAborted();
+   const {decodeEditingBuilding}=await import('./mvt-editing-binary.js');
+   return decodeEditingBuilding(bytes,{x,y,key,version,pbfSha:manifest.pbf_sha256,buildings:entry.editing_binary.buildings,signal});
+  },
+ });
+}
 export async function openMvtSnapshot({publicationSha,fetchImpl=globalThis.fetch,signal,decoder,digestImpl=digest,decompressBrotli}={}){
  require(typeof publicationSha==='string'&&/^[0-9a-f]{40}$/.test(publicationSha),'Explicit immutable publication SHA required');
  const root=ROOT+publicationSha+'/komorebi3d/maps/data/mvt-z15/';
