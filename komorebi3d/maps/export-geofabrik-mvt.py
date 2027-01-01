@@ -527,6 +527,13 @@ def export(pbf,out,region,*,binary_editing=False,display_only=False,editing_only
                 if not layers(tags,"polygon") or (a.from_way() and not polygonal(tags)):
                     return
                 try:
+                    if store.geographic_bounds is not None:
+                        # All outer rings must be outside on the same side.
+                        # Holes cannot extend the valid polygon envelope.
+                        coords=[(n.lon,n.lat) for ring in a.outer_rings() for n in ring]
+                        if store.outside_coordinates(coords):
+                            store.counts["outside_region"] += 1
+                            return
                     geom = wkb.loads(factory.create_multipolygon(a),hex=True)
                 except (RuntimeError,ValueError):
                     store.counts["area_errors"] += 1
