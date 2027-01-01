@@ -398,8 +398,8 @@ def write_editing_sources(pbf, out, db, tiles, digest):
         path.write_bytes(payload)
         tile["editing"]={"bytes":len(payload),"sha256":hashlib.sha256(payload).hexdigest(),"elements":len(records)}
 
-def export(pbf,out,region,*,binary_editing=False,display_only=False):
-    if binary_editing and display_only:
+def export(pbf,out,region,*,binary_editing=False,display_only=False,editing_only=False):
+    if sum((binary_editing,display_only,editing_only)) > 1:
         raise ValueError('Conflicting export modes')
     if out.exists():
         raise FileExistsError(out)
@@ -439,7 +439,8 @@ def export(pbf,out,region,*,binary_editing=False,display_only=False):
         db.commit()
         print('Writing display tiles',flush=True)
         out.mkdir(parents=True)
-        tiles = store.write(out)
+        tiles = ([dict(x=x,y=y) for x,y in db.execute('SELECT DISTINCT x,y FROM features ORDER BY x,y')]
+                 if editing_only else store.write(out))
         if not tiles:
             raise ValueError("No matching OSM features in requested region")
         # Partial mode explicitly accounts for empty tiles without creating fake features.
@@ -449,8 +450,10 @@ def export(pbf,out,region,*,binary_editing=False,display_only=False):
         with pbf.open("rb") as stream:
             digest = hashlib.file_digest(stream,"sha256").hexdigest()
         editing_started = time.monotonic()
-        if binary_editing:
+        if binary_editing or editing_only:
+            print('Matching editing ownership',flush=True)
             groups = shared_editing_groups(pbf,db,include_metadata=True)
+            print('Reading exact originals and writing editing tiles',flush=True)
             write_binary_editing_tiles(out,tiles,digest,
                 assemble_tile_editing_bundles(pbf,db,groups))
         elif not display_only:
@@ -461,7 +464,9 @@ def export(pbf,out,region,*,binary_editing=False,display_only=False):
                   "pbf":pbf.name,"pbf_sha256":digest,"region":region,"tiles":tiles,
                   "empty_tiles":empty,"counts":dict(store.counts),
                   "elapsed_seconds":round(time.monotonic()-started,2)}
-        if binary_editing:
+        if editing_only:
+            report["format"] = "KED1"
+        if binary_editing or editing_only:
             report["editing_binary_format"] = "KED1"
             report["editing_metrics"] = {"seconds":editing_seconds,
                 "total_bytes":sum(t["editing_binary"]["bytes"] for t in tiles),
@@ -470,7 +475,7 @@ def export(pbf,out,region,*,binary_editing=False,display_only=False):
             print("Binary editing metrics: "+json.dumps(report["editing_metrics"]),flush=True)
         (out/"manifest.json").write_text(json.dumps(report,ensure_ascii=False)+"\n")
         print(f"Generated {len(tiles)} nonempty tiles, {len(empty)} empty, "
-              f"{sum(t['bytes'] for t in tiles):,} bytes",flush=True)
+              f"{sum(t['editing_binary']['bytes'] if editing_only else t['bytes'] for t in tiles):,} bytes",flush=True)
 
 def self_test():
     from shapely.geometry import Polygon
@@ -669,6 +674,15 @@ def self_test():
         for t in manifest["tiles"]:
             payload=(out/"editing-binary"/str(Z)/str(t["x"])/f'{t["y"]}.bin').read_bytes()
             bundles.append(decode_tile_editing_bundle(payload,t["x"],t["y"],manifest["pbf_sha256"],"way/123"))
+        editing=root/"editing"
+        export(pbf,editing,(x,y,x+1,y),editing_only=True)
+        editing_manifest=json.loads((editing/"manifest.json").read_text())
+        assert editing_manifest["format"]=="KED1"
+        assert not (editing/str(Z)).exists()
+        assert {(t["x"],t["y"]) for t in editing_manifest["tiles"]}=={(x,y),(x+1,y)}
+        for t in editing_manifest["tiles"]:
+            rel=Path("editing-binary")/str(Z)/str(t["x"])/f'{t["y"]}.bin'
+            assert (editing/rel).read_bytes()==(out/rel).read_bytes()
         metrics=manifest["editing_metrics"]
         sizes=[(out/"editing-binary"/str(Z)/str(t["x"])/f'{t["y"]}.bin').stat().st_size
                for t in manifest["tiles"]]
@@ -696,6 +710,7 @@ if __name__=="__main__":
     p.add_argument("--longitude",type=float,default=139.90061)
     p.add_argument("--grid-size",type=int,default=5)
     p.add_argument("--binary-editing",action="store_true",help="Experimental unpublished editing format")
+    p.add_argument("--editing-only",action="store_true",help="Generate binary editing tiles without encoding MVT")
     p.add_argument("--display-only",action="store_true",help="Generate display MVT without editing originals")
     p.add_argument("--self-test",action="store_true")
     args=p.parse_args()
@@ -704,4 +719,4 @@ if __name__=="__main__":
     else:
         if not args.pbf or not args.pbf.is_file() or not args.output_dir:
             p.error("Existing local --pbf and --output-dir required")
-        export(args.pbf,args.output_dir,selection(args.mode,args.latitude,args.longitude,args.grid_size),binary_editing=args.binary_editing,display_only=args.display_only)
+        export(args.pbf,args.output_dir,selection(args.mode,args.latitude,args.longitude,args.grid_size),binary_editing=args.binary_editing,display_only=args.display_only,editing_only=args.editing_only)
