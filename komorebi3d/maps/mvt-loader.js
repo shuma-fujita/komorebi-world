@@ -70,6 +70,17 @@ export function validateEditingManifest(m){
  // Reuse the shared XYZ, provenance and binary inventory validation.
  return validateManifest({...m,format:'MVT 2.1',tiles:m.tiles.map(t=>({...t,bytes:1,features:0,sha256:t.editing_binary.sha256,brotli_bytes:1,brotli_sha256:t.editing_binary.sha256}))});
 }
+// Resolve only when an editor explicitly requests originals. Pin the
+// manifest and all subsequent tile reads to the same immutable commit.
+export async function openLatestEditingSnapshot({fetchImpl=globalThis.fetch,signal,digestImpl=digest}={}){
+ const url='https://api.github.com/repos/shuma-fujita/komorebi-world/commits?sha=main&path=komorebi3d%2Fmaps%2Fdata%2Fediting-z15%2Fmanifest.json&per_page=1';
+ const res=await fetchImpl(url,{signal,cache:'no-store'});
+ require(res.ok,'Editing publication lookup HTTP '+res.status);
+ const commits=await res.json();
+ require(Array.isArray(commits)&&commits.length>0,'No editing publication available');
+ signal?.throwIfAborted();
+ return openEditingSnapshot({publicationSha:commits[0].sha,fetchImpl,signal,digestImpl});
+}
 export async function openEditingSnapshot({publicationSha,fetchImpl=globalThis.fetch,signal,digestImpl=digest}={}){
  require(typeof publicationSha==='string'&&/^[0-9a-f]{40}$/.test(publicationSha),'Explicit immutable editing publication SHA required');
  const root=ROOT+publicationSha+'/komorebi3d/maps/data/editing-z15/';
