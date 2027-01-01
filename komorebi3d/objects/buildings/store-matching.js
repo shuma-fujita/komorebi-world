@@ -215,12 +215,13 @@ export function buildingTenantDirectory(elements,project,halfSize,buildingId){
 
 // Offline packaging uses the same directory membership, not a second
 // geometric ownership algorithm. The caller supplies the normal map chart.
-export function buildingEditingOwnership(elements,project,halfSize,{includeMetadata=false}={}){
+export function buildingEditingOwnership(elements,project,halfSize,{includeMetadata=false,rootKeys}={}){
  const registered=elements.filter(e=>!e.komorebiDraft||isRegisteredFacility(e));
  const tenants=collectBuildingTenants(registered,project,halfSize);
  const result=new Map();
  for(const e of registered){
   if(e.type!=='way'||!e.tags?.building||e.tags.building==='no')continue;
+  if(rootKeys&&!rootKeys.has('way/'+e.id))continue;
   const assigned=tenants.get(e.id)||[];
   const directory=directoryEntries(assigned,e.id);
   const byKey=new Map(assigned.map(t=>[t.key,t]));
