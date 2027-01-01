@@ -1,9 +1,9 @@
-name: Publish XYZ Z15 MVT snapshot
+name: Publish display tiles (MVT)
 on:
   workflow_dispatch:
     inputs:
       mvt_run_id:
-        description: 'Successful MVT generation run ID'
+        description: 'Successful display generation run ID'
         type: string
         required: true
 permissions:
@@ -42,6 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           python komorebi3d/maps/prepare-mvt-publication.py --self-test
+          jq -e '.format == "MVT 2.1" and (has("editing_binary_format") | not) and all(.tiles[]; (has("editing") or has("editing_binary")) | not)' "$RUNNER_TEMP/mvt-source/manifest.json" >/dev/null
           python komorebi3d/maps/prepare-mvt-publication.py --source "$RUNNER_TEMP/mvt-source" --output "$RUNNER_TEMP/mvt-publish" --run-id "$MVT_RUN_ID"
       - name: Commit only MVT snapshot
         id: publish
