@@ -110,3 +110,22 @@ const boundaryGroups=JSON.parse(boundaryBridge.stdout);
 assert.deepEqual(Object.fromEntries(boundaryGroups['way/1'].map(t=>[t.key,t.outsideFootprint])),{'node/301':true,'node/304':false});
 assert.deepEqual(boundaryGroups['way/8'],[]);
 console.log('Offline exterior and ambiguous tenant ownership PASS');
+
+ // Restrict output roots without removing competing footprints or changing ownership.
+const adjacentTenant={...near,id:305,...p(25,5)};
+const scopedElements=[...boundaryElements,adjacentTenant];
+const scopedPositions=scopedElements.map(e=>e.type==='node'?project(e):e.geometry.map(project));
+function scopedOwnership(rootKeys){
+ const run=spawnSync(process.execPath,['--experimental-default-type=module',
+  new URL('../komorebi3d/maps/building-editing-ownership.mjs',import.meta.url).pathname],
+  {input:JSON.stringify({elements:scopedElements,positions:scopedPositions,halfSize:100,includeMetadata:true,rootKeys}),encoding:'utf8'});
+ assert.equal(run.status,0,run.stderr);
+ return JSON.parse(run.stdout);
+}
+const fullOwnership=scopedOwnership(undefined);
+assert.deepEqual(fullOwnership['way/8'],[{key:'node/305',outsideFootprint:false}]);
+assert.deepEqual(scopedOwnership(['way/1']),{'way/1':fullOwnership['way/1']});
+assert.deepEqual(scopedOwnership(['way/8']),{'way/8':fullOwnership['way/8']});
+assert.deepEqual(scopedOwnership([]),{});
+assert.deepEqual(fullOwnership['way/1'],boundaryGroups['way/1']);
+console.log('Scoped editing ownership preserves competing footprints PASS');
