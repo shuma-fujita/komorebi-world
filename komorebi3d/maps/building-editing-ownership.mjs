@@ -2,7 +2,7 @@
 import {buildingEditingOwnership} from '../objects/buildings/store-matching.js';
 import {readFileSync} from 'node:fs';
 
-const {elements,positions,halfSize,includeMetadata=false}=JSON.parse(readFileSync(0,'utf8'));
+const {elements,positions,halfSize,includeMetadata=false,rootKeys}=JSON.parse(readFileSync(0,'utf8'));
 if(!Array.isArray(elements)||!Array.isArray(positions)||positions.length!==elements.length||
    !Number.isFinite(halfSize)||halfSize<=0)throw Error('Invalid ownership input');
 const projected=new WeakMap();
@@ -18,5 +18,6 @@ for(let i=0;i<elements.length;i++){
   e.geometry.forEach((point,j)=>register(point,p[j]));
  }
 }
-const groups=buildingEditingOwnership(elements,p=>projected.get(p),halfSize,{includeMetadata});
+if(rootKeys!==undefined&&(!Array.isArray(rootKeys)||!rootKeys.every(k=>typeof k==='string'&&/^(way|relation)\/[1-9][0-9]*$/.test(k))))throw Error('Invalid ownership roots');
+const groups=buildingEditingOwnership(elements,p=>projected.get(p),halfSize,{includeMetadata,rootKeys:rootKeys===undefined?undefined:new Set(rootKeys)});
 process.stdout.write(JSON.stringify(Object.fromEntries(groups)));

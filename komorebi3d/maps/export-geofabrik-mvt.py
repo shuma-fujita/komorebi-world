@@ -323,6 +323,14 @@ def shared_editing_groups(pbf, db, *, include_metadata=False):
     def xy(p):
         delta = [v-o for v,o in zip(ecef(p["lon"],p["lat"],0),origin)]
         return [sum(v*a for v,a in zip(delta,axis)) for axis in (east,south)]
+    rendered_keys = []
+    for kind, osm_id in db.execute(
+        "SELECT DISTINCT json_extract(props,'$.osm_type'),json_extract(props,'$.osm_id') "
+        "FROM features WHERE layer='buildings'"):
+        key = f"{kind}/{osm_id}"
+        rendered_keys.append(key)
+    if not rendered_keys:
+        return {}
     # Spool elements and projected positions separately in original PBF order.
     with tempfile.TemporaryFile(mode="w+",encoding="utf-8") as ownership_input, tempfile.TemporaryFile(mode="w+",encoding="utf-8") as positions:
         count,half_size=0,1
@@ -358,7 +366,8 @@ def shared_editing_groups(pbf, db, *, include_metadata=False):
         import shutil
         shutil.copyfileobj(positions,ownership_input,length=1024*1024)
         ownership_input.write('],"halfSize":'+json.dumps(half_size+1)
-                              +',"includeMetadata":'+json.dumps(include_metadata)+'}')
+                              +',"includeMetadata":'+json.dumps(include_metadata)
+                              +',"rootKeys":'+json.dumps(rendered_keys,separators=(",",":"))+'}')
         ownership_input.seek(0)
         print("Running shared World ownership matcher",flush=True)
         result = subprocess.run(["node","--experimental-default-type=module",
@@ -369,12 +378,7 @@ def shared_editing_groups(pbf, db, *, include_metadata=False):
     # The shared directory currently assigns tenants only to building ways.
     # Every rendered building identity still needs its exact original,
     # including relations and building parts with no directory entry.
-    rendered_keys = []
-    for kind, osm_id in db.execute(
-        "SELECT DISTINCT json_extract(props,'$.osm_type'),json_extract(props,'$.osm_id') "
-        "FROM features WHERE layer='buildings'"):
-        key = f"{kind}/{osm_id}"
-        rendered_keys.append(key)
+    for key in rendered_keys:
         groups.setdefault(key, [])
     # Retain only rendered roots after the full shared ownership decision.
     return {key: groups[key] for key in rendered_keys}
