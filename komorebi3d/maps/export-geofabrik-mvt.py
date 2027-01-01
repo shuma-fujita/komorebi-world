@@ -300,7 +300,6 @@ def decode_tile_editing_bundle(payload, x, y, digest, key):
 def shared_editing_groups(pbf, db, *, include_metadata=False):
     """Use the existing World directory matcher, with exact PBF coordinates."""
     import subprocess
-    elements = []
     # Keep complete candidates from the input PBF. A fixed geographic halo
     # cannot guarantee that competing owners of long facility ways are retained.
     extent = db.execute("SELECT MIN(x),MIN(y),MAX(x),MAX(y) FROM features").fetchone()
@@ -311,21 +310,6 @@ def shared_editing_groups(pbf, db, *, include_metadata=False):
     def facility(tags):
         return any(tags.get(k) for k in FACILITIES) or bool((tags.get('brand') or tags.get('brand:wikidata')) and (tags.get('name') or tags.get('name:ja')))
 
-    class Reader(osmium.SimpleHandler):
-        def node(self,n):
-            tags = dict(n.tags)
-            if facility(tags) and n.location.valid():
-                elements.append(dict(type="node",id=n.id,version=n.version,
-                    tags=tags,lat=n.location.lat,lon=n.location.lon))
-        def way(self,w):
-            tags = dict(w.tags)
-            if not (facility(tags) or (tags.get('building') and tags['building'] != 'no')) or not w.is_closed() or not all(n.location.valid() for n in w.nodes):
-                return
-            elements.append(dict(type="way",id=w.id,version=w.version,tags=tags,
-                geometry=[dict(lat=n.location.lat,lon=n.location.lon) for n in w.nodes]))
-    print("Collecting ownership candidates from PBF",flush=True)
-    Reader().apply_file(str(pbf),locations=True)
-    print(f"Ownership candidates collected: {len(elements):,}",flush=True)
     # Use the center of the exported extent, independent of insertion order.
     lon,lat = Transformer.from_crs(3857,4326,always_xy=True).transform(
         (left+right)/2,(bottom+top)/2)
@@ -339,26 +323,43 @@ def shared_editing_groups(pbf, db, *, include_metadata=False):
     def xy(p):
         delta = [v-o for v,o in zip(ecef(p["lon"],p["lat"],0),origin)]
         return [sum(v*a for v,a in zip(delta,axis)) for axis in (east,south)]
-    print("Projecting ownership candidates",flush=True)
-    # Serialize projected positions one candidate at a time. Keep the exact
-    # same chart and candidate order without a second region-wide Python list.
-    with tempfile.TemporaryFile(mode="w+",encoding="utf-8") as ownership_input:
-        print("Writing ownership matcher input",flush=True)
-        ownership_input.write('{"elements":')
-        json.dump(elements,ownership_input,separators=(",",":"))
-        ownership_input.write(',"positions":[')
-        half_size = 1
-        for i,e in enumerate(elements):
-            p = xy(e) if e["type"]=="node" else [xy(v) for v in e["geometry"]]
+    # Spool elements and projected positions separately in original PBF order.
+    with tempfile.TemporaryFile(mode="w+",encoding="utf-8") as ownership_input, tempfile.TemporaryFile(mode="w+",encoding="utf-8") as positions:
+        count,half_size=0,1
+        ownership_input.write('{"elements":[')
+        def save(e):
+            nonlocal count,half_size
+            p=xy(e) if e["type"]=="node" else [xy(v) for v in e["geometry"]]
             for point in ([p] if e["type"]=="node" else p):
-                half_size = max(half_size,*(abs(v) for v in point))
-            if i:
+                half_size=max(half_size,*(abs(v) for v in point))
+            if count:
                 ownership_input.write(",")
-            json.dump(p,ownership_input,separators=(",",":"))
+                positions.write(",")
+            json.dump(e,ownership_input,separators=(",",":"))
+            json.dump(p,positions,separators=(",",":"))
+            count+=1
+        class Reader(osmium.SimpleHandler):
+            def node(self,n):
+                tags = dict(n.tags)
+                if facility(tags) and n.location.valid():
+                    save(dict(type="node",id=n.id,version=n.version,
+                        tags=tags,lat=n.location.lat,lon=n.location.lon))
+            def way(self,w):
+                tags = dict(w.tags)
+                if not (facility(tags) or (tags.get('building') and tags['building'] != 'no')) or not w.is_closed() or not all(n.location.valid() for n in w.nodes):
+                    return
+                save(dict(type="way",id=w.id,version=w.version,tags=tags,
+                    geometry=[dict(lat=n.location.lat,lon=n.location.lon) for n in w.nodes]))
+        print("Collecting ownership candidates from PBF",flush=True)
+        Reader().apply_file(str(pbf),locations=True)
+        print(f"Ownership candidates collected: {count:,}",flush=True)
+        ownership_input.write('],"positions":[')
+        positions.seek(0)
+        import shutil
+        shutil.copyfileobj(positions,ownership_input,length=1024*1024)
         ownership_input.write('],"halfSize":'+json.dumps(half_size+1)
                               +',"includeMetadata":'+json.dumps(include_metadata)+'}')
         ownership_input.seek(0)
-        del elements
         print("Running shared World ownership matcher",flush=True)
         result = subprocess.run(["node","--experimental-default-type=module",
             str(Path(__file__).with_name("building-editing-ownership.mjs"))],
