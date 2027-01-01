@@ -103,6 +103,12 @@ class Store:
             self.geographic_bounds = (west-1e-8,south-1e-8,east+1e-8,north+1e-8)
         db.execute("CREATE TABLE features(x INTEGER,y INTEGER,layer TEXT,props TEXT,geom BLOB)")
         db.execute("CREATE INDEX tile_idx ON features(x,y)")
+    def outside_coordinates(self, coords):
+        if self.geographic_bounds is None or not coords:
+            return False
+        west,south,east,north=self.geographic_bounds
+        return (all(x<west for x,y in coords) or all(x>east for x,y in coords)
+                or all(y<south for x,y in coords) or all(y>north for x,y in coords))
     def add(self, geom, tags, kind, osm_type, osm_id, version):
         names = layers(tags,kind)
         if not names:
@@ -497,7 +503,11 @@ def export(pbf,out,region,*,binary_editing=False,display_only=False,editing_only
             def node(self,n):
                 tags = dict(n.tags)
                 if n.location.valid() and layers(tags,"point"):
-                    store.add(Point(n.location.lon,n.location.lat),tags,"point","node",n.id,n.version)
+                    coords=[(n.location.lon,n.location.lat)]
+                    if store.outside_coordinates(coords):
+                        store.counts["outside_region"] += 1
+                        return
+                    store.add(Point(*coords[0]),tags,"point","node",n.id,n.version)
             def way(self,w):
                 tags = dict(w.tags)
                 if not layers(tags,"line") or (w.is_closed() and polygonal(tags)):
@@ -508,6 +518,9 @@ def export(pbf,out,region,*,binary_editing=False,display_only=False,editing_only
                     store.counts["missing_way_nodes"] += 1
                     return
                 if len(coords)>=2:
+                    if store.outside_coordinates(coords):
+                        store.counts["outside_region"] += 1
+                        return
                     store.add(LineString(coords),tags,"line","way",w.id,w.version)
             def area(self,a):
                 tags = dict(a.tags)
@@ -597,6 +610,8 @@ def self_test():
                   {"building":"yes"},"polygon","way",456,1)
         store.add(Point(140.5,36.5),{"shop":"yes"},"point","node",999,1)
         assert store.counts["outside_region"]==1
+        assert store.outside_coordinates([(140.5,36.5),(140.6,36.6)])
+        assert not store.outside_coordinates([inv(right-20,mid),inv(right+20,mid)])
         assert not db.execute("SELECT 1 FROM features WHERE json_extract(props,'$.osm_id')='999'").fetchone()
         tiles=store.write(Path(tmp))
         assert len(tiles)==2
