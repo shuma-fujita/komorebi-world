@@ -297,7 +297,7 @@ def decode_tile_editing_bundle(payload, x, y, digest, key):
         raise ValueError("Editing building identity mismatch")
     return bundle
 
-def shared_editing_groups(pbf, db, *, include_metadata=False):
+def shared_editing_groups(pbf, db, *, include_metadata=False, prune=True):
     """Use the existing World directory matcher, with exact PBF coordinates."""
     import subprocess
     # Retain competing owners by exact projected bounding-box overlap,
@@ -390,7 +390,8 @@ def shared_editing_groups(pbf, db, *, include_metadata=False):
             JOIN ownership_bounds b ON b.minx<=f.maxx+1.000001 AND b.maxx>=f.minx-1.000001
                 AND b.minz<=f.maxz+1.000001 AND b.maxz>=f.minz-1.000001
             JOIN ownership_candidates c ON c.id=b.id WHERE c.building=1""")
-        for element,projected in db.execute("SELECT c.element,c.positions FROM ownership_selected s JOIN ownership_candidates c ON c.id=s.id ORDER BY c.id"):
+        query = ("SELECT c.element,c.positions FROM ownership_selected s JOIN ownership_candidates c ON c.id=s.id ORDER BY c.id" if prune else "SELECT element,positions FROM ownership_candidates ORDER BY id")
+        for element,projected in db.execute(query):
             if count:
                 ownership_input.write(",")
                 positions.write(",")
@@ -626,6 +627,7 @@ def self_test():
                       {"building":"yes"},"polygon","way",123,7)
             assert shared_editing_groups(pbf,db)=={"way/123":["node/5"]}
             assert shared_editing_groups(pbf,db,include_metadata=True)=={"way/123":[{"key":"node/5","outsideFootprint":False}]}
+            assert shared_editing_groups(pbf,db,include_metadata=True)==shared_editing_groups(pbf,db,include_metadata=True,prune=False)
             store.add(box(139.9006123,35.7844123,139.9007123,35.7845123),
                       {"building:part":"yes"},"polygon","way",124,1)
             store.add(box(139.9006123,35.7844123,139.9007123,35.7845123),
