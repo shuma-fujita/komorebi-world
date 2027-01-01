@@ -398,7 +398,9 @@ def write_editing_sources(pbf, out, db, tiles, digest):
         path.write_bytes(payload)
         tile["editing"]={"bytes":len(payload),"sha256":hashlib.sha256(payload).hexdigest(),"elements":len(records)}
 
-def export(pbf,out,region,*,binary_editing=False):
+def export(pbf,out,region,*,binary_editing=False,display_only=False):
+    if binary_editing and display_only:
+        raise ValueError('Conflicting export modes')
     if out.exists():
         raise FileExistsError(out)
     started = time.monotonic()
@@ -432,8 +434,10 @@ def export(pbf,out,region,*,binary_editing=False):
                     return
                 store.add(geom,tags,"polygon","way" if a.from_way() else "relation",
                           a.orig_id(),a.version)
+        print('Collecting display geometry from PBF',flush=True)
         Handler().apply_file(str(pbf),locations=True)
         db.commit()
+        print('Writing display tiles',flush=True)
         out.mkdir(parents=True)
         tiles = store.write(out)
         if not tiles:
@@ -449,7 +453,7 @@ def export(pbf,out,region,*,binary_editing=False):
             groups = shared_editing_groups(pbf,db,include_metadata=True)
             write_binary_editing_tiles(out,tiles,digest,
                 assemble_tile_editing_bundles(pbf,db,groups))
-        else:
+        elif not display_only:
             write_editing_sources(pbf,out,db,tiles,digest)
         editing_seconds = round(time.monotonic()-editing_started,2)
         report = {"format":"MVT 2.1","zoom":Z,"extent":EXTENT,"scheme":"xyz",
@@ -648,8 +652,17 @@ def self_test():
         writer.add_way(osmium.osm.mutable.Way(id=123,version=7,visible=True,
                        nodes=[1,2,3,4,1],tags={"building":"yes"}))
         writer.close()
+        display=root/"display"
+        export(pbf,display,(x,y,x+1,y),display_only=True)
+        display_manifest=json.loads((display/"manifest.json").read_text())
+        assert not (display/"editing").exists()
+        assert not (display/"editing-binary").exists()
+        assert all(not any(k.startswith("editing") for k in t) for t in display_manifest["tiles"])
         out=root/"export"
         export(pbf,out,(x,y,x+1,y),binary_editing=True)
+        for t in display_manifest["tiles"]:
+            rel=Path(str(Z))/str(t["x"])/f'{t["y"]}.mvt'
+            assert (display/rel).read_bytes()==(out/rel).read_bytes()
         manifest=json.loads((out/"manifest.json").read_text())
         assert {(t["x"],t["y"]) for t in manifest["tiles"]}=={(x,y),(x+1,y)}
         bundles=[]
@@ -683,6 +696,7 @@ if __name__=="__main__":
     p.add_argument("--longitude",type=float,default=139.90061)
     p.add_argument("--grid-size",type=int,default=5)
     p.add_argument("--binary-editing",action="store_true",help="Experimental unpublished editing format")
+    p.add_argument("--display-only",action="store_true",help="Generate display MVT without editing originals")
     p.add_argument("--self-test",action="store_true")
     args=p.parse_args()
     if args.self_test:
@@ -690,4 +704,4 @@ if __name__=="__main__":
     else:
         if not args.pbf or not args.pbf.is_file() or not args.output_dir:
             p.error("Existing local --pbf and --output-dir required")
-        export(args.pbf,args.output_dir,selection(args.mode,args.latitude,args.longitude,args.grid_size),binary_editing=args.binary_editing)
+        export(args.pbf,args.output_dir,selection(args.mode,args.latitude,args.longitude,args.grid_size),binary_editing=args.binary_editing,display_only=args.display_only)
