@@ -39,7 +39,7 @@ function sessionFor(environment){
 }
 const defaultYield=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
 // Play owns the canvas, camera, actor state and frame loop. World owns map and render resources.
-export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},onPhysicalDiagnostics=()=>{},makePhysicalWorker,hdrObserver=false,humanLighting=false,legacyFog=true,sunDiscRadiusDegrees,rawStarDisplay=false,yieldFrame=defaultYield,mvtDiagnostics=false,mvtRadiusM=980,appName='Play',attachEnvironment=true}={}){
+export function createWorldView({canvas,environment=createWorldEnvironment(),onStatus=()=>{},onMapLoaded=()=>{},onPhysicalDiagnostics=()=>{},makePhysicalWorker,hdrObserver=false,humanLighting=false,legacyFog=true,sunDiscRadiusDegrees,rawStarDisplay=false,yieldFrame=defaultYield,mvtDiagnostics=false,mvtRadiusM=900,appName='Play',attachEnvironment=true}={}){
  if(!attachEnvironment&&environment.physicalLighting)throw Error('Physical lighting requires environment attachment');
  if(hdrObserver&&!environment.physicalLighting)throw Error('HDR requires physical lighting');
  if(!canvas)throw new TypeError('World requires a canvas');
