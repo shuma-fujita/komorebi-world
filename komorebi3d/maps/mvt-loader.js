@@ -75,6 +75,11 @@ export function validateEditingManifest(m){
 export async function openLatestEditingSnapshot({fetchImpl=globalThis.fetch,signal,digestImpl=digest}={}){
  const url='https://api.github.com/repos/shuma-fujita/komorebi-world/commits?sha=main&path=komorebi3d%2Fmaps%2Fdata%2Fediting-z15%2Fmanifest.json&per_page=1';
  const res=await fetchImpl(url,{signal,cache:'no-store'});
+ if(res.status===403||res.status===429){
+  // GitHub's unauthenticated commits API can be rate-limited on mobile networks.
+  // Fall back to a verified immutable editing publication, never to mutable main.
+  return openEditingSnapshot({publicationSha:'35b2ad5f10973fba5eae0e9b150bfedb8412bff1',fetchImpl,signal,digestImpl});
+ }
  require(res.ok,'Editing publication lookup HTTP '+res.status);
  const commits=await res.json();
  require(Array.isArray(commits)&&commits.length>0,'No editing publication available');
