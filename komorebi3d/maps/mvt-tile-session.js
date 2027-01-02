@@ -76,6 +76,7 @@ export function createMvtTileSession({snapshot,radiusM=null,radius=1,prefetchRad
  return Object.freeze({
   updatePosition(latitude,longitude){const {x,y}=xyzAt(latitude,longitude);const n=2**ZOOM;updateTile(x,y,(longitude+180)/360*n,(1-Math.asinh(Math.tan(latitude*Math.PI/180))/Math.PI)*n/2)},
   expand(){if(closed||expanded)return;expanded=true;if(center)updateTile(center.x,center.y,focus.x,focus.y,true)},
+  setRadiusM(value){if(closed)return;if(!Number.isFinite(value)||value<=0||radiusM===null)throw new RangeError('Invalid radiusM');if(value===radiusM)return;radiusM=value;if(center)updateTile(center.x,center.y,focus.x,focus.y,true);},
   updateTile,
   getState:state,
   getDiagnostics(){return {expanded,radiusM,center,focus,inFlight:running.size,records:[...records.values()].map(r=>({key:r.key,status:r.status,visible:visible.has(r.key),features:r.tile?.featureCount,error:r.error,ageMs:r.status==='loading'?Math.round(performance.now()-r.started):undefined,timing:r.timing})),history:history.slice()};},

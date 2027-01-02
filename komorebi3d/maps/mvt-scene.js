@@ -383,6 +383,7 @@ export function createMvtScene({origin,createGeometry,releaseGeometry,onChange=(
    if(membershipChanged||ready!==complete){revision++;queueDirty=true;}
    desired=[...tiles];complete=ready;failed=false;void pump();
   },
+  setRadiusM(value){if(closed)return;if(!Number.isFinite(value)||value<=0||radiusM===null)throw new RangeError('Invalid radiusM');if(value===radiusM)return;radiusM=value;revision++;queueDirty=true;failed=false;if(refreshResidency())publish();void pump();},
   setFocus(p){focus={...p};if(radiusM!==null&&!closed&&!failed){const point=chartPoint(focus);if(!lastWake||Math.hypot(point[0]-lastWake[0],point[1]-lastWake[1])>=10){lastWake=point;queueDirty=true;void pump();}}},
   getState:state,
   getDiagnostics(){const wanted=new Set(desired.map(key));return {...metrics,batchCellM,phase,running,failed,complete,revision,desired:[...wanted],jobs:[...jobs.values()].map(j=>({key:key(j.tile),wanted:wanted.has(key(j.tile)),done:j.done,phase:j.event?.type??'none',processed:j.processed,total:j.total,meshes:radiusM===null?j.geometry.length:activeBatches(j).reduce((n,b)=>n+b.geometry.length,0),retainedBatches:j.batches.length,inactiveBatches:j.batches.filter(b=>!b.active).length})),unadmitted:desired.filter(t=>!jobs.has(key(t))).map(key),lastProgressAgoMs:performance.now()-metrics.lastProgress};},

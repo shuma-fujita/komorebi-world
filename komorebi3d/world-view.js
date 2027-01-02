@@ -52,6 +52,14 @@ export function createWorldView({canvas,environment=createWorldEnvironment(),onS
   }
   if(hdrObserver&&performance.now()-hdrReportAt>=250){hdrReportAt=performance.now();const state=renderer.getHdrObserverStatus?.();onPhysicalDiagnostics({hdrOnly:true,hdr:hdrError?{mode:'error',error:hdrError}:state?{mode:'active',...state}:{mode:'pending'}});}
  }
+ let previewRadiusM=mvtRadiusM;
+ function setMapRadius(value,{commit=true}={}){
+  if(!Number.isFinite(value)||value<10||value>1000||value%10!==0)throw new RangeError('Invalid map radius');
+  previewRadiusM=value;
+  if(!commit||value===mvtRadiusM)return;
+  mvtRadiusM=value;
+  if(mvt){mvt.tiles.setRadiusM(value);mvt.scene.setRadiusM(value);}
+ }
  function setShadowsEnabled(enabled){
   shadowsEnabled=Boolean(enabled);
   if(!renderer)return;
@@ -352,7 +360,7 @@ const logos=createMapLogoController({
   if(mvt){
    try{logos.refresh();}catch(error){console.warn('Optional MVT logo update failed',error);}
    const visible=visibleGeometry(pose,canvas.clientWidth/Math.max(1,canvas.clientHeight));
-   const horizontalClip={center:[focus.x,focus.z],radius:mvtRadiusM};
+   const horizontalClip={center:[focus.x,focus.z],radius:previewRadiusM};
    const meshes=(mvt.state?.geometry??[]).filter(visible).map(g=>({id:g.id,geometry:g,position:[0,0,0],horizontalClip}));
    resize();const snapshot=createMeshRenderSnapshot({frameId:++frame,camera:pose,objects:[...meshes,...objects.map(item=>mapObjectRenderPose(coordinates,item))]});
    const drawStart=mvtDiagnostics?performance.now():0;
@@ -385,7 +393,7 @@ const logos=createMapLogoController({
  }
  function refreshSavedDrafts(){if(disposed)return;if(mvt){mvt.scene?.refreshSavedChanges();return;}if(world?.ready&&!busy)syncSavedDrafts(world,world.mapSource,createMeshGeometry,logos);else draftDirty=true;}
  function preloadLogo(id){return !disposed&&ready&&logos.preload(id);}
- return {load,render,resetMapForWarp,setShadowsEnabled,environment,getMapCoverage:()=>disposed?null:mapCoverage,refreshSavedDrafts,getMvtDiagnostics(){return mvtDiagnostics&&mvt?{elapsedMs:Math.round(performance.now()-mvt.started),firstDraw:mvt.firstDraw,error:mvt.error,draw:{...mvt.draw},fetch:mvt.tiles?.getDiagnostics(),scene:mvt.scene?.getDiagnostics()}:null},preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState:(type,id)=>mvt?getEditingElementState(type,id):getElementState(type,id),loadEditingTile,loadBuildingEditingSource,getBuildingOccupants:feature=>{
+ return {load,render,resetMapForWarp,setShadowsEnabled,setMapRadius,environment,getMapCoverage:()=>disposed?null:mapCoverage,refreshSavedDrafts,getMvtDiagnostics(){return mvtDiagnostics&&mvt?{elapsedMs:Math.round(performance.now()-mvt.started),firstDraw:mvt.firstDraw,error:mvt.error,draw:{...mvt.draw},fetch:mvt.tiles?.getDiagnostics(),scene:mvt.scene?.getDiagnostics()}:null},preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState:(type,id)=>mvt?getEditingElementState(type,id):getElementState(type,id),loadEditingTile,loadBuildingEditingSource,getBuildingOccupants:feature=>{
   if(!mvt)return getBuildingOccupants(world,feature);
   const selected=currentEditingSelection();
   if(!selected||selected.locator.type!==feature?.osmType||selected.locator.id!==String(feature?.osmId))throw Error('編集原本を確認できません');
