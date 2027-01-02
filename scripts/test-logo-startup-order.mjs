@@ -37,7 +37,9 @@ assert(view.slice(mvtDraw,mvtReturn).includes('lastRenderPose=pose;lastChartCame
 assert(view.includes('if(world){lastRenderPose=pose;lastChartCamera=camera;lastFocus=focus;}'));
 console.log('World map view state checks PASS');
 
-const publicApi=view.slice(view.lastIndexOf(' return {load,render,environment,'));
+const publicApiStart=view.lastIndexOf(' return {load,render,');
+assert(publicApiStart>=0,'Missing world view public API return');
+const publicApi=view.slice(publicApiStart);
 for(const name of ['getMapViewState','getElementState','updateBuilding','updateElement','preloadLogo','getLogoDiagnostics','renderIsolatedScene','clearIsolatedScene']){
  assert(new RegExp('(?:[,{]\\s*)'+name+'\\s*(?=[:,}])').test(publicApi),`Missing public API: ${name}`);
 }
