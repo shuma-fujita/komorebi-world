@@ -325,11 +325,11 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
      place(wall,u1,y1,.09+offset),place(wall,u0,y1,.09+offset),tint);
    };
    paintConvenienceGlazing(rect,{length:wall.length,bottom,top:glassTop,
-    side:isEntrance(wall)?'front':'side',grayEntranceSeams:isGroundOnly});
+    side:isEntrance(wall)?'front':'side'});
    if(isGroundOnly&&isEntrance(wall)){
-    // The glass-frame seam must continue through the fascia above the
-    // automatic doors, just as it does on Seven-Eleven / FamilyMart.
-    // Keep separators slightly ahead of the shared flush UV image layer.
+    // The panel joints continue the glass mullions through the fascia.
+    // Each joint is a darker shade of the band it crosses, and stays
+    // slightly ahead of the shared flush UV image layer.
     const fasciaRect=(u0,u1,y0,y1,tint,offset=0)=>{
      if(u1<=u0||y1<=y0)return;
      const depth=WALL_IMAGE_OFFSET_M+.002+offset;
@@ -337,7 +337,8 @@ export function paintImageFacade(quad,mesh,polygon,{bottom,top,texturedFaces=nul
       place(wall,u1,y1,depth),place(wall,u0,y1,depth),tint);
     };
     paintConvenienceFasciaDividers(fasciaRect,{
-     length:wall.length,bottom:glassTop,top:groundGlassTop,entrance:true
+     length:wall.length,bottom:glassTop,top:groundGlassTop,entrance:true,
+     bands:fasciaBands,baseColor:backgroundColor
     });
    }
   }
