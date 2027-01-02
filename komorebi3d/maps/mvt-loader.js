@@ -186,3 +186,18 @@ export async function openMvtSnapshot({publicationSha,fetchImpl=globalThis.fetch
   }
  });
 }
+
+// Resolve the display publication once per load; all tile reads stay immutable.
+export async function openLatestMvtSnapshot(options={}){
+ const {fetchImpl=globalThis.fetch,signal}=options;
+ const url='https://api.github.com/repos/shuma-fujita/komorebi-world/commits?sha=main&path=komorebi3d%2Fmaps%2Fdata%2Fmvt-z15%2Fmanifest.json&per_page=1';
+ const response=await fetchImpl(url,{signal,cache:'no-store'});
+ if(response.status===403||response.status===429){
+  return openMvtSnapshot({...options,publicationSha:'863cd5fa5cb3c210adc1fe45401faf841fea0b4b'});
+ }
+ require(response.ok,'MVT publication lookup HTTP '+response.status);
+ const commits=await response.json();
+ require(Array.isArray(commits)&&commits.length>0,'No MVT publication available');
+ signal?.throwIfAborted();
+ return openMvtSnapshot({...options,publicationSha:commits[0].sha});
+}

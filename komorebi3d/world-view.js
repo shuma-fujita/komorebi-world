@@ -15,7 +15,7 @@ import {createWorldEnvironment} from './world-environment.js';
 import {matsudoCameraNear,MATSUDO_FAR_M} from './maps/matsudo-camera-depth.js';
 import {createForestScene} from './forest-scene.js';
 import {createMapGeometrySession,reusableBuilding,publishSharedBatch,shareLiveBuilding} from './maps/map-geometry-session.js';
-import {openMvtSnapshot,openLatestEditingSnapshot} from './maps/mvt-loader.js';
+import {openMvtSnapshot,openLatestMvtSnapshot,openLatestEditingSnapshot} from './maps/mvt-loader.js';
 import {createMvtCoverage,createLegacyCoverage} from './maps/map-coverage.js';
 import {createMvtTileSession} from './maps/mvt-tile-session.js';
 import {createMvtScene} from './maps/mvt-scene.js';
@@ -199,7 +199,7 @@ const logos=createMapLogoController({
   physical?.dispose();physical=null;
   detachMap?.();detachMap=null;detach?.();detach=null;facades?.dispose();facades=null;renderer?.dispose();renderer=null;uploadedCandidates.clear();world=null;forest=null;ready=false;lastRenderPose=null;lastChartCamera=null;lastFocus=null;
  }
- async function load({source='new',tileId='0_0',backend='A',kind='mvt',publicationSha='9e9257e6c33373be7025744e89092dd5ebe77b21',origin={latitude:35.78444,longitude:139.90061}}={}){
+ async function load({source='new',tileId='0_0',backend='A',kind='mvt',publicationSha,origin={latitude:35.78444,longitude:139.90061}}={}){
   if(disposed||busy||renderer)throw Error('Create a new World view for another map or backend');
   busy=true;controller=new AbortController();
   const check=()=>{if(disposed||controller.signal.aborted)throw new Error('World load cancelled');};
@@ -219,7 +219,7 @@ const logos=createMapLogoController({
    if(kind==='mvt'){
     if(!origin)throw Error('MVT origin required');
     const coordinates=createMapCoordinateFrame(origin);
-    const [snapshot]=await Promise.all([openMvtSnapshot({publicationSha,signal:controller.signal}),prepareLogoVisibility()]);check();
+    const [snapshot]=await Promise.all([(publicationSha===undefined?openLatestMvtSnapshot({signal:controller.signal}):openMvtSnapshot({publicationSha,signal:controller.signal})),prepareLogoVisibility()]);check();
     const occluder=skyOccluderFor(coordinates);renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);
     mapCoverage=createMvtCoverage(snapshot);
     const stream={coordinates,snapshot,editingSelection:null,scene:null,tiles:null,state:null,firstDraw:false,started:performance.now(),draw:{frames:0,visible:0,total:0,ms:0,lastAt:0},error:null,logoWorld:{
@@ -262,7 +262,7 @@ const logos=createMapLogoController({
      stream.scene.update(tiles,{complete});
     }});
     const initial=coordinates.osmAt(poseState.x,poseState.z);stream.scene.setFocus(initial);stream.tiles.updatePosition(initial.lat,initial.lon);
-    status('MVT配信 '+publicationSha+' / 読み込み開始');return {streaming:true};
+    status('MVT配信 '+snapshot.publicationSha+' / 読み込み開始');return {streaming:true};
    }
    // TODO(REMOVE-LEGACY-JSON): Delete the kind='map' JSON load/build path and its
    // map-loader dependency once both Play and Builder exclusively use MVT, including
