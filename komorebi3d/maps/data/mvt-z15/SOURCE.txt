@@ -1,4 +1,4 @@
 Source: https://download.geofabrik.de/asia/japan/kanto/kanto-latest.osm.pbf
-Downloaded at (UTC): 2026-12-31T08:01:11.117102+00:00
-Size: 534208767 bytes
+Downloaded at (UTC): 2027-01-01T08:39:25.942486+00:00
+Size: 534246866 bytes
 Data: © OpenStreetMap contributors (ODbL)
