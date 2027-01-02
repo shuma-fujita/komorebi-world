@@ -199,30 +199,8 @@ const logos=createMapLogoController({
   physical?.dispose();physical=null;
   detachMap?.();detachMap=null;detach?.();detach=null;facades?.dispose();facades=null;renderer?.dispose();renderer=null;uploadedCandidates.clear();world=null;forest=null;ready=false;lastRenderPose=null;lastChartCamera=null;lastFocus=null;
  }
- async function load({source='new',tileId='0_0',backend='A',kind='mvt',publicationSha,origin={latitude:35.78444,longitude:139.90061}}={}){
-  if(disposed||busy||renderer)throw Error('Create a new World view for another map or backend');
-  busy=true;controller=new AbortController();
-  const check=()=>{if(disposed||controller.signal.aborted)throw new Error('World load cancelled');};
-  try{
-   // Optional image metadata and Registry requests run in parallel with map loading.
-   // Neither is a prerequisite for renderer initialization or geometry generation.
-   if(kind==='map'||kind==='mvt')logos.start();
-   const instance=await createRenderer(backend,{profile:'mesh',settings:{background:{color:'#c0d6c5'},fog:{enabled:legacyFog,mode:'linear',color:'#c0d6c5',start:kind==='forest'?120:1000,end:kind==='forest'?220:2200}}});
-   if(disposed){instance.dispose();check();}
-   renderer=instance;renderer.setRawStarDisplay(rawStarDisplay);if(sunDiscRadiusDegrees!==undefined)renderer.setSunDiscRadiusDegrees(sunDiscRadiusDegrees);await renderer.initialize({canvas});check();if(attachEnvironment)detach=environment.attach(renderer,{physical:Boolean(environment.physicalLighting)});
-   if(environment.physicalLighting){
-    const owned=renderer;environment.claimPhysical(owned);
-    physical=createPhysicalRenderController(owned,{hdrObserver,humanLighting:humanLighting&&backend==='A'&&!hdrObserver,...(makePhysicalWorker?{makeWorker:makePhysicalWorker}:{}),publishGeometry:g=>environment.publishPhysicalGeometry(owned,g),onFallback:()=>environment.releasePhysical(owned),onDiagnostics:d=>{if(hdrError)owned.setHdrObserver(null);onPhysicalDiagnostics(d);},onError:e=>console.warn('Physical lighting unavailable',e)});
-   }
-   if(kind==='forest'){const occluder=skyOccluderFor();renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);forest=createForestScene(createMeshGeometry);ready=true;status('森林生成完了');return {objects:forest.length};}
-   facades=createMapFacadeTextureLayer(renderer,{workQueue});ready=true;
-   if(kind==='mvt'){
-    if(!origin)throw Error('MVT origin required');
-    const coordinates=createMapCoordinateFrame(origin);
-    const [snapshot]=await Promise.all([(publicationSha===undefined?openLatestMvtSnapshot({signal:controller.signal}):openMvtSnapshot({publicationSha,signal:controller.signal})),prepareLogoVisibility()]);check();
-    const occluder=skyOccluderFor(coordinates);renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);
-    mapCoverage=createMvtCoverage(snapshot);
-    const stream={coordinates,snapshot,editingSelection:null,scene:null,tiles:null,state:null,firstDraw:false,started:performance.now(),draw:{frames:0,visible:0,total:0,ms:0,lastAt:0},error:null,logoWorld:{
+ function startMvtStream(origin,coordinates,snapshot){
+    const stream={origin,coordinates,snapshot,editingSelection:null,scene:null,tiles:null,state:null,firstDraw:false,started:performance.now(),draw:{frames:0,visible:0,total:0,ms:0,lastAt:0},error:null,logoWorld:{
  genericPending:new Map(),genericReady:new Map(),genericFallbacks:new Map(),genericLogoPriority:{centers:new Map()},
  buildingSlices:new Map(),mapFeatures:[],ready:true,
  getLateLogoCandidates:()=>stream.scene?.getLateLogoCandidates()??[]
@@ -262,6 +240,44 @@ const logos=createMapLogoController({
      stream.scene.update(tiles,{complete});
     }});
     const initial=coordinates.osmAt(poseState.x,poseState.z);stream.scene.setFocus(initial);stream.tiles.updatePosition(initial.lat,initial.lon);
+
+ }
+ function resetMapForWarp(x,z){
+  if(!Number.isFinite(x)||!Number.isFinite(z))throw new TypeError('Invalid warp position');
+  poseState.x=x;poseState.z=z;
+  if(disposed||!mvt)return;
+  const old=mvt;mvt=null;
+  old.tiles.dispose();old.scene.dispose();
+  for(const g of uploadedCandidates)renderer.releaseGeometry(g);
+  uploadedCandidates.clear();
+  facades.dispose();facades=createMapFacadeTextureLayer(renderer,{workQueue});
+  lastRenderPose=null;lastChartCamera=null;lastFocus=null;
+  startMvtStream(old.origin,old.coordinates,old.snapshot);
+ }
+ async function load({source='new',tileId='0_0',backend='A',kind='mvt',publicationSha,origin={latitude:35.78444,longitude:139.90061}}={}){
+  if(disposed||busy||renderer)throw Error('Create a new World view for another map or backend');
+  busy=true;controller=new AbortController();
+  const check=()=>{if(disposed||controller.signal.aborted)throw new Error('World load cancelled');};
+  try{
+   // Optional image metadata and Registry requests run in parallel with map loading.
+   // Neither is a prerequisite for renderer initialization or geometry generation.
+   if(kind==='map'||kind==='mvt')logos.start();
+   const instance=await createRenderer(backend,{profile:'mesh',settings:{background:{color:'#c0d6c5'},fog:{enabled:legacyFog,mode:'linear',color:'#c0d6c5',start:kind==='forest'?120:1000,end:kind==='forest'?220:2200}}});
+   if(disposed){instance.dispose();check();}
+   renderer=instance;renderer.setRawStarDisplay(rawStarDisplay);if(sunDiscRadiusDegrees!==undefined)renderer.setSunDiscRadiusDegrees(sunDiscRadiusDegrees);await renderer.initialize({canvas});check();if(attachEnvironment)detach=environment.attach(renderer,{physical:Boolean(environment.physicalLighting)});
+   if(environment.physicalLighting){
+    const owned=renderer;environment.claimPhysical(owned);
+    physical=createPhysicalRenderController(owned,{hdrObserver,humanLighting:humanLighting&&backend==='A'&&!hdrObserver,...(makePhysicalWorker?{makeWorker:makePhysicalWorker}:{}),publishGeometry:g=>environment.publishPhysicalGeometry(owned,g),onFallback:()=>environment.releasePhysical(owned),onDiagnostics:d=>{if(hdrError)owned.setHdrObserver(null);onPhysicalDiagnostics(d);},onError:e=>console.warn('Physical lighting unavailable',e)});
+   }
+   if(kind==='forest'){const occluder=skyOccluderFor();renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);forest=createForestScene(createMeshGeometry);ready=true;status('森林生成完了');return {objects:forest.length};}
+   facades=createMapFacadeTextureLayer(renderer,{workQueue});ready=true;
+   if(kind==='mvt'){
+    if(!origin)throw Error('MVT origin required');
+    const coordinates=createMapCoordinateFrame(origin);
+    const [snapshot]=await Promise.all([(publicationSha===undefined?openLatestMvtSnapshot({signal:controller.signal}):openMvtSnapshot({publicationSha,signal:controller.signal})),prepareLogoVisibility()]);check();
+    const occluder=skyOccluderFor(coordinates);renderer.setSkyOccluder(occluder);renderer.setLightOccluder(occluder);
+    mapCoverage=createMvtCoverage(snapshot);
+    startMvtStream(origin,coordinates,snapshot);
     status('MVT配信 '+snapshot.publicationSha+' / 読み込み開始');return {streaming:true};
    }
    // TODO(REMOVE-LEGACY-JSON): Delete the kind='map' JSON load/build path and its
@@ -363,7 +379,7 @@ const logos=createMapLogoController({
  }
  function refreshSavedDrafts(){if(disposed)return;if(mvt){mvt.scene?.refreshSavedChanges();return;}if(world?.ready&&!busy)syncSavedDrafts(world,world.mapSource,createMeshGeometry,logos);else draftDirty=true;}
  function preloadLogo(id){return !disposed&&ready&&logos.preload(id);}
- return {load,render,environment,getMapCoverage:()=>disposed?null:mapCoverage,refreshSavedDrafts,getMvtDiagnostics(){return mvtDiagnostics&&mvt?{elapsedMs:Math.round(performance.now()-mvt.started),firstDraw:mvt.firstDraw,error:mvt.error,draw:{...mvt.draw},fetch:mvt.tiles?.getDiagnostics(),scene:mvt.scene?.getDiagnostics()}:null},preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState:(type,id)=>mvt?getEditingElementState(type,id):getElementState(type,id),loadEditingTile,loadBuildingEditingSource,getBuildingOccupants:feature=>{
+ return {load,render,resetMapForWarp,environment,getMapCoverage:()=>disposed?null:mapCoverage,refreshSavedDrafts,getMvtDiagnostics(){return mvtDiagnostics&&mvt?{elapsedMs:Math.round(performance.now()-mvt.started),firstDraw:mvt.firstDraw,error:mvt.error,draw:{...mvt.draw},fetch:mvt.tiles?.getDiagnostics(),scene:mvt.scene?.getDiagnostics()}:null},preloadLogo,getLogoDiagnostics,getMapViewState,getSolarDisplay:()=>!disposed&&solarCamera?renderer?.getSolarDisplay?.(solarCamera)??null:null,getElementState:(type,id)=>mvt?getEditingElementState(type,id):getElementState(type,id),loadEditingTile,loadBuildingEditingSource,getBuildingOccupants:feature=>{
   if(!mvt)return getBuildingOccupants(world,feature);
   const selected=currentEditingSelection();
   if(!selected||selected.locator.type!==feature?.osmType||selected.locator.id!==String(feature?.osmId))throw Error('編集原本を確認できません');
